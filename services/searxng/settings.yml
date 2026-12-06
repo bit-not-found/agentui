@@ -1,0 +1,62 @@
+# Local Agent Core — Self-hosted SearXNG configuration
+# Bound strictly to 127.0.0.1:8888 via docker-compose.yml.
+
+use_default_settings: true
+
+general:
+  instance_name: "Local Agent SearXNG"
+  debug: false
+  privacypolicy_url: false
+  donation_url: false
+  contact_url: false
+  enable_metrics: false
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "en"
+  # JSON format MUST be enabled for Local Agent Core's web_search RAG tool
+  formats:
+    - html
+    - json
+
+server:
+  port: 8080
+  bind_address: "0.0.0.0"
+  # Local single-user instance: disable Redis-backed rate limiter to save RAM on T480
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  http_protocol_version: "1.1"
+  method: "GET"
+
+outgoing:
+  request_timeout: 5.0
+  max_request_timeout: 10.0
+  pool_connections: 64
+  pool_maxsize: 16
+  enable_http2: true
+
+engines:
+  - name: duckduckgo
+    disabled: false
+  - name: google
+    disabled: false
+  - name: bing
+    disabled: false
+  - name: startpage
+    disabled: false
+  - name: qwant
+    disabled: false
+  - name: brave
+    disabled: true
+  - name: wikipedia
+    disabled: false
+  - name: github
+    disabled: false
+  - name: stackoverflow
+    disabled: false
+  - name: arch linux wiki
+    disabled: false
+  - name: arxiv
+    disabled: false

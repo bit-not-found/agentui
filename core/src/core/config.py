@@ -1,0 +1,167 @@
+"""Application configuration loaded from environment variables (CORE_*)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+class Settings(BaseSettings):
+    """Runtime settings for Local Agent Core."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="CORE_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    host: str = Field(default="127.0.0.1", description="Bind address (localhost by default)")
+    port: int = Field(default=7777, ge=1, le=65535)
+
+    ollama_url: str = Field(default="http://127.0.0.1:11434")
+    default_model: str = Field(default="suns3t:latest")
+    default_num_ctx: int = Field(default=4096, ge=256, le=262144)
+    default_keep_alive: str = Field(default="10m")
+    default_max_steps: int = Field(default=4, ge=1, le=50)
+    default_include_thinking_in_history: bool = Field(default=False)
+
+    tool_timeout_seconds: float = Field(default=30.0, gt=0.0, le=600.0)
+    tool_result_max_chars: int = Field(default=16_000, ge=256, le=500_000)
+
+    # Task Queue stall watchdogs & CPU prompt budgets (prevents hangs on CPU-only Ollama)
+    proactive_grounding: bool = Field(
+        default=True,
+        description=(
+            "Pre-run web_search/fetch_url before calling slow CPU models on clear "
+            "web/URL/recency queries (cuts 4B CPU latency by 4-8x)"
+        ),
+    )
+    llm_first_token_timeout_seconds: float = Field(
+        default=180.0,
+        ge=1.0,
+        le=600.0,
+        description="Max wait for first token during CPU prompt prefill before recovery",
+    )
+    llm_chunk_timeout_seconds: float = Field(
+        default=60.0,
+        ge=1.0,
+        le=300.0,
+        description="Max silence between streamed tokens before recovery",
+    )
+    llm_heartbeat_interval_seconds: float = Field(
+        default=3.0,
+        ge=0.2,
+        le=60.0,
+        description="Status heartbeat interval while waiting for CPU prompt prefill",
+    )
+    history_tool_result_max_chars: int = Field(
+        default=1800,
+        ge=400,
+        le=16000,
+        description="Max chars kept for latest tool result in Loop 1 context (older ones compact)",
+    )
+
+    # Smart Web Search & RAG settings (local SearXNG default + optional Vane / Crawl4AI)
+    timezone: str | None = Field(
+        default=None,
+        description="IANA timezone for date/time injection (auto-detects OS timezone if unset)",
+    )
+    default_search_mode: str = Field(
+        default="auto",
+        description="Default search mode: auto, simple, or deep",
+    )
+    always_full_fetch: bool = Field(
+        default=False,
+        description="Always fetch full pages in simple mode (recency queries always full-fetch)",
+    )
+    search_max_retries: int = Field(default=2, ge=0, le=5)
+    enable_vane: bool = Field(
+        default=False,
+        description="Enable optional Vane/Perplexica deep search backend",
+    )
+    vane_url: str | None = Field(
+        default=None,
+        description="Optional Vane/Perplexica base URL (e.g. http://127.0.0.1:3000)",
+    )
+    vane_chat_model_provider_id: str = Field(default="")
+    vane_chat_model_key: str = Field(default="")
+    vane_embedding_model_provider_id: str = Field(default="")
+    vane_embedding_model_key: str = Field(default="")
+    vane_timeout_seconds: float = Field(default=60.0, ge=10.0, le=300.0)
+    vane_system_instructions: str = Field(default="")
+    synthesis_max_dossier_chars: int = Field(
+        default=2400,
+        ge=800,
+        le=32000,
+        description="Char budget for Loop 2 final synthesis dossier (~600 tok for fast 4B CPU)",
+    )
+    searxng_url: str | None = Field(
+        default="http://127.0.0.1:8888/search?format=json&q=<query>",
+        description=(
+            "SearXNG search URL (defaults to local services/searxng on 127.0.0.1:8888; "
+            "set empty to disable)"
+        ),
+    )
+    searxng_api_token: str | None = Field(default=None)
+    searxng_method: str = Field(default="GET")
+    crawl4ai_url: str | None = Field(
+        default=None,
+        description="Optional self-hosted Crawl4AI base URL (e.g. http://127.0.0.1:11235)",
+    )
+    crawl4ai_api_token: str | None = Field(default=None)
+    web_search_max_results: int = Field(default=6, ge=1, le=20)
+    web_crawl_max_urls: int = Field(default=4, ge=1, le=12)
+    web_fetch_timeout_seconds: float = Field(default=10.0, gt=1.0, le=60.0)
+    web_exclude_domains: list[str] = Field(
+        default_factory=lambda: [
+            "facebook.com",
+            "instagram.com",
+            "tiktok.com",
+            "pinterest.com",
+            "snapchat.com",
+            "x.com",
+            "twitter.com",
+        ]
+    )
+    rag_max_chars: int = Field(
+        default=2200,
+        ge=800,
+        le=32000,
+        description="Character budget for grounded RAG passages (~550 tok for fast 4B CPU prefill)",
+    )
+    rag_top_k: int = Field(default=5, ge=1, le=15)
+    rag_cache_ttl_fresh_seconds: int = Field(default=600, ge=60, le=86400)
+    rag_cache_ttl_evergreen_seconds: int = Field(default=21600, ge=300, le=604800)
+
+    # Allowlisted directories for native read_file tool (PLAN.md section 8.2 & 17)
+    allowed_file_dirs: list[Path] = Field(
+        default_factory=lambda: [REPO_ROOT / "data"],
+        description="Directories the built-in read_file tool is permitted to read",
+    )
+
+    default_system_prompt: str | None = Field(
+        default=None,
+        description="Optional custom base system prompt prepended before tool/grounding rules",
+    )
+
+    db_path: Path = Field(default_factory=lambda: REPO_ROOT / "data" / "agent_core.db")
+
+    auth_token: str | None = Field(
+        default=None,
+        description="Optional bearer token required for API requests when set",
+    )
+    cors_origins: list[str] = Field(
+        default_factory=list,
+        description="Explicit CORS allowlist (empty by default for same-origin serving)",
+    )
+    log_level: str = Field(default="INFO")
+
+
+def get_settings() -> Settings:
+    """Create a Settings instance from the current environment."""
+    return Settings()

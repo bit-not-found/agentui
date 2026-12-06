@@ -1,0 +1,1314 @@
+"""Two-loop Agent Run Engine with Task Queue Management, stall watchdogs, and rescue fallback.
+
+Features:
+- Single active generation lock with queued notification (T480 CPU rule)
+- Explicit per-run `RunTaskQueue` (`research_step`, `tool_execution`, `context_compact`,
+  `draft_answer`, `rescue_fallback`) with live SSE status updates and `/api/runs/{id}/tasks`
+- Smart Loop 1 context compaction so multi-step prompts never overflow `num_ctx=4096`
+- Live prefill heartbeats + first-token & inter-chunk stall watchdogs so CPU runs never hang
+- Loop 2 dedicated synthesis pass (`tools=None`) + deterministic grounded rescue fallback
+  guaranteeing the user ALWAYS receives a complete formatted answer after research
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+import uuid
+from collections import OrderedDict
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import httpx
+
+from core.agent.approvals import ApprovalManager
+from core.agent.events import RunEvent
+from core.agent.prompts import build_synthesis_system_prompt, build_system_prompt
+from core.agent.router import route_user_turn
+from core.agent.task_queue import AgentTask, RunTaskQueue, run_heartbeat_loop
+from core.config import Settings
+from core.llm.adapter import (
+    ParsedToolCall,
+    build_chat_payload,
+    messages_to_ollama,
+    parse_chat_chunk,
+)
+from core.llm.models import ModelManager
+from core.llm.ollama import OllamaClient, OllamaError
+from core.schemas import (
+    CitationPart,
+    Message,
+    MessagePart,
+    Preset,
+    RunOptions,
+    TextPart,
+    ThinkingPart,
+    ToolCallPart,
+    ToolResultPart,
+    UsageInfo,
+)
+from core.store.repo import Repository
+from core.tools.base import ToolContext, ToolResult
+from core.tools.registry import ToolRegistry
+
+logger = logging.getLogger(__name__)
+
+
+class _StepStallTimeout(Exception):
+    """Raised when Ollama stalls past the first-token or inter-chunk watchdog."""
+
+    def __init__(self, phase: str, timeout_seconds: float) -> None:
+        super().__init__(f"Model stalled during {phase} after {timeout_seconds:.1f}s")
+        self.phase = phase
+        self.timeout_seconds = timeout_seconds
+
+
+@dataclass
+class _StreamedStepResult:
+    text: str
+    thinking: str
+    tool_calls: list[ParsedToolCall]
+    usage: UsageInfo | None
+
+
+@dataclass
+class ActiveRun:
+    """In-flight run state tracked for immediate cancellation and task inspection."""
+
+    run_id: str
+    conversation_id: str
+    cancel_event: asyncio.Event = field(default_factory=asyncio.Event)
+    task: asyncio.Task[None] | None = None
+    upstream_response: httpx.Response | None = None
+    task_queue: RunTaskQueue | None = None
+    status: str = "running"
+
+    async def close_upstream(self) -> None:
+        resp = self.upstream_response
+        self.upstream_response = None
+        if resp is not None:
+            try:
+                await resp.aclose()
+            except Exception:
+                logger.debug("Ignored error closing upstream stream for run_id=%s", self.run_id)
+
+
+class RunManager:
+    """Coordinates serialized LLM runs, per-run Task Queues, SSE streaming, and cancellation."""
+
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        repo: Repository,
+        ollama: OllamaClient,
+        model_manager: ModelManager,
+        registry: ToolRegistry,
+        approvals: ApprovalManager,
+    ) -> None:
+        self._settings = settings
+        self._repo = repo
+        self._ollama = ollama
+        self._model_manager = model_manager
+        self._registry = registry
+        self._approvals = approvals
+        self._generation_lock = asyncio.Lock()
+        self._active_runs: dict[str, ActiveRun] = {}
+        self._recent_task_snapshots: OrderedDict[str, list[dict[str, object]]] = OrderedDict()
+
+    def get_active_run(self, run_id: str) -> ActiveRun | None:
+        return self._active_runs.get(run_id)
+
+    def get_run_tasks(self, run_id: str) -> list[dict[str, object]] | None:
+        """Return live or recently completed tasks for a run."""
+        active = self._active_runs.get(run_id)
+        if active is not None and active.task_queue is not None:
+            return active.task_queue.snapshot()
+        return self._recent_task_snapshots.get(run_id)
+
+    def _remember_tasks(self, run_id: str, snapshot: list[dict[str, object]]) -> None:
+        self._recent_task_snapshots[run_id] = snapshot
+        while len(self._recent_task_snapshots) > 50:
+            self._recent_task_snapshots.popitem(last=False)
+
+    async def cancel(self, run_id: str) -> bool:
+        """Cancel an active run and immediately close its upstream Ollama stream."""
+        active = self._active_runs.get(run_id)
+        if active is None:
+            return False
+
+        logger.info("Cancelling run_id=%s conversation_id=%s", run_id, active.conversation_id)
+        active.cancel_event.set()
+        active.status = "cancelled"
+        self._approvals.cancel_for_run(run_id)
+        await active.close_upstream()
+        if active.task is not None and not active.task.done():
+            active.task.cancel()
+        return True
+
+    async def cancel_all(self) -> None:
+        """Cancel all active runs during server shutdown."""
+        run_ids = list(self._active_runs.keys())
+        for run_id in run_ids:
+            await self.cancel(run_id)
+        tasks = [r.task for r in self._active_runs.values() if r.task is not None]
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    def start_run(
+        self,
+        *,
+        conversation_id: str,
+        user_message: Message,
+        preset: Preset,
+        model_override: str | None = None,
+        system_prompt_override: str | None = None,
+        options_override: RunOptions | None = None,
+        think_override: bool | None = None,
+    ) -> tuple[str, AsyncIterator[RunEvent]]:
+        """Spawn a background run task and return `(run_id, event_stream)`."""
+        run_id = f"run_{uuid.uuid4().hex[:16]}"
+        queue: asyncio.Queue[RunEvent | None] = asyncio.Queue()
+        active = ActiveRun(run_id=run_id, conversation_id=conversation_id)
+        self._active_runs[run_id] = active
+
+        active.task = asyncio.create_task(
+            self._execute_run(
+                active=active,
+                queue=queue,
+                user_message=user_message,
+                preset=preset,
+                model_override=model_override,
+                system_prompt_override=system_prompt_override,
+                options_override=options_override,
+                think_override=think_override,
+            ),
+            name=f"agent-run-{run_id}",
+        )
+
+        async def _stream() -> AsyncIterator[RunEvent]:
+            finished = False
+            try:
+                while True:
+                    event = await queue.get()
+                    if event is None:
+                        finished = True
+                        break
+                    yield event
+            finally:
+                if not finished:
+                    await self.cancel(run_id)
+
+        return run_id, _stream()
+
+    async def _acquire_generation_lock(self, active: ActiveRun) -> bool:
+        """Wait for the single-generation lock while remaining responsive to cancel."""
+        if not self._generation_lock.locked():
+            await self._generation_lock.acquire()
+            return True
+
+        acquire_task = asyncio.create_task(self._generation_lock.acquire())
+        cancel_task = asyncio.create_task(active.cancel_event.wait())
+        try:
+            done, pending = await asyncio.wait(
+                {acquire_task, cancel_task},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for p in pending:
+                p.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+
+            if active.cancel_event.is_set():
+                if acquire_task in done and not acquire_task.cancelled():
+                    self._generation_lock.release()
+                return False
+            return True
+        except asyncio.CancelledError:
+            acquire_task.cancel()
+            cancel_task.cancel()
+            await asyncio.gather(acquire_task, cancel_task, return_exceptions=True)
+            if (
+                acquire_task.done()
+                and not acquire_task.cancelled()
+                and acquire_task.exception() is None
+            ):
+                self._generation_lock.release()
+            raise
+
+    def _merge_options(
+        self,
+        preset: Preset,
+        override: RunOptions | None,
+    ) -> RunOptions:
+        base_data = preset.config.options.model_dump(exclude_none=True)
+        if override is not None:
+            base_data.update(override.model_dump(exclude_none=True))
+        return RunOptions.model_validate(base_data)
+
+    async def _stream_llm_step(
+        self,
+        *,
+        active: ActiveRun,
+        payload: dict[str, Any],
+        emit: Callable[[RunEvent], Any],
+        task_queue: RunTaskQueue,
+        current_task: AgentTask,
+        heartbeat_label: str,
+        first_token_timeout: float | None = None,
+        chunk_timeout: float | None = None,
+        text_sink: list[str],
+        thinking_sink: list[str],
+    ) -> _StreamedStepResult:
+        """Stream one Ollama chat step with prefill heartbeat and stall watchdogs."""
+        ft_timeout = first_token_timeout or self._settings.llm_first_token_timeout_seconds
+        ch_timeout = chunk_timeout or self._settings.llm_chunk_timeout_seconds
+        hb_interval = self._settings.llm_heartbeat_interval_seconds
+
+        first_chunk_event = asyncio.Event()
+        heartbeat_task = asyncio.create_task(
+            run_heartbeat_loop(
+                task_queue,
+                current_task,
+                stop_event=first_chunk_event,
+                interval_seconds=hb_interval,
+                label=heartbeat_label,
+            )
+        )
+
+        collected_calls: list[ParsedToolCall] = []
+        final_usage: UsageInfo | None = None
+        received_any = False
+
+        def _on_response_open(resp: httpx.Response) -> None:
+            active.upstream_response = resp
+
+        stream_gen = self._ollama.chat_stream(payload, on_response_open=_on_response_open)
+        stream_iter = stream_gen.__aiter__()
+        try:
+            while True:
+                if active.cancel_event.is_set():
+                    await active.close_upstream()
+                    raise asyncio.CancelledError()
+
+                wait_limit = ch_timeout if received_any else ft_timeout
+                try:
+                    raw_chunk = await asyncio.wait_for(stream_iter.__anext__(), timeout=wait_limit)
+                except StopAsyncIteration:
+                    break
+                except TimeoutError as exc:
+                    await active.close_upstream()
+                    phase = "generation" if received_any else "prompt prefill"
+                    raise _StepStallTimeout(phase, wait_limit) from exc
+
+                if not received_any:
+                    received_any = True
+                    first_chunk_event.set()
+
+                if active.cancel_event.is_set():
+                    await active.close_upstream()
+                    raise asyncio.CancelledError()
+
+                parsed = parse_chat_chunk(raw_chunk)
+                if parsed.error:
+                    raise OllamaError(parsed.error, status_code=400, code="ollama_error")
+
+                if parsed.thinking_delta:
+                    thinking_sink.append(parsed.thinking_delta)
+                    await emit(RunEvent.thinking_delta(parsed.thinking_delta))
+
+                if parsed.text_delta:
+                    text_sink.append(parsed.text_delta)
+                    await emit(RunEvent.message_delta(parsed.text_delta))
+
+                if parsed.tool_calls:
+                    for call in parsed.tool_calls:
+                        collected_calls.append(call)
+                        await emit(
+                            RunEvent.tool_call(
+                                id=call.id,
+                                name=call.name,
+                                arguments=call.arguments,
+                            )
+                        )
+
+                if parsed.done and parsed.usage is not None:
+                    final_usage = parsed.usage
+                    await emit(RunEvent.usage(final_usage))
+        finally:
+            first_chunk_event.set()
+            heartbeat_task.cancel()
+            await asyncio.gather(heartbeat_task, return_exceptions=True)
+            await active.close_upstream()
+            await stream_gen.aclose()
+
+        return _StreamedStepResult(
+            text="".join(text_sink),
+            thinking="".join(thinking_sink),
+            tool_calls=collected_calls,
+            usage=final_usage,
+        )
+
+    async def _execute_run(
+        self,
+        *,
+        active: ActiveRun,
+        queue: asyncio.Queue[RunEvent | None],
+        user_message: Message,
+        preset: Preset,
+        model_override: str | None,
+        system_prompt_override: str | None,
+        options_override: RunOptions | None,
+        think_override: bool | None,
+    ) -> None:
+        run_id = active.run_id
+        conversation_id = active.conversation_id
+        model = model_override or preset.config.model or self._settings.default_model
+        merged_options = self._merge_options(preset, options_override)
+        effective_think = think_override if think_override is not None else merged_options.think
+        include_thinking = (
+            merged_options.include_thinking_in_history
+            if merged_options.include_thinking_in_history is not None
+            else self._settings.default_include_thinking_in_history
+        )
+        base_system_prompt = (
+            system_prompt_override
+            if system_prompt_override is not None
+            else (preset.config.system_prompt or self._settings.default_system_prompt)
+        )
+
+        collected_citations: list[CitationPart] = []
+
+        async def emit(event: RunEvent) -> None:
+            if event.event == "citation":
+                collected_citations.append(
+                    CitationPart(
+                        title=str(event.data.get("title") or ""),
+                        source=str(event.data.get("source") or ""),
+                        snippet=str(event.data.get("snippet") or ""),
+                    )
+                )
+            await queue.put(event)
+
+        task_queue = RunTaskQueue(run_id=run_id, emit=emit)
+        active.task_queue = task_queue
+
+        steps_completed = 0
+        lock_acquired = False
+        text_chunks: list[str] = []
+        thinking_chunks: list[str] = []
+        last_parent_id: str | None = user_message.id
+
+        try:
+            await self._repo.create_run(run_id=run_id, conversation_id=conversation_id)
+            queued = self._generation_lock.locked()
+            logger.info(
+                "Starting run_id=%s conversation_id=%s model=%s preset=%s queued=%s",
+                run_id,
+                conversation_id,
+                model,
+                preset.name,
+                queued,
+            )
+            await emit(
+                RunEvent.run_start(
+                    run_id=run_id,
+                    conversation_id=conversation_id,
+                    model=model,
+                    preset=preset.name,
+                    queued=queued,
+                )
+            )
+
+            lock_acquired = await self._acquire_generation_lock(active)
+            if not lock_acquired or active.cancel_event.is_set():
+                raise asyncio.CancelledError()
+
+            caps = await self._model_manager.get_capabilities(model)
+            history = await self._repo.load_thread(conversation_id, user_message.id)
+            all_enabled_tools = (
+                self._registry.enabled_for(preset.config) if caps.supports_tools else []
+            )
+            route = route_user_turn(
+                user_message.plain_text(),
+                all_enabled_tools,
+                enable_proactive_grounding=self._settings.proactive_grounding,
+            )
+            logger.info(
+                "Routed run_id=%s mode=%s reason=%s tools=%d",
+                run_id,
+                route.mode,
+                route.reason,
+                len(route.selected_tools),
+            )
+
+            # ------------------------------------------------------------------
+            # LOOP 1: Direct Chat / Proactive Grounding / Staged Tool Loop
+            # ------------------------------------------------------------------
+            used_tools = False
+            final_text_emitted = False
+            research_notes: list[str] = []
+            tool_observations: list[tuple[str, dict[str, Any], bool, str]] = []
+            seen_call_keys: set[str] = set()
+
+            # Fast CPU path: for clear URL / live-web / recency queries, run the exact
+            # retrieval tool(s) immediately (~2-4s) before calling the model, then hand
+            # the compact grounded evidence directly to Loop 2 (ONE single LLM call!).
+            if route.mode == "proactive_ground" and route.proactive_calls:
+                used_tools = True
+                proactive_parsed = [
+                    ParsedToolCall(
+                        id=f"call_{uuid.uuid4().hex[:10]}",
+                        name=pc.tool_name,
+                        arguments=pc.arguments,
+                    )
+                    for pc in route.proactive_calls
+                ]
+                tc_parts: dict[str, ToolCallPart] = {}
+                msg_parts: list[MessagePart] = []
+                for call in proactive_parsed:
+                    tc_part = ToolCallPart(
+                        id=call.id,
+                        name=call.name,
+                        arguments=call.arguments,
+                        status="running",
+                    )
+                    tc_parts[call.id] = tc_part
+                    msg_parts.append(tc_part)
+                    await emit(
+                        RunEvent.tool_call(
+                            id=call.id,
+                            name=call.name,
+                            arguments=call.arguments,
+                        )
+                    )
+
+                proactive_msg = await self._repo.add_message(
+                    conversation_id=conversation_id,
+                    parent_id=last_parent_id,
+                    role="assistant",
+                    parts=msg_parts,
+                    model=model,
+                )
+                last_parent_id = proactive_msg.id
+                history.append(proactive_msg)
+                await emit(RunEvent.message_done(message_id=proactive_msg.id))
+
+                queued_proactive = [
+                    (
+                        call,
+                        task_queue.enqueue(
+                            kind="tool_execution",
+                            title=f"Run {call.name}",
+                        ),
+                    )
+                    for call in proactive_parsed
+                ]
+                for call, tool_task in queued_proactive:
+                    await task_queue.start(tool_task)
+                    t0 = time.monotonic()
+                    result, source_name, approved_by = await self._run_tool_call(
+                        active=active,
+                        call=call,
+                        history=history,
+                        emit=emit,
+                    )
+                    duration_ms = int((time.monotonic() - t0) * 1000)
+                    tool_observations.append((call.name, call.arguments, result.ok, result.content))
+                    await task_queue.finish(
+                        tool_task,
+                        status="done" if result.ok else "failed",
+                        detail=f"{duration_ms}ms ({len(result.content)} chars)",
+                    )
+                    tc_parts[call.id].status = "done" if result.ok else "error"
+                    await self._repo.record_tool_call(
+                        call_id=call.id,
+                        run_id=run_id,
+                        message_id=proactive_msg.id,
+                        name=call.name,
+                        source=source_name,
+                        arguments=call.arguments,
+                        result=result.content,
+                        ok=result.ok,
+                        approved_by=approved_by,
+                        duration_ms=duration_ms,
+                    )
+                    tool_msg = await self._repo.add_message(
+                        conversation_id=conversation_id,
+                        parent_id=last_parent_id,
+                        role="tool",
+                        parts=[
+                            ToolResultPart(
+                                call_id=call.id,
+                                ok=result.ok,
+                                content=result.content,
+                            )
+                        ],
+                        model=model,
+                    )
+                    last_parent_id = tool_msg.id
+                    history.append(tool_msg)
+                    await emit(
+                        RunEvent.tool_result(
+                            id=call.id,
+                            ok=result.ok,
+                            content=result.content,
+                        )
+                    )
+
+                await self._repo.update_message_parts(proactive_msg.id, proactive_msg.parts)
+                # Skip Loop 1 LLM tool-planning and go straight to Loop 2 grounded drafting!
+                enabled_tools: list[Any] = []
+                tool_schemas = None
+                loop1_steps = 0
+            else:
+                enabled_tools = route.selected_tools if route.mode == "tool_loop" else []
+                tool_schemas = self._registry.schemas(enabled_tools) if enabled_tools else None
+                loop1_steps = preset.config.max_steps if enabled_tools else 1
+
+            system_prompt = build_system_prompt(
+                base_system_prompt,
+                enabled_tools=enabled_tools,
+                timezone_name=self._settings.timezone,
+            )
+
+            for step_idx in range(loop1_steps):
+                if active.cancel_event.is_set():
+                    raise asyncio.CancelledError()
+
+                steps_completed += 1
+                text_chunks = []
+                thinking_chunks = []
+
+                step_task = task_queue.enqueue(
+                    kind="research_step",
+                    title=(
+                        f"Research step {step_idx + 1}"
+                        if (enabled_tools and step_idx > 0)
+                        else ("Planning & answering" if enabled_tools else "Generating response")
+                    ),
+                )
+                await task_queue.start(step_task, detail="Sending context to model")
+
+                compact_history = self._compact_history_for_loop(
+                    history,
+                    latest_tool_max_chars=self._settings.history_tool_result_max_chars,
+                )
+                ollama_messages = messages_to_ollama(
+                    compact_history,
+                    system_prompt=system_prompt,
+                    include_thinking=include_thinking,
+                )
+                payload = build_chat_payload(
+                    model=model,
+                    messages=ollama_messages,
+                    tools=tool_schemas,
+                    options=merged_options,
+                    default_num_ctx=self._settings.default_num_ctx,
+                    default_keep_alive=self._settings.default_keep_alive,
+                    think=effective_think,
+                    caps=caps,
+                    stream=True,
+                )
+
+                try:
+                    step_res = await self._stream_llm_step(
+                        active=active,
+                        payload=payload,
+                        emit=emit,
+                        task_queue=task_queue,
+                        current_task=step_task,
+                        heartbeat_label="Model reading context on CPU",
+                        text_sink=text_chunks,
+                        thinking_sink=thinking_chunks,
+                    )
+                except _StepStallTimeout as stall:
+                    await task_queue.finish(step_task, status="timed_out", detail=str(stall))
+                    logger.warning(
+                        "Loop 1 step timed out run_id=%s step=%d phase=%s; moving to Loop 2",
+                        run_id,
+                        step_idx + 1,
+                        stall.phase,
+                    )
+                    if thinking_chunks:
+                        research_notes.append("".join(thinking_chunks).strip())
+                    if used_tools or tool_observations:
+                        # We already have research data: hand straight off to Loop 2!
+                        text_chunks = []
+                        thinking_chunks = []
+                        break
+                    raise OllamaError(str(stall), status_code=504, code="llm_timeout") from stall
+
+                if active.cancel_event.is_set():
+                    raise asyncio.CancelledError()
+
+                collected_calls = step_res.tool_calls
+                await task_queue.finish(
+                    step_task,
+                    status="done",
+                    detail=(
+                        f"Requested {len(collected_calls)} tool(s)"
+                        if collected_calls
+                        else "Drafted response"
+                    ),
+                )
+
+                parts: list[MessagePart] = []
+                thinking_text = step_res.thinking.strip()
+                if thinking_text:
+                    parts.append(ThinkingPart(text=step_res.thinking))
+                    research_notes.append(thinking_text)
+
+                tool_call_parts_by_id: dict[str, ToolCallPart] = {}
+                for call in collected_calls:
+                    tc_part = ToolCallPart(
+                        id=call.id,
+                        name=call.name,
+                        arguments=call.arguments,
+                        status="running",
+                    )
+                    tool_call_parts_by_id[call.id] = tc_part
+                    parts.append(tc_part)
+
+                assistant_text = step_res.text
+                if assistant_text or not parts:
+                    parts.append(TextPart(text=assistant_text))
+
+                has_real_final_answer = (not collected_calls) and bool(assistant_text.strip())
+                if has_real_final_answer and collected_citations:
+                    seen_sources: set[str] = set()
+                    for cit in collected_citations:
+                        if cit.source not in seen_sources:
+                            seen_sources.add(cit.source)
+                            parts.append(cit)
+                    collected_citations.clear()
+
+                assistant_msg = await self._repo.add_message(
+                    conversation_id=conversation_id,
+                    parent_id=last_parent_id,
+                    role="assistant",
+                    parts=parts,
+                    model=model,
+                    usage=step_res.usage,
+                )
+                last_parent_id = assistant_msg.id
+                history.append(assistant_msg)
+                text_chunks = []
+                thinking_chunks = []
+
+                await emit(RunEvent.message_done(message_id=assistant_msg.id))
+
+                if not collected_calls:
+                    final_text_emitted = bool(assistant_text.strip())
+                    break
+
+                used_tools = True
+
+                # Duplicate-call guard: stop Loop 1 immediately if repeating identical tool calls
+                call_keys = [
+                    f"{c.name}:{json.dumps(c.arguments, sort_keys=True, ensure_ascii=False)}"
+                    for c in collected_calls
+                ]
+                if all(key in seen_call_keys for key in call_keys):
+                    logger.info(
+                        "Stopping Loop 1 on duplicate tool call run_id=%s; handing off to Loop 2",
+                        run_id,
+                    )
+                    for call in collected_calls:
+                        tc_part = tool_call_parts_by_id.get(call.id)
+                        if tc_part is not None:
+                            tc_part.status = "done"
+                    await self._repo.update_message_parts(assistant_msg.id, assistant_msg.parts)
+                    break
+
+                # Queue every tool execution explicitly in the RunTaskQueue
+                queued_tool_tasks = [
+                    (
+                        call,
+                        key,
+                        task_queue.enqueue(
+                            kind="tool_execution",
+                            title=f"Run {call.name}",
+                        ),
+                    )
+                    for call, key in zip(collected_calls, call_keys, strict=True)
+                ]
+
+                for call, key, tool_task in queued_tool_tasks:
+                    seen_call_keys.add(key)
+                    await task_queue.start(tool_task)
+                    t0 = time.monotonic()
+                    result, source_name, approved_by = await self._run_tool_call(
+                        active=active,
+                        call=call,
+                        history=history,
+                        emit=emit,
+                    )
+                    duration_ms = int((time.monotonic() - t0) * 1000)
+                    tool_observations.append((call.name, call.arguments, result.ok, result.content))
+
+                    await task_queue.finish(
+                        tool_task,
+                        status="done" if result.ok else "failed",
+                        detail=f"{duration_ms}ms ({len(result.content)} chars)",
+                    )
+
+                    tc_part = tool_call_parts_by_id.get(call.id)
+                    if tc_part is not None:
+                        if result.error == "denied":
+                            tc_part.status = "denied"
+                        elif result.ok:
+                            tc_part.status = "done"
+                        else:
+                            tc_part.status = "error"
+
+                    await self._repo.record_tool_call(
+                        call_id=call.id,
+                        run_id=run_id,
+                        message_id=assistant_msg.id,
+                        name=call.name,
+                        source=source_name,
+                        arguments=call.arguments,
+                        result=result.content,
+                        ok=result.ok,
+                        approved_by=approved_by,
+                        duration_ms=duration_ms,
+                    )
+                    logger.info(
+                        "Executed tool run_id=%s tool=%s source=%s ok=%s "
+                        "approved_by=%s duration_ms=%d result_chars=%d",
+                        run_id,
+                        call.name,
+                        source_name,
+                        result.ok,
+                        approved_by,
+                        duration_ms,
+                        len(result.content),
+                    )
+
+                    tool_msg = await self._repo.add_message(
+                        conversation_id=conversation_id,
+                        parent_id=last_parent_id,
+                        role="tool",
+                        parts=[
+                            ToolResultPart(
+                                call_id=call.id,
+                                ok=result.ok,
+                                content=result.content,
+                            )
+                        ],
+                        model=model,
+                    )
+                    last_parent_id = tool_msg.id
+                    history.append(tool_msg)
+                    await emit(
+                        RunEvent.tool_result(
+                            id=call.id,
+                            ok=result.ok,
+                            content=result.content,
+                        )
+                    )
+
+                await self._repo.update_message_parts(assistant_msg.id, assistant_msg.parts)
+
+            # ------------------------------------------------------------------
+            # LOOP 2: Final Reply Drafting Task (tools=None) + Rescue Fallback
+            # Guarantees the user ALWAYS gets a complete formatted answer after
+            # tool research — never stuck, never silent, never empty.
+            # ------------------------------------------------------------------
+            if not final_text_emitted and used_tools:
+                if active.cancel_event.is_set():
+                    raise asyncio.CancelledError()
+
+                steps_completed += 1
+                text_chunks = []
+                thinking_chunks = []
+                synth_usage: UsageInfo | None = None
+                synth_text = ""
+                synth_thinking = ""
+
+                draft_task = task_queue.enqueue(
+                    kind="draft_answer",
+                    title="Draft final grounded answer",
+                )
+                await task_queue.start(
+                    draft_task,
+                    detail=f"Compiling {len(tool_observations)} tool result(s)",
+                )
+                await emit(
+                    RunEvent.tool_status(
+                        id="synthesis",
+                        description="Drafting final formatted answer from research...",
+                        done=False,
+                    )
+                )
+                logger.info(
+                    "Starting Loop 2 synthesis run_id=%s model=%s observations=%d notes=%d",
+                    run_id,
+                    model,
+                    len(tool_observations),
+                    len(research_notes),
+                )
+
+                synth_system = build_synthesis_system_prompt(
+                    base_system_prompt,
+                    timezone_name=self._settings.timezone,
+                )
+                dossier = self._build_research_dossier(
+                    user_question=user_message.plain_text(),
+                    research_notes=research_notes,
+                    tool_observations=tool_observations,
+                    max_chars=self._settings.synthesis_max_dossier_chars,
+                )
+                synth_messages = self._build_synthesis_messages(
+                    history=history,
+                    user_message_id=user_message.id,
+                    synth_system=synth_system,
+                    dossier=dossier,
+                )
+                synth_payload = build_chat_payload(
+                    model=model,
+                    messages=synth_messages,
+                    tools=None,
+                    options=merged_options,
+                    default_num_ctx=self._settings.default_num_ctx,
+                    default_keep_alive=self._settings.default_keep_alive,
+                    think=effective_think,
+                    caps=caps,
+                    stream=True,
+                )
+
+                draft_failed_reason: str | None = None
+                try:
+                    synth_res = await self._stream_llm_step(
+                        active=active,
+                        payload=synth_payload,
+                        emit=emit,
+                        task_queue=task_queue,
+                        current_task=draft_task,
+                        heartbeat_label="Drafting answer on CPU",
+                        text_sink=text_chunks,
+                        thinking_sink=thinking_chunks,
+                    )
+                    synth_text = synth_res.text
+                    synth_thinking = synth_res.thinking
+                    synth_usage = synth_res.usage
+                    if synth_text.strip():
+                        await task_queue.finish(draft_task, status="done", detail="Complete")
+                    else:
+                        draft_failed_reason = "Model produced empty answer after research"
+                        await task_queue.finish(
+                            draft_task, status="failed", detail=draft_failed_reason
+                        )
+                except (_StepStallTimeout, OllamaError) as exc:
+                    draft_failed_reason = str(exc)
+                    status_flag = "timed_out" if isinstance(exc, _StepStallTimeout) else "failed"
+                    await task_queue.finish(
+                        draft_task, status=status_flag, detail=draft_failed_reason
+                    )
+                    logger.warning(
+                        "Loop 2 draft failed run_id=%s (%s); running rescue fallback task",
+                        run_id,
+                        draft_failed_reason,
+                    )
+                    synth_text = "".join(text_chunks)
+                    synth_thinking = "".join(thinking_chunks)
+
+                if active.cancel_event.is_set():
+                    raise asyncio.CancelledError()
+
+                # Rescue Fallback Task: if Loop 2 stalled or produced empty text, deliver a
+                # guaranteed complete answer from the gathered grounded research!
+                if not synth_text.strip():
+                    rescue_task = task_queue.enqueue(
+                        kind="rescue_fallback",
+                        title="Deliver grounded research summary",
+                    )
+                    await task_queue.start(
+                        rescue_task,
+                        detail="Packaging verified research passages directly",
+                    )
+                    fallback_text = self._build_deterministic_rescue_answer(
+                        user_question=user_message.plain_text(),
+                        tool_observations=tool_observations,
+                        reason=draft_failed_reason or "Synthesis did not emit text",
+                    )
+                    synth_text = fallback_text
+                    await emit(RunEvent.message_delta(fallback_text))
+                    await task_queue.finish(
+                        rescue_task,
+                        status="done",
+                        detail="Delivered verified research findings",
+                    )
+
+                await emit(
+                    RunEvent.tool_status(
+                        id="synthesis",
+                        description="Final answer drafted from research.",
+                        done=True,
+                    )
+                )
+
+                synth_parts: list[MessagePart] = []
+                if synth_thinking:
+                    synth_parts.append(ThinkingPart(text=synth_thinking))
+                synth_parts.append(TextPart(text=synth_text))
+
+                if collected_citations:
+                    seen_sources = set()
+                    for cit in collected_citations:
+                        if cit.source not in seen_sources:
+                            seen_sources.add(cit.source)
+                            synth_parts.append(cit)
+                    collected_citations.clear()
+
+                final_msg = await self._repo.add_message(
+                    conversation_id=conversation_id,
+                    parent_id=last_parent_id,
+                    role="assistant",
+                    parts=synth_parts,
+                    model=model,
+                    usage=synth_usage,
+                )
+                last_parent_id = final_msg.id
+                text_chunks = []
+                thinking_chunks = []
+                await emit(RunEvent.message_done(message_id=final_msg.id))
+
+            active.status = "done"
+            await self._repo.finish_run(run_id, status="done", steps=steps_completed)
+            logger.info(
+                "Completed run_id=%s conversation_id=%s model=%s steps=%d tasks=%d",
+                run_id,
+                conversation_id,
+                model,
+                steps_completed,
+                len(task_queue.tasks),
+            )
+            await emit(RunEvent.run_end(run_id=run_id, status="done"))
+
+        except asyncio.CancelledError:
+            active.status = "cancelled"
+            await active.close_upstream()
+            for t in task_queue.tasks:
+                if t.status in ("queued", "running"):
+                    t.status = "cancelled"
+                    t.ended_at = int(time.time() * 1000)
+            await self._save_partial_if_any(
+                conversation_id=conversation_id,
+                parent_id=last_parent_id,
+                model=model,
+                thinking_chunks=thinking_chunks,
+                text_chunks=text_chunks,
+                emit=emit,
+            )
+            await self._repo.finish_run(run_id, status="cancelled", steps=steps_completed)
+            logger.info(
+                "Cancelled run_id=%s conversation_id=%s steps=%d",
+                run_id,
+                conversation_id,
+                steps_completed,
+            )
+            await emit(RunEvent.run_end(run_id=run_id, status="cancelled"))
+
+        except OllamaError as exc:
+            active.status = "error"
+            await active.close_upstream()
+            await self._repo.finish_run(
+                run_id,
+                status="error",
+                steps=steps_completed,
+                error=exc.message,
+            )
+            logger.warning(
+                "Ollama error in run_id=%s code=%s status=%s",
+                run_id,
+                exc.code,
+                exc.status_code,
+            )
+            await emit(RunEvent.error(code=exc.code, message=exc.message))
+            await emit(RunEvent.run_end(run_id=run_id, status="error"))
+
+        except Exception as exc:
+            active.status = "error"
+            await active.close_upstream()
+            err_msg = f"Internal run error: {type(exc).__name__}"
+            await self._repo.finish_run(
+                run_id,
+                status="error",
+                steps=steps_completed,
+                error=err_msg,
+            )
+            logger.exception("Unhandled error in run_id=%s", run_id)
+            await emit(RunEvent.error(code="internal_error", message=err_msg))
+            await emit(RunEvent.run_end(run_id=run_id, status="error"))
+
+        finally:
+            self._remember_tasks(run_id, task_queue.snapshot())
+            if lock_acquired and self._generation_lock.locked():
+                self._generation_lock.release()
+            self._active_runs.pop(run_id, None)
+            await queue.put(None)
+
+    async def _save_partial_if_any(
+        self,
+        *,
+        conversation_id: str,
+        parent_id: str | None,
+        model: str,
+        thinking_chunks: list[str],
+        text_chunks: list[str],
+        emit: Any,
+    ) -> None:
+        parts: list[MessagePart] = []
+        thinking_text = "".join(thinking_chunks)
+        if thinking_text:
+            parts.append(ThinkingPart(text=thinking_text))
+        text = "".join(text_chunks)
+        if text:
+            parts.append(TextPart(text=text))
+        if not parts:
+            return
+        msg = await self._repo.add_message(
+            conversation_id=conversation_id,
+            parent_id=parent_id,
+            role="assistant",
+            parts=parts,
+            model=model,
+        )
+        await emit(RunEvent.message_done(message_id=msg.id))
+
+    @staticmethod
+    def _compact_history_for_loop(
+        history: list[Message],
+        *,
+        latest_tool_max_chars: int = 2400,
+        older_tool_max_chars: int = 450,
+    ) -> list[Message]:
+        """Keep the newest tool output rich while compacting older tool outputs for CPU speed."""
+        tool_indices = [i for i, m in enumerate(history) if m.role == "tool"]
+        if not tool_indices:
+            return history
+        latest_tool_idx = tool_indices[-1]
+        compacted: list[Message] = []
+        for idx, msg in enumerate(history):
+            if msg.role != "tool":
+                compacted.append(msg)
+                continue
+            limit = latest_tool_max_chars if idx == latest_tool_idx else older_tool_max_chars
+            new_parts: list[MessagePart] = []
+            for p in msg.parts:
+                if isinstance(p, ToolResultPart) and len(p.content) > limit:
+                    trimmed = p.content[:limit].rstrip() + "\n...[compacted for context budget]"
+                    new_parts.append(ToolResultPart(call_id=p.call_id, ok=p.ok, content=trimmed))
+                else:
+                    new_parts.append(p)
+            compacted.append(msg.model_copy(update={"parts": new_parts}))
+        return compacted
+
+    @staticmethod
+    def _build_research_dossier(
+        *,
+        user_question: str,
+        research_notes: list[str],
+        tool_observations: list[tuple[str, dict[str, Any], bool, str]],
+        max_chars: int = 3600,
+    ) -> str:
+        """Compile Loop 1 thinking notes and tool outputs into a fast, budgeted dossier."""
+        sections: list[str] = [f"User Request:\n{user_question}"]
+
+        if research_notes:
+            notes_budget = min(700, max_chars // 5)
+            combined_notes = "\n---\n".join(note.strip() for note in research_notes if note.strip())
+            if len(combined_notes) > notes_budget:
+                combined_notes = "..." + combined_notes[-notes_budget:]
+            sections.append(f"Research Thinking Notes (from Phase 1):\n{combined_notes}")
+
+        if tool_observations:
+            # Prefer successful tool outputs first, most recent first, within strict CPU budget
+            ordered = sorted(
+                enumerate(tool_observations, 1),
+                key=lambda item: (item[1][2], item[0]),
+                reverse=True,
+            )
+            obs_blocks: list[str] = []
+            obs_budget = max(1000, max_chars - sum(len(s) for s in sections) - 250)
+            per_obs_cap = max(700, obs_budget // max(min(len(ordered), 3), 1))
+            used = 0
+            for idx, (tool_name, args, ok, content) in ordered:
+                status = "OK" if ok else "ERROR"
+                args_str = json.dumps(args, ensure_ascii=False)
+                snippet = content.strip()
+                if len(snippet) > per_obs_cap:
+                    snippet = snippet[:per_obs_cap] + "\n...[trimmed for context budget]"
+                block = f"### Tool {idx}: {tool_name}({args_str}) [{status}]\n{snippet}"
+                if used + len(block) > obs_budget and obs_blocks:
+                    break
+                obs_blocks.append(block)
+                used += len(block)
+            sections.append("Gathered Tool Evidence:\n" + "\n\n".join(obs_blocks))
+
+        sections.append(
+            "Now draft the complete, well-formatted final reply to the user based on the "
+            "research notes and evidence above."
+        )
+        return "\n\n".join(sections)
+
+    @staticmethod
+    def _build_synthesis_messages(
+        *,
+        history: list[Message],
+        user_message_id: str,
+        synth_system: str,
+        dossier: str,
+    ) -> list[dict[str, Any]]:
+        """Build a lean conversation context for Loop 2 without intermediate tool clutter."""
+        messages: list[dict[str, Any]] = [{"role": "system", "content": synth_system}]
+        prior_turns: list[dict[str, Any]] = []
+        for msg in history:
+            if msg.id == user_message_id:
+                break
+            if msg.role in ("user", "assistant"):
+                text = msg.plain_text().strip()
+                if text:
+                    prior_turns.append({"role": msg.role, "content": text[:600]})
+        messages.extend(prior_turns[-2:])
+        messages.append({"role": "user", "content": dossier})
+        return messages
+
+    @staticmethod
+    def _build_deterministic_rescue_answer(
+        *,
+        user_question: str,
+        tool_observations: list[tuple[str, dict[str, Any], bool, str]],
+        reason: str,
+    ) -> str:
+        """Guarantee a complete, readable answer directly from gathered research if LLM stalls."""
+        lines = [
+            f"Here are the verified research findings gathered for: **{user_question}**",
+            f"*(Note: The local model did not finish drafting in time — {reason}. "
+            "Showing the grounded research directly so nothing is lost.)*",
+            "",
+        ]
+        successful = [(n, a, c) for (n, a, ok, c) in tool_observations if ok and c.strip()]
+        if successful:
+            for idx, (tool_name, _args, content) in enumerate(successful[:3], 1):
+                lines.append(f"### Research Result {idx} (`{tool_name}`)")
+                lines.append(content[:1800].strip())
+                lines.append("")
+        elif tool_observations:
+            lines.append("The attempted lookups returned errors:")
+            for tool_name, args, _ok, content in tool_observations[:3]:
+                lines.append(f"- `{tool_name}({json.dumps(args)})`: {content[:300]}")
+        else:
+            lines.append("No tool evidence was collected before the timeout. Please retry.")
+        return "\n".join(lines).strip()
+
+    async def _run_tool_call(
+        self,
+        *,
+        active: ActiveRun,
+        call: ParsedToolCall,
+        history: list[Message],
+        emit: Any,
+    ) -> tuple[ToolResult, str, str]:
+        """Execute a tool call with approval gating, timeout, and output size capping."""
+        tool = self._registry.get(call.name)
+        if tool is None or not tool.enabled:
+            valid_names = [t.name for t in self._registry.list_tools() if t.enabled]
+            hint = ", ".join(valid_names) if valid_names else "(no tools enabled)"
+            return (
+                ToolResult(
+                    ok=False,
+                    content=f"Unknown or disabled tool '{call.name}'. Valid tools: {hint}",
+                    error="unknown_tool",
+                ),
+                "unknown",
+                "n/a",
+            )
+
+        approved_by = "auto"
+        if tool.requires_approval:
+            approved, approved_by = await self._approvals.ask(
+                run_id=active.run_id,
+                tool_name=tool.name,
+                arguments=call.arguments,
+                emit=emit,
+            )
+            if not approved:
+                return (
+                    ToolResult(
+                        ok=False,
+                        content=f"Tool call '{tool.name}' was denied by the user.",
+                        error="denied",
+                    ),
+                    tool.source.value,
+                    approved_by,
+                )
+
+        async def _ask_user(kind: str, payload: dict[str, Any]) -> Any:
+            ok, _ = await self._approvals.ask(
+                run_id=active.run_id,
+                tool_name=tool.name,
+                arguments={"kind": kind, **payload},
+                emit=emit,
+            )
+            return ok
+
+        ctx = ToolContext(
+            emit=emit,
+            ask=_ask_user,
+            user={"id": "local", "name": "local", "valves": {}},
+            conversation_id=active.conversation_id,
+            history=list(history),
+            valves={"_call_id": call.id},
+        )
+
+        try:
+            result = await asyncio.wait_for(
+                tool.run(call.arguments, ctx),
+                timeout=self._settings.tool_timeout_seconds,
+            )
+        except TimeoutError:
+            return (
+                ToolResult(
+                    ok=False,
+                    content=(
+                        f"Tool '{tool.name}' timed out after "
+                        f"{self._settings.tool_timeout_seconds:.1f}s."
+                    ),
+                    error="timeout",
+                ),
+                tool.source.value,
+                approved_by,
+            )
+        except Exception as exc:
+            return (
+                ToolResult(
+                    ok=False,
+                    content=f"Tool '{tool.name}' failed: {type(exc).__name__}: {exc}",
+                    error="tool_exception",
+                ),
+                tool.source.value,
+                approved_by,
+            )
+
+        max_chars = self._settings.tool_result_max_chars
+        if len(result.content) > max_chars:
+            truncated_text = (
+                result.content[:max_chars]
+                + f"\n... [truncated {len(result.content) - max_chars} chars]"
+            )
+            return (
+                ToolResult(
+                    ok=result.ok,
+                    content=truncated_text,
+                    error=result.error,
+                    truncated=True,
+                ),
+                tool.source.value,
+                approved_by,
+            )
+        return result, tool.source.value, approved_by

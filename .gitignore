@@ -1,0 +1,27 @@
+# Runtime data (SQLite DB, uploads, caches)
+data/*
+!data/.gitkeep
+
+# Python / uv
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+core/.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# Node / Web UI (Phase B)
+web/node_modules/
+web/dist/
+
+# Editor / OS
+.DS_Store
+*.swp
+.env
+.env.local
+services/searxng/.env
