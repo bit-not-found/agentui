@@ -94,3 +94,48 @@ async def test_branching_load_thread(tmp_path: Path) -> None:
     assert [m.id for m in branch_b] == [u1.id, a2.id, u2_b.id]
 
     await db.close()
+
+
+async def test_rename_preserves_order_and_manual_delete_cleans_only_episodes(
+    tmp_path: Path,
+) -> None:
+    """Title renames preserve chronological grouping; manual delete keeps durable facts."""
+    from core.memory.store import MemoryStore
+
+    db = Database(tmp_path / "manual_del.db")
+    await db.open()
+    repo = Repository(db)
+    mem = MemoryStore(db, knowledge_dir=tmp_path / "knowledge")
+    await repo.ensure_default_preset(
+        default_model="suns3t:latest",
+        default_num_ctx=4096,
+        default_keep_alive="10m",
+        default_max_steps=6,
+    )
+
+    conv = await repo.create_conversation(title="Original Title")
+    original_updated = conv.updated_at
+
+    # Title-only rename keeps updated_at stable so older chats don't jump groups
+    renamed = await repo.update_conversation(conv.id, title="Clean Inline Name")
+    assert renamed is not None
+    assert renamed.title == "Clean Inline Name"
+    assert renamed.updated_at == original_updated
+
+    # Store both a durable user fact and a conversation episode tied to this chat
+    await mem.ingest_turn(
+        conversation_id=conv.id,
+        message_id="msg_1",
+        user_text="My name is Sam and I live in Cape Town.",
+        assistant_text="Great to meet you Sam! Cape Town is awesome.",
+    )
+    assert len(await mem.list_documents(kind="fact")) >= 2
+    assert len(await mem.list_documents(kind="episode")) == 1
+
+    # Manual deletion removes the conversation + its episode, while keeping durable user facts
+    assert await repo.delete_conversation(conv.id) is True
+    assert await repo.get_conversation(conv.id) is None
+    assert len(await mem.list_documents(kind="episode")) == 0
+    assert len(await mem.list_documents(kind="fact")) >= 2
+
+    await db.close()

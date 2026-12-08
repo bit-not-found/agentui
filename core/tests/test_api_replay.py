@@ -563,3 +563,337 @@ async def test_optional_bearer_token_and_input_validation(tmp_path: Path) -> Non
         assert bad.status_code == 422
 
     await ollama.aclose()
+
+
+async def test_parallel_runs_and_detached_background_completion_with_replay(
+    tmp_path: Path,
+) -> None:
+    """Multiple chats run in parallel, survive SSE disconnect, and support live replay."""
+    chat_a_started = asyncio.Event()
+    release_streams = asyncio.Event()
+
+    class _ParallelOllama(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/api/show":
+                return httpx.Response(
+                    200,
+                    json={
+                        "capabilities": ["completion", "tools"],
+                        "model_info": {"llama.context_length": 40960},
+                    },
+                )
+            if request.url.path == "/api/chat":
+                body = json.loads(request.content.decode("utf-8"))
+                user_text = body["messages"][-1]["content"]
+                tag = "Reply-A" if "Alpha" in user_text else "Reply-B"
+
+                class _GatedStream(httpx.AsyncByteStream):
+                    async def __aiter__(self) -> AsyncIterator[bytes]:
+                        yield (
+                            json.dumps(
+                                {
+                                    "model": body["model"],
+                                    "message": {"role": "assistant", "content": f"{tag} part 1. "},
+                                    "done": False,
+                                }
+                            )
+                            + "\n"
+                        ).encode("utf-8")
+                        if tag == "Reply-A":
+                            chat_a_started.set()
+                        await asyncio.wait_for(release_streams.wait(), timeout=3.0)
+                        yield (
+                            json.dumps(
+                                {
+                                    "model": body["model"],
+                                    "message": {"role": "assistant", "content": f"{tag} part 2."},
+                                    "done": False,
+                                }
+                            )
+                            + "\n"
+                        ).encode("utf-8")
+                        yield (
+                            json.dumps(
+                                {
+                                    "model": body["model"],
+                                    "message": {"role": "assistant", "content": ""},
+                                    "done": True,
+                                    "eval_count": 6,
+                                    "eval_duration": 1_000_000_000,
+                                }
+                            )
+                            + "\n"
+                        ).encode("utf-8")
+
+                return httpx.Response(200, stream=_GatedStream())
+            return httpx.Response(404, json={"error": "not found"})
+
+    ollama = OllamaClient(
+        "http://127.0.0.1:11434",
+        client=httpx.AsyncClient(base_url="http://127.0.0.1:11434", transport=_ParallelOllama()),
+    )
+    app = create_app(
+        settings=Settings(db_path=tmp_path / "parallel.db", max_concurrent_llm_requests=2),
+        ollama_client=ollama,
+    )
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        conv_a = (await client.post("/api/conversations", json={"title": "Chat A"})).json()["id"]
+        conv_b = (await client.post("/api/conversations", json={"title": "Chat B"})).json()["id"]
+
+        # 1) Start Chat A directly via RunManager, read its first delta, then DETACH (switch away!)
+        preset = await app.state.repo.get_preset("default")
+        assert preset is not None
+        from core.schemas import TextPart
+
+        msg_a = await app.state.repo.add_message(
+            conversation_id=conv_a, role="user", parts=[TextPart(text="Alpha prompt")]
+        )
+        run_a_id, stream_a = app.state.run_manager.start_run(
+            conversation_id=conv_a, user_message=msg_a, preset=preset
+        )
+        await asyncio.wait_for(chat_a_started.wait(), timeout=2.0)
+        # Detach initial subscriber cleanly (simulates user clicking away to Chat B or refreshing!)
+        await stream_a.aclose()
+
+        # Verify Chat A is STILL active on the server and exposed via /api/runs/active + detail
+        active_list = (await client.get("/api/runs/active")).json()
+        assert any(r["run_id"] == run_a_id and r["conversation_id"] == conv_a for r in active_list)
+        detail_a_live = (await client.get(f"/api/conversations/{conv_a}")).json()
+        assert detail_a_live["active_run_id"] == run_a_id
+
+        # 2) Launch Chat B IN PARALLEL while Chat A is still running, AND re-attach to Chat A!
+        async def _release_soon() -> None:
+            await asyncio.sleep(0.15)
+            release_streams.set()
+
+        release_task = asyncio.create_task(_release_soon())
+        replay_a_resp, chat_b_resp = await asyncio.gather(
+            client.get(f"/api/runs/{run_a_id}/events"),
+            client.post(f"/api/conversations/{conv_b}/messages", json={"text": "Beta prompt"}),
+        )
+        await release_task
+
+        assert replay_a_resp.status_code == 200
+        assert chat_b_resp.status_code == 200
+
+        # Re-attached Chat A received BOTH part 1 (replayed!) and part 2 (live!)
+        a_deltas = "".join(
+            d["text"] for n, d in _parse_sse(replay_a_resp.text) if n == "message.delta"
+        )
+        assert a_deltas == "Reply-A part 1. Reply-A part 2."
+
+        b_deltas = "".join(
+            d["text"] for n, d in _parse_sse(chat_b_resp.text) if n == "message.delta"
+        )
+        assert b_deltas == "Reply-B part 1. Reply-B part 2."
+
+        # Both conversations persisted complete answers independently in SQLite!
+        final_a = (await client.get(f"/api/conversations/{conv_a}")).json()
+        final_b = (await client.get(f"/api/conversations/{conv_b}")).json()
+        assert final_a["active_run_id"] is None
+        assert final_b["active_run_id"] is None
+        assert final_a["messages"][-1]["parts"][0]["text"] == "Reply-A part 1. Reply-A part 2."
+        assert final_b["messages"][-1]["parts"][0]["text"] == "Reply-B part 1. Reply-B part 2."
+
+    await ollama.aclose()
+
+
+async def test_cpu_fifo_llm_queue_prevents_timeout_and_rejects_duplicate_chat_run(
+    tmp_path: Path,
+) -> None:
+    """With 1 CPU LLM slot, extra chats queue in FIFO order without timing out & persist cleanly."""
+    chat_a_entered_ollama = asyncio.Event()
+    release_chat_a = asyncio.Event()
+    llm_start_order: list[str] = []
+
+    class _SingleSlotOllama(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/api/show":
+                return httpx.Response(
+                    200,
+                    json={
+                        "capabilities": ["completion", "tools"],
+                        "model_info": {"llama.context_length": 40960},
+                    },
+                )
+            if request.url.path == "/api/chat":
+                body = json.loads(request.content.decode("utf-8"))
+                user_text = body["messages"][-1]["content"]
+                tag = "A" if "Prompt A" in user_text else ("B" if "Prompt B" in user_text else "C")
+                llm_start_order.append(tag)
+
+                class _Stream(httpx.AsyncByteStream):
+                    async def __aiter__(self):
+                        if tag == "A":
+                            # Yield chunk 1 immediately so Chat A is mid-generation while holding
+                            # the slot longer than B & C's llm_first_token_timeout_seconds!
+                            yield (
+                                json.dumps(
+                                    {
+                                        "model": body["model"],
+                                        "message": {"role": "assistant", "content": "Done "},
+                                        "done": False,
+                                    }
+                                )
+                                + "\n"
+                            ).encode("utf-8")
+                            chat_a_entered_ollama.set()
+                            await asyncio.wait_for(release_chat_a.wait(), timeout=4.0)
+                            tail = "A!"
+                        else:
+                            tail = f"Done {tag}!"
+                        yield (
+                            json.dumps(
+                                {
+                                    "model": body["model"],
+                                    "message": {"role": "assistant", "content": tail},
+                                    "done": False,
+                                }
+                            )
+                            + "\n"
+                        ).encode("utf-8")
+                        yield (
+                            json.dumps(
+                                {
+                                    "model": body["model"],
+                                    "message": {"role": "assistant", "content": ""},
+                                    "done": True,
+                                    "eval_count": 4,
+                                    "eval_duration": 1_000_000_000,
+                                }
+                            )
+                            + "\n"
+                        ).encode("utf-8")
+
+                return httpx.Response(200, stream=_Stream())
+            return httpx.Response(404, json={"error": "not found"})
+
+    db_file = tmp_path / "fifo_queue.db"
+    ollama = OllamaClient(
+        "http://127.0.0.1:11434",
+        client=httpx.AsyncClient(base_url="http://127.0.0.1:11434", transport=_SingleSlotOllama()),
+    )
+    # Tight 1.0s first-token timeout — Chat A will hold the slot for 1.15s (> 1.0s)
+    # proving that queued Chat B & Chat C do NOT falsely time out while waiting in the FIFO queue!
+    app = create_app(
+        settings=Settings(
+            db_path=db_file,
+            max_concurrent_llm_requests=1,
+            llm_first_token_timeout_seconds=1.0,
+        ),
+        ollama_client=ollama,
+    )
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        conv_a = (await client.post("/api/conversations", json={"title": "Task A"})).json()["id"]
+        conv_b = (await client.post("/api/conversations", json={"title": "Task B"})).json()["id"]
+        conv_c = (await client.post("/api/conversations", json={"title": "Task C"})).json()["id"]
+
+        # Seed an orphaned 'running' row and verify fail_orphaned_running_runs cleans it up
+        await app.state.repo.create_run(run_id="run_orphan_test", conversation_id=conv_a)
+        recovered = await app.state.repo.fail_orphaned_running_runs()
+        assert recovered == 1
+        orphan = await app.state.repo.get_run("run_orphan_test")
+        assert orphan is not None and orphan.status == "error"
+
+        # Start Task A
+        task_a = asyncio.create_task(
+            client.post(f"/api/conversations/{conv_a}/messages", json={"text": "Prompt A"})
+        )
+        await asyncio.wait_for(chat_a_entered_ollama.wait(), timeout=2.0)
+
+        # Duplicate send to same active conversation returns 409 Conflict instead of corrupting DB
+        dup = await client.post(
+            f"/api/conversations/{conv_a}/messages",
+            json={"text": "Second prompt while busy"},
+        )
+        assert dup.status_code == 409
+
+        # Start Task B and Task C while Task A holds the 1 CPU LLM slot
+        task_b = asyncio.create_task(
+            client.post(f"/api/conversations/{conv_b}/messages", json={"text": "Prompt B"})
+        )
+        await asyncio.sleep(0.08)
+        task_c = asyncio.create_task(
+            client.post(f"/api/conversations/{conv_c}/messages", json={"text": "Prompt C"})
+        )
+        await asyncio.sleep(0.08)
+
+        # Inspect /api/runs/active: A is running (pos 0), B is queued #1, C is queued #2!
+        active_resp = await client.get("/api/runs/active")
+        assert active_resp.status_code == 200
+        assert active_resp.headers.get("cache-control") == "no-store"
+        by_conv = {item["conversation_id"]: item for item in active_resp.json()}
+        assert by_conv[conv_a]["queue_position"] == 0
+        assert by_conv[conv_b]["queue_position"] == 1
+        assert by_conv[conv_c]["queue_position"] == 2
+
+        # Hold A for > 1.0s so queued B & C wait longer than llm_first_token_timeout_seconds!
+        await asyncio.sleep(1.05)
+        release_chat_a.set()
+
+        resp_a, resp_b, resp_c = await asyncio.gather(task_a, task_b, task_c)
+        assert resp_a.status_code == 200
+        assert resp_b.status_code == 200
+        assert resp_c.status_code == 200
+
+        # Strict FIFO execution order
+        assert llm_start_order == ["A", "B", "C"]
+
+        # Verify queued status events were emitted for B and C
+        b_statuses = [d["description"] for n, d in _parse_sse(resp_b.text) if n == "tool.status"]
+        c_statuses = [d["description"] for n, d in _parse_sse(resp_c.text) if n == "tool.status"]
+        assert any("Queued (#1)" in s for s in b_statuses)
+        assert any("Queued (#2)" in s for s in c_statuses)
+
+        # All 3 conversations persisted complete replies cleanly in SQLite!
+        for cid, expected in [(conv_a, "Done A!"), (conv_b, "Done B!"), (conv_c, "Done C!")]:
+            det_resp = await client.get(f"/api/conversations/{cid}")
+            assert det_resp.headers.get("cache-control") == "no-store"
+            det = det_resp.json()
+            assert det["active_run_id"] is None
+            assert det["messages"][-1]["parts"][0]["text"] == expected
+
+    await ollama.aclose()
+
+
+async def test_spike_html_renders_flat_conversation_detail_contract(tmp_path: Path) -> None:
+    """Guard against frontend/backend schema drift on GET /api/conversations/{id}."""
+    transport = FakeOllamaTransport()
+    ollama = OllamaClient(
+        "http://127.0.0.1:11434",
+        client=httpx.AsyncClient(base_url="http://127.0.0.1:11434", transport=transport),
+    )
+    app = create_app(settings=Settings(db_path=tmp_path / "contract.db"), ollama_client=ollama)
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        conv_id = (await client.post("/api/conversations", json={"title": "Hi"})).json()["id"]
+        resp = await client.post(
+            f"/api/conversations/{conv_id}/messages",
+            json={"text": "Hello persistent chat"},
+        )
+        assert resp.status_code == 200
+
+        detail = (await client.get(f"/api/conversations/{conv_id}")).json()
+        # Backend returns flat ConversationDetail (id, title, messages, active_run_id)
+        assert detail["id"] == conv_id
+        assert "conversation" not in detail
+        assert len(detail["messages"]) == 2
+
+        spike_html = (await client.get("/")).text
+        # Must NOT blindly dereference detail.conversation.id (which crashes openConversation!)
+        assert "detail.conversation.id" not in spike_html
+        assert "detail.conversation.title" not in spike_html
+        assert "(detail && detail.conversation) || detail" in spike_html
+
+    await ollama.aclose()

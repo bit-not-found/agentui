@@ -28,6 +28,16 @@ class Settings(BaseSettings):
     default_num_ctx: int = Field(default=4096, ge=256, le=262144)
     default_keep_alive: str = Field(default="10m")
     default_max_steps: int = Field(default=4, ge=1, le=50)
+    max_concurrent_llm_requests: int = Field(
+        default=1,
+        ge=1,
+        le=8,
+        description=(
+            "Max parallel Ollama LLM generation calls across conversations (default 1 for "
+            "CPU-only Ollama so queued chats wait cleanly in FIFO order without timing out; "
+            "tool/web/memory steps always run fully in parallel across chats)"
+        ),
+    )
     default_include_thinking_in_history: bool = Field(default=False)
 
     tool_timeout_seconds: float = Field(default=30.0, gt=0.0, le=600.0)
@@ -154,6 +164,48 @@ class Settings(BaseSettings):
     rag_cache_ttl_fresh_seconds: int = Field(default=600, ge=60, le=86400)
     rag_cache_ttl_evergreen_seconds: int = Field(default=21600, ge=300, le=604800)
 
+    # Latent Semantic Memory (Memorilla-inspired) & Offline Markdown Knowledge Archive
+    memory_enabled: bool = Field(
+        default=True,
+        description="Enable persistent cross-session latent semantic memory and rolling history",
+    )
+    knowledge_dir: Path | None = Field(
+        default=None,
+        description=(
+            "Directory where visited websites are archived as clean offline Markdown "
+            "(defaults to <db_path.parent>/knowledge)"
+        ),
+    )
+    embedding_model: str | None = Field(
+        default=None,
+        description=(
+            "Optional Ollama embedding model for neural latent vectors (e.g. nomic-embed-text, "
+            "qwen3-embedding). When unset or unavailable, uses instant local HashLatentEncoder."
+        ),
+    )
+    memory_recall_max_chars: int = Field(
+        default=1000,
+        ge=250,
+        le=8000,
+        description=(
+            "Fixed compressed char budget for query-dependent latent memory injection "
+            "(auto-tightened for >=3B CPU models to keep prefill fast)"
+        ),
+    )
+    memory_recall_top_k: int = Field(default=5, ge=1, le=20)
+    history_window_messages: int = Field(
+        default=8,
+        ge=2,
+        le=40,
+        description="Number of recent messages kept verbatim before rolling history compaction",
+    )
+    history_max_chars: int = Field(
+        default=4200,
+        ge=1000,
+        le=32000,
+        description="Total character budget for verbatim recent conversation history",
+    )
+
     # Allowlisted directories for native read_file tool (PLAN.md section 8.2 & 17)
     allowed_file_dirs: list[Path] = Field(
         default_factory=lambda: [REPO_ROOT / "data"],
@@ -176,6 +228,15 @@ class Settings(BaseSettings):
         description="Explicit CORS allowlist (empty by default for same-origin serving)",
     )
     log_level: str = Field(default="INFO")
+
+    @property
+    def resolved_knowledge_dir(self) -> Path:
+        """Return explicit knowledge_dir or `<db_path.parent>/knowledge` for clean isolation."""
+        if self.knowledge_dir is not None:
+            return self.knowledge_dir
+        if self.db_path == Path(":memory:"):
+            return REPO_ROOT / "data" / "knowledge"
+        return self.db_path.parent / "knowledge"
 
 
 def get_settings() -> Settings:

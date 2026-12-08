@@ -28,6 +28,7 @@ import httpx
 
 from core.agent.approvals import ApprovalManager
 from core.agent.events import RunEvent
+from core.agent.history import prepare_conversation_history
 from core.agent.prompts import build_synthesis_system_prompt, build_system_prompt
 from core.agent.router import route_user_turn
 from core.agent.task_queue import AgentTask, RunTaskQueue, run_heartbeat_loop
@@ -40,6 +41,11 @@ from core.llm.adapter import (
 )
 from core.llm.models import ModelManager
 from core.llm.ollama import OllamaClient, OllamaError
+from core.memory.store import (
+    MemoryStore,
+    format_memory_context,
+    is_memory_overview_query,
+)
 from core.schemas import (
     CitationPart,
     Message,
@@ -78,7 +84,7 @@ class _StreamedStepResult:
 
 @dataclass
 class ActiveRun:
-    """In-flight run state tracked for immediate cancellation and task inspection."""
+    """In-flight background run state with multi-subscriber SSE replay and clean cancellation."""
 
     run_id: str
     conversation_id: str
@@ -87,6 +93,47 @@ class ActiveRun:
     upstream_response: httpx.Response | None = None
     task_queue: RunTaskQueue | None = None
     status: str = "running"
+    queue_position: int = 0
+    last_activity: str = "Starting…"
+    events_log: list[RunEvent] = field(default_factory=list)
+    subscribers: set[asyncio.Queue[RunEvent | None]] = field(default_factory=set)
+    finished: bool = False
+
+    def publish(self, event: RunEvent) -> None:
+        if event.event == "tool.status":
+            desc = str(event.data.get("description") or "").strip()
+            if desc:
+                self.last_activity = desc[:100]
+        elif event.event == "tool.call":
+            tname = str(event.data.get("name") or "tool")
+            self.last_activity = f"Running {tname}…"
+        elif event.event == "message.delta":
+            self.last_activity = "Streaming response…"
+        elif event.event == "thinking.delta":
+            self.last_activity = "Thinking…"
+        elif event.event == "approval.request":
+            tname = str(event.data.get("tool") or "tool")
+            self.last_activity = f"Waiting approval: {tname}"
+        self.events_log.append(event)
+        for q in list(self.subscribers):
+            q.put_nowait(event)
+
+    def finish_stream(self) -> None:
+        self.finished = True
+        for q in list(self.subscribers):
+            q.put_nowait(None)
+        self.subscribers.clear()
+
+    def attach_subscriber(self) -> tuple[list[RunEvent], asyncio.Queue[RunEvent | None] | None]:
+        snapshot = list(self.events_log)
+        if self.finished:
+            return snapshot, None
+        q: asyncio.Queue[RunEvent | None] = asyncio.Queue()
+        self.subscribers.add(q)
+        return snapshot, q
+
+    def detach_subscriber(self, q: asyncio.Queue[RunEvent | None]) -> None:
+        self.subscribers.discard(q)
 
     async def close_upstream(self) -> None:
         resp = self.upstream_response
@@ -99,7 +146,7 @@ class ActiveRun:
 
 
 class RunManager:
-    """Coordinates serialized LLM runs, per-run Task Queues, SSE streaming, and cancellation."""
+    """Coordinates parallel background agent runs, Task Queues, SSE replay, and cancellation."""
 
     def __init__(
         self,
@@ -110,6 +157,7 @@ class RunManager:
         model_manager: ModelManager,
         registry: ToolRegistry,
         approvals: ApprovalManager,
+        memory_store: MemoryStore | None = None,
     ) -> None:
         self._settings = settings
         self._repo = repo
@@ -117,12 +165,24 @@ class RunManager:
         self._model_manager = model_manager
         self._registry = registry
         self._approvals = approvals
-        self._generation_lock = asyncio.Lock()
+        self._memory_store = memory_store
+        self._max_llm_slots = max(1, settings.max_concurrent_llm_requests)
+        self._llm_active_runs: set[str] = set()
+        self._llm_waiters: list[tuple[ActiveRun, asyncio.Event]] = []
         self._active_runs: dict[str, ActiveRun] = {}
         self._recent_task_snapshots: OrderedDict[str, list[dict[str, object]]] = OrderedDict()
 
     def get_active_run(self, run_id: str) -> ActiveRun | None:
         return self._active_runs.get(run_id)
+
+    def get_active_run_for_conversation(self, conversation_id: str) -> ActiveRun | None:
+        for run in self._active_runs.values():
+            if run.conversation_id == conversation_id and not run.finished:
+                return run
+        return None
+
+    def list_active_runs(self) -> list[ActiveRun]:
+        return [r for r in self._active_runs.values() if not r.finished]
 
     def get_run_tasks(self, run_id: str) -> list[dict[str, object]] | None:
         """Return live or recently completed tasks for a run."""
@@ -151,6 +211,14 @@ class RunManager:
             active.task.cancel()
         return True
 
+    async def cancel_for_conversation(self, conversation_id: str) -> None:
+        """Cancel any active run(s) belonging to a conversation (e.g. before manual delete)."""
+        matching = [
+            r.run_id for r in self._active_runs.values() if r.conversation_id == conversation_id
+        ]
+        for rid in matching:
+            await self.cancel(rid)
+
     async def cancel_all(self) -> None:
         """Cancel all active runs during server shutdown."""
         run_ids = list(self._active_runs.keys())
@@ -159,6 +227,38 @@ class RunManager:
         tasks = [r.task for r in self._active_runs.values() if r.task is not None]
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+
+    def _make_subscriber_stream(self, active: ActiveRun) -> AsyncIterator[RunEvent]:
+        """Create an SSE event iterator that replays buffered events then streams live.
+
+        Disconnecting the client detaches ONLY this subscriber; the background run
+        continues to completion and persists its result to SQLite!
+        """
+        backlog, sub_queue = active.attach_subscriber()
+
+        async def _stream() -> AsyncIterator[RunEvent]:
+            try:
+                for ev in backlog:
+                    yield ev
+                if sub_queue is None:
+                    return
+                while True:
+                    event = await sub_queue.get()
+                    if event is None:
+                        break
+                    yield event
+            finally:
+                if sub_queue is not None:
+                    active.detach_subscriber(sub_queue)
+
+        return _stream()
+
+    def subscribe(self, run_id: str) -> AsyncIterator[RunEvent] | None:
+        """Attach a new SSE listener (with full replay) to an active background run."""
+        active = self._active_runs.get(run_id)
+        if active is None:
+            return None
+        return self._make_subscriber_stream(active)
 
     def start_run(
         self,
@@ -171,16 +271,15 @@ class RunManager:
         options_override: RunOptions | None = None,
         think_override: bool | None = None,
     ) -> tuple[str, AsyncIterator[RunEvent]]:
-        """Spawn a background run task and return `(run_id, event_stream)`."""
+        """Spawn a detached background run task and return `(run_id, event_stream)`."""
         run_id = f"run_{uuid.uuid4().hex[:16]}"
-        queue: asyncio.Queue[RunEvent | None] = asyncio.Queue()
         active = ActiveRun(run_id=run_id, conversation_id=conversation_id)
         self._active_runs[run_id] = active
+        stream = self._make_subscriber_stream(active)
 
         active.task = asyncio.create_task(
             self._execute_run(
                 active=active,
-                queue=queue,
                 user_message=user_message,
                 preset=preset,
                 model_override=model_override,
@@ -190,33 +289,61 @@ class RunManager:
             ),
             name=f"agent-run-{run_id}",
         )
+        return run_id, stream
 
-        async def _stream() -> AsyncIterator[RunEvent]:
-            finished = False
-            try:
-                while True:
-                    event = await queue.get()
-                    if event is None:
-                        finished = True
-                        break
-                    yield event
-            finally:
-                if not finished:
-                    await self.cancel(run_id)
+    def _llm_slots_busy(self) -> bool:
+        return len(self._llm_active_runs) >= self._max_llm_slots or bool(self._llm_waiters)
 
-        return run_id, _stream()
+    def _notify_llm_queue_positions(self) -> None:
+        """Update queue_position (1-based) on all waiting runs and publish live queue events."""
+        for idx, (waiter, _ev) in enumerate(self._llm_waiters, start=1):
+            if waiter.queue_position != idx:
+                waiter.queue_position = idx
+                waiter.publish(
+                    RunEvent.tool_status(
+                        id="queue:llm",
+                        description=(f"Queued (#{idx}) — waiting for active model turn to finish…"),
+                        done=False,
+                    )
+                )
 
-    async def _acquire_generation_lock(self, active: ActiveRun) -> bool:
-        """Wait for the single-generation lock while remaining responsive to cancel."""
-        if not self._generation_lock.locked():
-            await self._generation_lock.acquire()
+    def _grant_next_llm_waiters(self) -> None:
+        """Promote queued FIFO waiters into free LLM slots."""
+        while len(self._llm_active_runs) < self._max_llm_slots and self._llm_waiters:
+            next_active, next_event = self._llm_waiters.pop(0)
+            if next_active.cancel_event.is_set() or next_active.finished:
+                next_active.queue_position = 0
+                continue
+            self._llm_active_runs.add(next_active.run_id)
+            next_active.queue_position = 0
+            next_event.set()
+        self._notify_llm_queue_positions()
+
+    async def _acquire_llm_slot(self, active: ActiveRun) -> bool:
+        """Acquire an Ollama LLM concurrency slot in strict FIFO order.
+
+        Tool/web/memory steps run in parallel across chats without waiting here; only
+        the CPU-bound Ollama generation step queues cleanly so queued chats never
+        starve or falsely hit the first-token prefill timeout.
+        """
+        if active.cancel_event.is_set():
+            return False
+
+        if len(self._llm_active_runs) < self._max_llm_slots and not self._llm_waiters:
+            self._llm_active_runs.add(active.run_id)
+            active.queue_position = 0
             return True
 
-        acquire_task = asyncio.create_task(self._generation_lock.acquire())
+        slot_event = asyncio.Event()
+        waiter_entry = (active, slot_event)
+        self._llm_waiters.append(waiter_entry)
+        self._notify_llm_queue_positions()
+
+        wait_task = asyncio.create_task(slot_event.wait())
         cancel_task = asyncio.create_task(active.cancel_event.wait())
         try:
             done, pending = await asyncio.wait(
-                {acquire_task, cancel_task},
+                {wait_task, cancel_task},
                 return_when=asyncio.FIRST_COMPLETED,
             )
             for p in pending:
@@ -224,21 +351,46 @@ class RunManager:
             await asyncio.gather(*pending, return_exceptions=True)
 
             if active.cancel_event.is_set():
-                if acquire_task in done and not acquire_task.cancelled():
-                    self._generation_lock.release()
+                if waiter_entry in self._llm_waiters:
+                    self._llm_waiters.remove(waiter_entry)
+                active.queue_position = 0
+                if active.run_id in self._llm_active_runs:
+                    self._llm_active_runs.discard(active.run_id)
+                    self._grant_next_llm_waiters()
+                else:
+                    self._notify_llm_queue_positions()
                 return False
+
+            # Slot granted!
+            active.queue_position = 0
+            active.publish(
+                RunEvent.tool_status(
+                    id="queue:llm",
+                    description="Model slot ready — starting generation…",
+                    done=True,
+                )
+            )
             return True
         except asyncio.CancelledError:
-            acquire_task.cancel()
+            wait_task.cancel()
             cancel_task.cancel()
-            await asyncio.gather(acquire_task, cancel_task, return_exceptions=True)
-            if (
-                acquire_task.done()
-                and not acquire_task.cancelled()
-                and acquire_task.exception() is None
-            ):
-                self._generation_lock.release()
+            await asyncio.gather(wait_task, cancel_task, return_exceptions=True)
+            if waiter_entry in self._llm_waiters:
+                self._llm_waiters.remove(waiter_entry)
+            active.queue_position = 0
+            if active.run_id in self._llm_active_runs:
+                self._llm_active_runs.discard(active.run_id)
+                self._grant_next_llm_waiters()
+            else:
+                self._notify_llm_queue_positions()
             raise
+
+    def _release_llm_slot(self, active: ActiveRun) -> None:
+        """Release an acquired LLM slot and immediately wake the next FIFO waiter."""
+        if active.run_id in self._llm_active_runs:
+            self._llm_active_runs.discard(active.run_id)
+        active.queue_position = 0
+        self._grant_next_llm_waiters()
 
     def _merge_options(
         self,
@@ -264,10 +416,16 @@ class RunManager:
         text_sink: list[str],
         thinking_sink: list[str],
     ) -> _StreamedStepResult:
-        """Stream one Ollama chat step with prefill heartbeat and stall watchdogs."""
+        """Stream one Ollama chat step with FIFO queueing, prefill heartbeat, and watchdogs."""
         ft_timeout = first_token_timeout or self._settings.llm_first_token_timeout_seconds
         ch_timeout = chunk_timeout or self._settings.llm_chunk_timeout_seconds
         hb_interval = self._settings.llm_heartbeat_interval_seconds
+
+        # Acquire FIFO LLM slot FIRST so queue wait time NEVER eats into the prefill timeout
+        # or emits misleading "Drafting on CPU (Ns)" heartbeats while still queued!
+        slot_acquired = await self._acquire_llm_slot(active)
+        if not slot_acquired or active.cancel_event.is_set():
+            raise asyncio.CancelledError()
 
         first_chunk_event = asyncio.Event()
         heartbeat_task = asyncio.create_task(
@@ -345,6 +503,7 @@ class RunManager:
             await asyncio.gather(heartbeat_task, return_exceptions=True)
             await active.close_upstream()
             await stream_gen.aclose()
+            self._release_llm_slot(active)
 
         return _StreamedStepResult(
             text="".join(text_sink),
@@ -357,7 +516,6 @@ class RunManager:
         self,
         *,
         active: ActiveRun,
-        queue: asyncio.Queue[RunEvent | None],
         user_message: Message,
         preset: Preset,
         model_override: str | None,
@@ -392,20 +550,19 @@ class RunManager:
                         snippet=str(event.data.get("snippet") or ""),
                     )
                 )
-            await queue.put(event)
+            active.publish(event)
 
         task_queue = RunTaskQueue(run_id=run_id, emit=emit)
         active.task_queue = task_queue
 
         steps_completed = 0
-        lock_acquired = False
         text_chunks: list[str] = []
         thinking_chunks: list[str] = []
         last_parent_id: str | None = user_message.id
 
         try:
             await self._repo.create_run(run_id=run_id, conversation_id=conversation_id)
-            queued = self._generation_lock.locked()
+            queued = self._llm_slots_busy()
             logger.info(
                 "Starting run_id=%s conversation_id=%s model=%s preset=%s queued=%s",
                 run_id,
@@ -424,17 +581,88 @@ class RunManager:
                 )
             )
 
-            lock_acquired = await self._acquire_generation_lock(active)
-            if not lock_acquired or active.cancel_event.is_set():
+            if active.cancel_event.is_set():
                 raise asyncio.CancelledError()
 
             caps = await self._model_manager.get_capabilities(model)
-            history = await self._repo.load_thread(conversation_id, user_message.id)
+            full_history = await self._repo.load_thread(conversation_id, user_message.id)
+            user_plain_text = user_message.plain_text()
+
+            # Rolling conversation history compaction (keeps recent turns verbatim,
+            # summarizes older turns in SQLite so long chats never overflow num_ctx)
+            prepared_history = await prepare_conversation_history(
+                conversation_id=conversation_id,
+                history=full_history,
+                memory_store=self._memory_store if self._settings.memory_enabled else None,
+                window_messages=self._settings.history_window_messages,
+                max_chars=self._settings.history_max_chars,
+            )
+            history = list(prepared_history.recent_messages)
+            rolling_history_summary = prepared_history.rolling_summary
+
+            # Query-dependent Latent Semantic Memory recall (Memorilla fixed-budget read path)
+            memory_context = ""
+            if self._memory_store is not None and self._settings.memory_enabled:
+                is_overview = is_memory_overview_query(user_plain_text)
+                mem_budget = (
+                    min(self._settings.memory_recall_max_chars, 900 if is_overview else 650)
+                    if (caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0)
+                    else (1100 if is_overview else self._settings.memory_recall_max_chars)
+                )
+                try:
+                    mem_sections: list[str] = []
+                    if is_overview:
+                        overview = await self._memory_store.build_memory_overview(
+                            exclude_conversation_id=conversation_id,
+                            max_chars=mem_budget,
+                        )
+                        if overview:
+                            mem_sections.append(overview)
+                            logger.info(
+                                "Built memory/history overview run_id=%s chars=%d",
+                                run_id,
+                                len(overview),
+                            )
+                    else:
+                        recalled_hits = await self._memory_store.recall(
+                            user_plain_text,
+                            exclude_conversation_id=conversation_id,
+                            top_k=self._settings.memory_recall_top_k,
+                            max_chars=mem_budget,
+                            min_score=0.22,
+                        )
+                        if recalled_hits:
+                            recalled_block = format_memory_context(
+                                recalled_hits, max_chars=mem_budget
+                            )
+                            if recalled_block:
+                                mem_sections.append(recalled_block)
+                            logger.info(
+                                "Recalled latent memory run_id=%s hits=%d chars=%d",
+                                run_id,
+                                len(recalled_hits),
+                                len(recalled_block),
+                            )
+                        has_fact_hit = any(h.kind == "fact" for h in recalled_hits)
+                        if not has_fact_hit:
+                            facts_brief = await self._memory_store.format_durable_facts_brief(
+                                limit=3, max_chars=240
+                            )
+                            if facts_brief:
+                                mem_sections.append(facts_brief)
+                    memory_context = "\n\n".join(mem_sections)
+                except Exception as exc:
+                    logger.warning(
+                        "Latent memory recall skipped for run_id=%s (%s)",
+                        run_id,
+                        type(exc).__name__,
+                    )
+
             all_enabled_tools = (
                 self._registry.enabled_for(preset.config) if caps.supports_tools else []
             )
             route = route_user_turn(
-                user_message.plain_text(),
+                user_plain_text,
                 all_enabled_tools,
                 enable_proactive_grounding=self._settings.proactive_grounding,
             )
@@ -451,6 +679,9 @@ class RunManager:
             # ------------------------------------------------------------------
             used_tools = False
             final_text_emitted = False
+            final_assistant_text = ""
+            final_assistant_msg_id: str | None = None
+            final_citations: list[CitationPart] = []
             research_notes: list[str] = []
             tool_observations: list[tuple[str, dict[str, Any], bool, str]] = []
             seen_call_keys: set[str] = set()
@@ -681,6 +912,8 @@ class RunManager:
                 base_system_prompt,
                 enabled_tools=enabled_tools,
                 timezone_name=self._settings.timezone,
+                history_summary=rolling_history_summary or None,
+                memory_context=memory_context or None,
             )
 
             for step_idx in range(loop1_steps):
@@ -792,6 +1025,7 @@ class RunManager:
                         if cit.source not in seen_sources:
                             seen_sources.add(cit.source)
                             parts.append(cit)
+                            final_citations.append(cit)
                     collected_citations.clear()
 
                 assistant_msg = await self._repo.add_message(
@@ -811,6 +1045,9 @@ class RunManager:
 
                 if not collected_calls:
                     final_text_emitted = bool(assistant_text.strip())
+                    if final_text_emitted:
+                        final_assistant_text = assistant_text
+                        final_assistant_msg_id = assistant_msg.id
                     break
 
                 used_tools = True
@@ -942,6 +1179,7 @@ class RunManager:
                 synth_system = build_synthesis_system_prompt(
                     base_system_prompt,
                     timezone_name=self._settings.timezone,
+                    memory_context=memory_context or None,
                 )
                 effective_num_ctx = merged_options.num_ctx or self._settings.default_num_ctx
                 # Model-size-aware CPU handoff budget:
@@ -1192,6 +1430,7 @@ class RunManager:
                         if cit.source not in seen_sources:
                             seen_sources.add(cit.source)
                             synth_parts.append(cit)
+                            final_citations.append(cit)
                     collected_citations.clear()
 
                 final_msg = await self._repo.add_message(
@@ -1203,9 +1442,39 @@ class RunManager:
                     usage=synth_usage,
                 )
                 last_parent_id = final_msg.id
+                final_assistant_text = synth_text
+                final_assistant_msg_id = final_msg.id
                 text_chunks = []
                 thinking_chunks = []
                 await emit(RunEvent.message_done(message_id=final_msg.id))
+
+            # Persist extracted user facts + turn episode into latent semantic memory (<5ms)
+            if (
+                self._memory_store is not None
+                and self._settings.memory_enabled
+                and final_assistant_msg_id is not None
+                and final_assistant_text.strip()
+            ):
+                try:
+                    ingested = await self._memory_store.ingest_turn(
+                        conversation_id=conversation_id,
+                        message_id=final_assistant_msg_id,
+                        user_text=user_plain_text,
+                        assistant_text=final_assistant_text,
+                        citations=final_citations,
+                    )
+                    logger.info(
+                        "Persisted turn memory run_id=%s facts=%d episodes=%d",
+                        run_id,
+                        ingested["facts_saved"],
+                        ingested["episodes_saved"],
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Memory ingestion failed for run_id=%s (%s)",
+                        run_id,
+                        type(exc).__name__,
+                    )
 
             active.status = "done"
             await self._repo.finish_run(run_id, status="done", steps=steps_completed)
@@ -1277,10 +1546,8 @@ class RunManager:
 
         finally:
             self._remember_tasks(run_id, task_queue.snapshot())
-            if lock_acquired and self._generation_lock.locked():
-                self._generation_lock.release()
+            active.finish_stream()
             self._active_runs.pop(run_id, None)
-            await queue.put(None)
 
     async def _save_partial_if_any(
         self,

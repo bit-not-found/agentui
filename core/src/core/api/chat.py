@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 
 from core import __version__
@@ -16,6 +16,7 @@ from core.agent.loop import RunManager
 from core.config import Settings
 from core.llm.ollama import OllamaClient, OllamaError
 from core.schemas import (
+    ActiveRunInfo,
     CancelRunResponse,
     Conversation,
     ConversationDetail,
@@ -114,12 +115,14 @@ async def health(request: Request) -> HealthResponse:
 @router.get("/conversations", response_model=list[Conversation])
 async def list_conversations(
     request: Request,
+    response: Response,
     q: str | None = Query(default=None, max_length=200),
-    limit: int = Query(default=50, ge=1, le=200),
+    limit: int = Query(default=200, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     include_archived: bool = Query(default=False),
 ) -> list[Conversation]:
     """List conversations with optional full-text and title search."""
+    response.headers["Cache-Control"] = "no-store"
     repo = _get_repo(request)
     return await repo.list_conversations(
         q=q,
@@ -154,15 +157,24 @@ async def create_conversation(
 
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationDetail)
-async def get_conversation(request: Request, conversation_id: str) -> ConversationDetail:
-    """Read a conversation and its full message history."""
+async def get_conversation(
+    request: Request,
+    response: Response,
+    conversation_id: str,
+) -> ConversationDetail:
+    """Read a conversation, its full message history, and any active background run id."""
+    response.headers["Cache-Control"] = "no-store"
     repo = _get_repo(request)
+    run_manager = _get_run_manager(request)
     detail = await repo.get_conversation_detail(conversation_id)
     if detail is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Conversation '{conversation_id}' not found",
         )
+    active = run_manager.get_active_run_for_conversation(conversation_id)
+    if active is not None:
+        detail = detail.model_copy(update={"active_run_id": active.run_id})
     return detail
 
 
@@ -200,8 +212,10 @@ async def update_conversation(
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def delete_conversation(request: Request, conversation_id: str) -> None:
-    """Delete a conversation and its messages."""
+    """Cancel any active run for this chat and permanently delete the conversation."""
     repo = _get_repo(request)
+    run_manager = _get_run_manager(request)
+    await run_manager.cancel_for_conversation(conversation_id)
     deleted = await repo.delete_conversation(conversation_id)
     if not deleted:
         raise HTTPException(
@@ -226,6 +240,16 @@ async def send_message(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Conversation '{conversation_id}' not found",
+        )
+
+    existing_run = run_manager.get_active_run_for_conversation(conversation_id)
+    if existing_run is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Conversation '{conversation_id}' already has an active run "
+                f"('{existing_run.run_id}'). Wait for it to finish or cancel it first."
+            ),
         )
 
     preset_ref = body.preset or conv.preset_id
@@ -268,7 +292,7 @@ async def send_message(
             async for event in event_stream:
                 yield event.to_sse()
         finally:
-            # Close the inner async generator so disconnect triggers run cancellation.
+            # Detaches only this SSE subscriber; the background agent run completes and persists!
             await event_stream.aclose()
 
     return StreamingResponse(
@@ -280,6 +304,53 @@ async def send_message(
             "X-Accel-Buffering": "no",
             "X-Run-Id": run_id,
             "X-User-Message-Id": user_message.id,
+        },
+    )
+
+
+@router.get("/runs/active", response_model=list[ActiveRunInfo])
+async def list_active_runs(request: Request, response: Response) -> list[ActiveRunInfo]:
+    """List all currently running or queued background agent runs across conversations."""
+    response.headers["Cache-Control"] = "no-store"
+    run_manager = _get_run_manager(request)
+    return [
+        ActiveRunInfo(
+            run_id=r.run_id,
+            conversation_id=r.conversation_id,
+            status=r.status,  # type: ignore[arg-type]
+            queue_position=r.queue_position,
+            activity=r.last_activity,
+        )
+        for r in run_manager.list_active_runs()
+    ]
+
+
+@router.get("/runs/{run_id}/events")
+async def subscribe_run_events(request: Request, run_id: str) -> StreamingResponse:
+    """Attach to an active background run, replaying buffered events then streaming live."""
+    run_manager = _get_run_manager(request)
+    event_stream = run_manager.subscribe(run_id)
+    if event_stream is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Active run '{run_id}' not found",
+        )
+
+    async def sse_generator() -> AsyncIterator[str]:
+        try:
+            async for event in event_stream:
+                yield event.to_sse()
+        finally:
+            await event_stream.aclose()
+
+    return StreamingResponse(
+        sse_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+            "X-Run-Id": run_id,
         },
     )
 

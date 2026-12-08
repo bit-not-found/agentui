@@ -138,6 +138,37 @@ class OllamaClient:
             timeout=30.0,
         )
 
+    async def embed(
+        self,
+        model: str,
+        inputs: list[str],
+        *,
+        keep_alive: str | int = "5m",
+        timeout: float = 20.0,
+    ) -> list[list[float]]:
+        """Generate dense semantic embeddings via Ollama `/api/embed`."""
+        if not inputs:
+            return []
+        data = await self._request_json(
+            "POST",
+            "/api/embed",
+            json_body={
+                "model": model,
+                "input": inputs,
+                "truncate": True,
+                "keep_alive": keep_alive,
+            },
+            timeout=timeout,
+        )
+        embeddings = data.get("embeddings")
+        if not isinstance(embeddings, list):
+            raise OllamaError(
+                "Ollama /api/embed returned invalid embeddings payload",
+                status_code=502,
+                code="ollama_invalid_embed",
+            )
+        return [[float(x) for x in vec] for vec in embeddings if isinstance(vec, list)]
+
     async def pull_stream(
         self,
         name: str,

@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, ValidationError, create_model
 
 from core.agent.events import RunEvent
 from core.config import Settings
+from core.memory.store import MemoryKind, MemoryStore, is_memory_overview_query
 from core.rag.crawler import WebCrawler, select_relevant_links
 from core.rag.extractor import ExtractedPage
 from core.rag.query_analyzer import analyze_query, assess_snippet_consistency, get_datetime_context
@@ -132,11 +133,12 @@ def register_native_tools(
     *,
     settings: Settings,
     rag_store: WebRagStore,
+    memory_store: MemoryStore | None = None,
     search_client: WebSearchClient | None = None,
     crawler: WebCrawler | None = None,
     vane_client: VaneClient | None = None,
 ) -> None:
-    """Register built-in native tools: web_search, fetch_url, current_time, and read_file."""
+    """Register built-in native tools: web_search, fetch_url, current_time, read_file, memory."""
     web_search_client = search_client or WebSearchClient(
         searxng_url=settings.searxng_url,
         searxng_api_token=settings.searxng_api_token,
@@ -338,6 +340,13 @@ def register_native_tools(
                     if outcome.ok and outcome.page is not None:
                         crawled_pages.append(outcome.page)
                         await rag_store.index_page(outcome.page, ttl_seconds=ttl)
+                        if memory_store is not None and settings.memory_enabled:
+                            try:
+                                await memory_store.archive_web_page(outcome.page)
+                            except Exception as exc:
+                                logger.warning(
+                                    "Offline Markdown archive skipped (%s)", type(exc).__name__
+                                )
                         if outcome.page.url not in indexed_urls:
                             indexed_urls.append(outcome.page.url)
                     elif outcome.error_reason:
@@ -383,6 +392,13 @@ def register_native_tools(
                         followed_count += 1
                         crawled_pages.append(outcome.page)
                         await rag_store.index_page(outcome.page, ttl_seconds=ttl)
+                        if memory_store is not None and settings.memory_enabled:
+                            try:
+                                await memory_store.archive_web_page(outcome.page)
+                            except Exception as exc:
+                                logger.warning(
+                                    "Offline Markdown archive skipped (%s)", type(exc).__name__
+                                )
                         if outcome.page.url not in indexed_urls:
                             indexed_urls.append(outcome.page.url)
 
@@ -394,6 +410,50 @@ def register_native_tools(
             max_chars=settings.rag_max_chars,
             prefer_fresh=fresh,
         )
+
+        # Offline resilience: if live web search produced zero passages (e.g. no internet),
+        # seamlessly fall back to the local offline Markdown archive & latent memory store!
+        if not passages and memory_store is not None and settings.memory_enabled:
+            offline_hits = await memory_store.recall(
+                cleaned_query,
+                kinds=["web_page", "note", "episode"],
+                top_k=settings.rag_top_k,
+                max_chars=settings.rag_max_chars,
+                min_score=0.16,
+            )
+            if offline_hits:
+                lines = [
+                    f"Offline Archive Search for query: {cleaned_query}",
+                    "(Live web returned no results; retrieved from local Markdown archive.)",
+                    "",
+                ]
+                for idx, hit in enumerate(offline_hits, 1):
+                    src = hit.source_ref or (hit.markdown_path or "local-memory")
+                    lines.append(f"[{idx}] {hit.title}")
+                    lines.append(f"Source: {src}")
+                    if hit.markdown_path:
+                        lines.append(f"Offline Markdown: {hit.markdown_path}")
+                    lines.append(hit.content)
+                    lines.append("")
+                    if ctx and hit.source_ref.startswith(("http://", "https://")):
+                        await ctx.emit(
+                            RunEvent.citation(
+                                title=hit.title,
+                                source=hit.source_ref,
+                                snippet=hit.content[:240],
+                            )
+                        )
+                if ctx:
+                    await ctx.emit(
+                        RunEvent.tool_status(
+                            id=call_id,
+                            description=(
+                                f"Retrieved {len(offline_hits)} passage(s) from offline archive."
+                            ),
+                            done=True,
+                        )
+                    )
+                return ToolResult(ok=True, content="\n".join(lines).strip())
 
         follow_up_links = [
             (lk.text, lk.url)
@@ -496,6 +556,38 @@ def register_native_tools(
 
         if primary is None or not primary.ok or primary.page is None:
             reason = primary.error_reason if primary and primary.error_reason else "fetch_failed"
+            # Offline resilience: if we previously archived this URL as local Markdown, serve it!
+            if memory_store is not None and settings.memory_enabled:
+                archived_copy = await memory_store.get_offline_web_page(cleaned_url)
+                if archived_copy is not None:
+                    doc, md_text = archived_copy
+                    if ctx:
+                        await ctx.emit(
+                            RunEvent.citation(
+                                title=doc.title,
+                                source=doc.source_ref,
+                                snippet=doc.summary[:240],
+                            )
+                        )
+                        await ctx.emit(
+                            RunEvent.tool_status(
+                                id=call_id,
+                                description=(
+                                    f"Loaded offline Markdown archive for {doc.title} "
+                                    f"(live fetch failed: {reason})."
+                                ),
+                                done=True,
+                            )
+                        )
+                    return ToolResult(
+                        ok=True,
+                        content=(
+                            f"Offline Archived Markdown Copy (live fetch failed: {reason})\n"
+                            f"Source: {doc.source_ref}\n"
+                            f"Local Archive File: {doc.markdown_path}\n\n"
+                            f"{md_text}"
+                        ),
+                    )
             if ctx:
                 await ctx.emit(
                     RunEvent.tool_status(
@@ -519,6 +611,11 @@ def register_native_tools(
         await rag_store.index_page(
             primary.page, ttl_seconds=settings.rag_cache_ttl_evergreen_seconds
         )
+        if memory_store is not None and settings.memory_enabled:
+            try:
+                await memory_store.archive_web_page(primary.page)
+            except Exception as exc:
+                logger.warning("Offline Markdown archive skipped (%s)", type(exc).__name__)
 
         # Only follow sub-links automatically if the primary page is a thin hub/overview
         # (< 350 words, e.g. a weather overview linking to tomorrow's forecast). Full
@@ -552,6 +649,13 @@ def register_native_tools(
                         await rag_store.index_page(
                             sub.page, ttl_seconds=settings.rag_cache_ttl_evergreen_seconds
                         )
+                        if memory_store is not None and settings.memory_enabled:
+                            try:
+                                await memory_store.archive_web_page(sub.page)
+                            except Exception as exc:
+                                logger.warning(
+                                    "Offline Markdown archive skipped (%s)", type(exc).__name__
+                                )
 
         # Build the FULL untruncated output for all opened page(s)
         sections: list[str] = [
@@ -672,6 +776,132 @@ def register_native_tools(
         content = await anyio.to_thread.run_sync(_read)
         return ToolResult(ok=True, content=content)
 
+    async def memory_search(
+        query: str,
+        kind: Literal["all", "fact", "episode", "web_page", "note"] = "all",
+        limit: int = 5,
+        ctx: ToolContext | None = None,
+    ) -> ToolResult:
+        """
+        Search local latent semantic memory, past conversation history, and offline Markdown
+        archived websites instantly without requiring internet access.
+        :param query: Topic, question, or keywords to recall from local memory
+        :param kind: Filter by memory kind: all, fact, episode, web_page, or note
+        :param limit: Max results to return (1-10)
+        """
+        if memory_store is None or not settings.memory_enabled:
+            return ToolResult(
+                ok=False,
+                content="Local memory store is disabled.",
+                error="memory_disabled",
+            )
+        cleaned = query.strip()
+        if not cleaned:
+            return ToolResult(
+                ok=False, content="Memory query cannot be empty.", error="empty_query"
+            )
+
+        kinds_filter: list[MemoryKind] | None = None if kind == "all" else [kind]
+        eff_limit = min(max(limit, 1), 10)
+        hits = await memory_store.recall(
+            cleaned,
+            kinds=kinds_filter,
+            top_k=eff_limit,
+            max_chars=2400,
+            min_score=0.14,
+        )
+        if not hits or is_memory_overview_query(cleaned):
+            overview = await memory_store.build_memory_overview(
+                exclude_conversation_id=ctx.conversation_id if ctx else None,
+                max_chars=1800,
+            )
+            if not hits:
+                if ctx:
+                    call_id = ctx.valves.get("_call_id", "memory_search")
+                    await ctx.emit(
+                        RunEvent.tool_status(
+                            id=call_id,
+                            description="Loaded local chat history & memory overview.",
+                            done=True,
+                        )
+                    )
+                return ToolResult(ok=True, content=overview)
+        else:
+            overview = ""
+
+        lines = [f"Local Latent Memory Results for: {cleaned}", ""]
+        if overview:
+            lines.append(overview)
+            lines.append("")
+        for idx, hit in enumerate(hits, 1):
+            label = f"[{idx}] ({hit.kind}) {hit.title}"
+            if hit.heading and hit.heading.lower() != hit.title.lower():
+                label += f" — {hit.heading}"
+            lines.append(label)
+            if hit.source_ref:
+                lines.append(f"Source: {hit.source_ref}")
+            if hit.markdown_path:
+                lines.append(f"Offline Markdown: {hit.markdown_path}")
+            lines.append(hit.content)
+            lines.append("")
+            if ctx and hit.source_ref.startswith(("http://", "https://")):
+                await ctx.emit(
+                    RunEvent.citation(
+                        title=hit.title,
+                        source=hit.source_ref,
+                        snippet=hit.content[:240],
+                    )
+                )
+
+        if ctx:
+            call_id = ctx.valves.get("_call_id", "memory_search")
+            await ctx.emit(
+                RunEvent.tool_status(
+                    id=call_id,
+                    description=f"Recalled {len(hits)} item(s) from offline latent memory.",
+                    done=True,
+                )
+            )
+        return ToolResult(ok=True, content="\n".join(lines).strip())
+
+    async def memory_save(
+        title: str,
+        content: str,
+        kind: Literal["fact", "note"] = "fact",
+        ctx: ToolContext | None = None,
+    ) -> ToolResult:
+        """
+        Save an important fact, preference, or knowledge note into persistent local latent memory.
+        :param title: Short title for the memory item
+        :param content: Detailed information to remember across future chats
+        :param kind: Memory category: fact or note
+        """
+        if memory_store is None or not settings.memory_enabled:
+            return ToolResult(
+                ok=False,
+                content="Local memory store is disabled.",
+                error="memory_disabled",
+            )
+        conv_id = ctx.conversation_id if ctx else None
+        if kind == "fact":
+            doc = await memory_store.save_fact(
+                title=title,
+                content=content,
+                conversation_id=conv_id,
+            )
+        else:
+            doc = await memory_store.upsert_document(
+                kind="note",
+                title=title.strip() or "Note",
+                content=content.strip(),
+                conversation_id=conv_id,
+                importance=1.25,
+            )
+        return ToolResult(
+            ok=True,
+            content=f"Saved to local latent memory ({doc.kind}, id={doc.id}): {doc.title}",
+        )
+
     registry.register(
         build_tool_from_callable(
             web_search,
@@ -708,3 +938,22 @@ def register_native_tools(
             requires_approval=True,
         )
     )
+    if memory_store is not None and settings.memory_enabled:
+        registry.register(
+            build_tool_from_callable(
+                memory_search,
+                tool_id="native:memory_search",
+                name="memory_search",
+                enabled=True,
+                requires_approval=False,
+            )
+        )
+        registry.register(
+            build_tool_from_callable(
+                memory_save,
+                tool_id="native:memory_save",
+                name="memory_save",
+                enabled=True,
+                requires_approval=False,
+            )
+        )

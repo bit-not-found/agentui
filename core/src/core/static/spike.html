@@ -294,6 +294,38 @@
       text-align: left;
     }
 
+    .conv-running-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--blue);
+      box-shadow: 0 0 8px rgba(122, 179, 255, 0.7);
+      flex-shrink: 0;
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+
+    .conv-queue-badge {
+      padding: 1px 5px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      font-family: var(--font-mono);
+      background: rgba(210, 153, 34, 0.16);
+      border: 1px solid rgba(210, 153, 34, 0.45);
+      color: var(--warn);
+      flex-shrink: 0;
+      line-height: 1.3;
+    }
+
+    .conv-done-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 6px rgba(63, 185, 80, 0.55);
+      flex-shrink: 0;
+    }
+
     .conv-actions {
       display: none;
       align-items: center;
@@ -302,8 +334,93 @@
     }
 
     .conv-item:hover .conv-actions,
-    .conv-item.active:hover .conv-actions {
+    .conv-item.active:hover .conv-actions,
+    .conv-item.confirming-delete .conv-actions {
       display: flex;
+    }
+
+    .conv-item.editing .conv-actions {
+      display: none !important;
+    }
+
+    .inline-title-input {
+      flex: 1;
+      min-width: 0;
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--blue);
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 13px;
+      line-height: 1.35;
+      outline: none;
+    }
+
+    .topbar-title-input {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--blue);
+      border-radius: var(--radius-sm);
+      padding: 4px 8px;
+      font-size: 13.5px;
+      font-weight: 500;
+      width: 240px;
+      max-width: 280px;
+      outline: none;
+    }
+
+    .conv-delete-confirm {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .conv-confirm-yes {
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(229, 83, 75, 0.22);
+      border: 1px solid rgba(229, 83, 75, 0.55);
+      color: #ff9c9a;
+    }
+
+    .conv-confirm-yes:hover {
+      background: var(--danger);
+      color: #fff;
+    }
+
+    .conv-confirm-no {
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .conv-confirm-no:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+    }
+
+    .load-more-btn {
+      width: 100%;
+      margin-top: 8px;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      background: transparent;
+      text-align: center;
+    }
+
+    .load-more-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
     }
 
     .conv-act-btn {
@@ -1452,6 +1569,197 @@
       font-family: var(--font-mono);
     }
 
+    /* ---------------- Native In-App Local Markdown Reader Pane ---------------- */
+    .reader-pane {
+      width: min(620px, 48vw);
+      min-width: 360px;
+      height: 100%;
+      background: #0e0f13;
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      z-index: 20;
+    }
+
+    .reader-pane[hidden] {
+      display: none;
+    }
+
+    .reader-head {
+      height: var(--header-h);
+      padding: 0 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+      background: rgba(14, 15, 19, 0.94);
+    }
+
+    .reader-head-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .reader-title-text {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+
+    .reader-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .reader-subbar {
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(23, 24, 30, 0.55);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .reader-meta-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+
+    .reader-path {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted-dim);
+      max-width: 220px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .reader-find-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .reader-find-input {
+      width: 145px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 12px;
+      color: var(--text);
+      outline: none;
+    }
+
+    .reader-find-input:focus {
+      border-color: var(--blue);
+    }
+
+    .reader-find-count {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted-dim);
+      min-width: 30px;
+      text-align: right;
+    }
+
+    .reader-toc {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: #121319;
+      max-height: 220px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+
+    .reader-toc[hidden] {
+      display: none;
+    }
+
+    .reader-toc-item {
+      text-align: left;
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      color: var(--text-soft);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .reader-toc-item:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .reader-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 22px 32px;
+    }
+
+    .reader-raw-pre {
+      margin: 0;
+      padding: 14px;
+      border-radius: var(--radius-md);
+      background: #121318;
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: var(--text-soft);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .reader-state-box {
+      padding: 24px 18px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      color: var(--text-soft);
+      font-size: 13.5px;
+    }
+
+    mark.reader-hit {
+      background: rgba(224, 167, 59, 0.35);
+      color: var(--text);
+      padding: 0 2px;
+      border-radius: 3px;
+    }
+
+    mark.reader-hit.active {
+      background: rgba(122, 179, 255, 0.55);
+      outline: 1px solid var(--blue);
+    }
+
     /* ---------------- Mobile Responsive Drawer ---------------- */
     .sidebar-backdrop {
       display: none;
@@ -1459,6 +1767,17 @@
       inset: 0;
       background: rgba(0, 0, 0, 0.55);
       z-index: 25;
+    }
+
+    @media (max-width: 960px) {
+      .reader-pane {
+        position: fixed;
+        inset: 0 0 0 auto;
+        width: min(100vw, 560px);
+        min-width: 0;
+        box-shadow: -12px 0 40px rgba(0, 0, 0, 0.65);
+        z-index: 35;
+      }
     }
 
     @media (max-width: 820px) {
@@ -1531,6 +1850,14 @@
           </svg>
           <span>Models</span>
           <span id="sidebarModelsBadge" class="nav-pill">…</span>
+        </button>
+
+        <button id="openArchiveBtn" class="nav-item" type="button" title="Browse offline Markdown website archive">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path>
+          </svg>
+          <span>Archive</span>
+          <span id="sidebarArchiveBadge" class="nav-pill">0</span>
         </button>
       </nav>
 
@@ -1647,7 +1974,68 @@
         </div>
       </footer>
     </section>
+
+    <!-- Native Split-Pane Local Markdown Reader (opens web search & citation links locally) -->
+    <aside id="readerPane" class="reader-pane" aria-label="Local Markdown Reader" hidden>
+      <div class="reader-head">
+        <div class="reader-head-left">
+          <button id="readerBackBtn" class="icon-btn" type="button" title="Back" disabled>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"></path></svg>
+          </button>
+          <button id="readerForwardBtn" class="icon-btn" type="button" title="Forward" disabled>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"></path></svg>
+          </button>
+          <span id="readerDomainBadge" class="source-badge">M</span>
+          <span id="readerTitle" class="reader-title-text">Local Reader</span>
+        </div>
+        <div class="reader-head-actions">
+          <button id="readerTocBtn" class="btn-sm" type="button" title="Toggle section outline" hidden>Outline</button>
+          <button id="readerModeBtn" class="btn-sm" type="button" title="Toggle Formatted / Raw Markdown">Raw .md</button>
+          <button id="readerAskBtn" class="btn-sm" type="button" title="Ask chat about this local page">Ask</button>
+          <button id="readerRefreshBtn" class="icon-btn" type="button" title="Re-fetch live webpage">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path><path d="M21 3v5h-5"></path></svg>
+          </button>
+          <button id="readerCopyBtn" class="icon-btn" type="button" title="Copy Markdown">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+          </button>
+          <a id="readerExternalLink" class="icon-btn" href="#" target="_blank" rel="noopener noreferrer" title="Open original webpage externally">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path></svg>
+          </a>
+          <button id="readerCloseBtn" class="icon-btn" type="button" title="Close reader (Esc)">✕</button>
+        </div>
+      </div>
+
+      <div class="reader-subbar">
+        <div class="reader-meta-row">
+          <span id="readerSourceTag" class="tag ok">Local Markdown</span>
+          <span id="readerWordCount"></span>
+          <span id="readerPathLabel" class="reader-path"></span>
+        </div>
+        <div class="reader-find-wrap">
+          <input id="readerFindInput" class="reader-find-input" type="search" placeholder="Find in page…" aria-label="Find in local page">
+          <span id="readerFindCount" class="reader-find-count"></span>
+        </div>
+      </div>
+
+      <div id="readerToc" class="reader-toc" hidden></div>
+
+      <div id="readerScroll" class="reader-scroll">
+        <div id="readerBody" class="md-content"></div>
+      </div>
+    </aside>
   </div>
+
+  <!-- Offline Markdown Archive Dialog (real /api/memory/pages) -->
+  <dialog id="archiveDialog" class="panel-dialog">
+    <div class="dialog-head">
+      <h2>Offline Markdown Archive</h2>
+      <button class="icon-btn" type="button" data-close-dialog="archiveDialog" aria-label="Close">✕</button>
+    </div>
+    <div class="dialog-body">
+      <input id="archiveFilterInput" class="pull-input" type="search" placeholder="Filter saved websites by title or URL…">
+      <div id="archiveDialogBody" style="display:flex; flex-direction:column; gap:8px;"></div>
+    </div>
+  </dialog>
 
   <!-- Tools Modal (real /api/tools + PATCH /api/tools/{id}) -->
   <dialog id="toolsDialog" class="panel-dialog">
@@ -1683,6 +2071,7 @@
     const newChatNavBtn = document.getElementById("newChatNavBtn");
     const openToolsBtn = document.getElementById("openToolsBtn");
     const openModelsBtn = document.getElementById("openModelsBtn");
+    const openArchiveBtn = document.getElementById("openArchiveBtn");
     const topbarToolsBtn = document.getElementById("topbarToolsBtn");
     const composerToolsBtn = document.getElementById("composerToolsBtn");
     const chatSearchInput = document.getElementById("chatSearchInput");
@@ -1692,6 +2081,7 @@
     const modelSelect = document.getElementById("modelSelect");
     const sidebarToolsBadge = document.getElementById("sidebarToolsBadge");
     const sidebarModelsBadge = document.getElementById("sidebarModelsBadge");
+    const sidebarArchiveBadge = document.getElementById("sidebarArchiveBadge");
     const topbarToolsDot = document.getElementById("topbarToolsDot");
     const topbarToolsLabel = document.getElementById("topbarToolsLabel");
     const composerToolsText = document.getElementById("composerToolsText");
@@ -1713,26 +2103,95 @@
     const statusText = document.getElementById("statusText");
     const metricsText = document.getElementById("metricsText");
 
+    const readerPane = document.getElementById("readerPane");
+    const readerBackBtn = document.getElementById("readerBackBtn");
+    const readerForwardBtn = document.getElementById("readerForwardBtn");
+    const readerDomainBadge = document.getElementById("readerDomainBadge");
+    const readerTitle = document.getElementById("readerTitle");
+    const readerTocBtn = document.getElementById("readerTocBtn");
+    const readerModeBtn = document.getElementById("readerModeBtn");
+    const readerAskBtn = document.getElementById("readerAskBtn");
+    const readerRefreshBtn = document.getElementById("readerRefreshBtn");
+    const readerCopyBtn = document.getElementById("readerCopyBtn");
+    const readerExternalLink = document.getElementById("readerExternalLink");
+    const readerCloseBtn = document.getElementById("readerCloseBtn");
+    const readerSourceTag = document.getElementById("readerSourceTag");
+    const readerWordCount = document.getElementById("readerWordCount");
+    const readerPathLabel = document.getElementById("readerPathLabel");
+    const readerFindInput = document.getElementById("readerFindInput");
+    const readerFindCount = document.getElementById("readerFindCount");
+    const readerToc = document.getElementById("readerToc");
+    const readerScroll = document.getElementById("readerScroll");
+    const readerBody = document.getElementById("readerBody");
+
     const toolsDialog = document.getElementById("toolsDialog");
     const toolsDialogBody = document.getElementById("toolsDialogBody");
     const modelsDialog = document.getElementById("modelsDialog");
     const modelsDialogBody = document.getElementById("modelsDialogBody");
+    const archiveDialog = document.getElementById("archiveDialog");
+    const archiveFilterInput = document.getElementById("archiveFilterInput");
+    const archiveDialogBody = document.getElementById("archiveDialogBody");
     const pullModelForm = document.getElementById("pullModelForm");
     const pullModelInput = document.getElementById("pullModelInput");
     const pullModelBtn = document.getElementById("pullModelBtn");
     const pullStatus = document.getElementById("pullStatus");
 
     // ---------------- State ----------------
+    const ACTIVE_CHAT_STORAGE_KEY = "agent_core_active_chat";
+    const CONV_PAGE_SIZE = 200;
+
     let conversationId = null;
     let conversationTitle = "New Chat";
     let conversationsCache = [];
+    let hasMoreConversations = false;
+    let pendingDeleteConvId = null;
     let modelsCache = [];
     let toolsCache = [];
+    let archivePagesCache = [];
     let defaultModelName = "";
-    let activeRunId = null;
-    let abortController = null;
+    // Native Local Markdown Reader state
+    let readerCurrentDoc = null;
+    let readerRawMode = false;
+    let readerLoadSeq = 0;
+    const readerHistory = []; // Array<{ type: "url"|"id", value: string }>
+    let readerHistoryIdx = -1;
+    let readerHitEls = [];
+    let readerHitIdx = -1;
+    // Persistent multi-chat & single active-view SSE stream state (prevents HTTP/1.1 connection exhaustion!)
+    let activeViewStream = null; // { convId, runId, abortController, reader, session, detached }
+    const serverActiveRuns = new Map(); // convId -> { run_id, status, queue_position, activity }
+    const pendingSubmitConvs = new Set(); // convIds whose POST /messages headers are still in flight
+    const completedUnreadConvIds = new Set(); // convIds that finished while user viewed another chat
+    const draftsByConvId = new Map(); // convId | "__new__" -> draft prompt text
+    const conversationDetailCache = new Map(); // convId -> last fetched ConversationDetail for instant switching
+    let activeViewSeq = 0;
+    let activeRunsPollTimer = null;
     let thinkMode = "auto"; // "auto" | "on" | "off"
     let searchDebounce = null;
+
+    function persistActiveConversation(id) {
+      try {
+        if (id) localStorage.setItem(ACTIVE_CHAT_STORAGE_KEY, id);
+        else localStorage.removeItem(ACTIVE_CHAT_STORAGE_KEY);
+      } catch (_) {}
+      const targetHash = id ? `#chat=${encodeURIComponent(id)}` : "";
+      if (window.location.hash !== targetHash) {
+        try {
+          window.history.replaceState(null, "", targetHash || window.location.pathname);
+        } catch (_) {}
+      }
+    }
+
+    function readChatIdFromLocationOrStorage() {
+      const hash = window.location.hash || "";
+      const match = hash.match(/^#chat=([^&]+)/);
+      if (match) return decodeURIComponent(match[1]);
+      try {
+        return localStorage.getItem(ACTIVE_CHAT_STORAGE_KEY);
+      } catch (_) {
+        return null;
+      }
+    }
 
     if (window.innerWidth <= 820) {
       appShell.classList.add("sidebar-collapsed");
@@ -1885,11 +2344,20 @@
           continue;
         }
 
-        // Headings
+        // Headings (with deterministic anchor IDs for Outline / TOC navigation)
         const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
         if (hMatch) {
           const level = hMatch[1].length;
-          out.push(`<h${level}>${renderInlineMarkdown(escapeHtml(hMatch[2]), citationsByIndex)}</h${level}>`);
+          const rawHeading = hMatch[2];
+          const slug = rawHeading
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .slice(0, 60);
+          const idAttr = slug ? ` id="sec-${escapeHtml(slug)}"` : "";
+          out.push(
+            `<h${level}${idAttr}>${renderInlineMarkdown(escapeHtml(rawHeading), citationsByIndex)}</h${level}>`
+          );
           i++;
           continue;
         }
@@ -2309,17 +2777,177 @@
       scrollToBottom(true);
     }
 
-    // ---------------- Load Conversation History ----------------
-    function renderSavedConversation(detail) {
+    // ---------------- Load Conversation History & Single Active-View SSE Stream ----------------
+    function draftKeyFor(id) {
+      return id || "__new__";
+    }
+
+    function saveCurrentDraft() {
+      const key = draftKeyFor(conversationId);
+      const val = promptInput.value || "";
+      if (val) draftsByConvId.set(key, val);
+      else draftsByConvId.delete(key);
+    }
+
+    function restoreDraftFor(id) {
+      const val = draftsByConvId.get(draftKeyFor(id)) || "";
+      promptInput.value = val;
+      autoSizeComposer();
+    }
+
+    function isConversationRunning(id) {
+      if (!id) return false;
+      if (pendingSubmitConvs.has(id)) return true;
+      if (activeViewStream && activeViewStream.convId === id && !activeViewStream.detached && !activeViewStream.session.finished) {
+        return true;
+      }
+      return serverActiveRuns.has(id);
+    }
+
+    function getBackgroundQueueSummary(excludeConvId = null) {
+      let running = 0;
+      let queued = 0;
+      for (const [cid, info] of serverActiveRuns.entries()) {
+        if (cid === excludeConvId) continue;
+        if (info && info.queue_position > 0) queued += 1;
+        else running += 1;
+      }
+      if (!running && !queued) return "";
+      const parts = [];
+      if (running) parts.push(`${running} running`);
+      if (queued) parts.push(`${queued} queued`);
+      return `Background: ${parts.join(", ")}`;
+    }
+
+    function detachActiveViewStream() {
+      const current = activeViewStream;
+      activeViewStream = null;
+      if (!current) return;
+      current.detached = true;
+      if (current.session) current.session.ui = null;
+      try {
+        if (current.reader) current.reader.cancel().catch(() => {});
+      } catch (_) {}
+      try {
+        if (current.abortController) current.abortController.abort();
+      } catch (_) {}
+    }
+
+    function syncComposerForCurrentChat() {
+      const isActiveStreamHere =
+        Boolean(activeViewStream && activeViewStream.convId === conversationId && !activeViewStream.detached && !activeViewStream.session.finished);
+      const runInfo = conversationId ? serverActiveRuns.get(conversationId) : null;
+      const isPendingHere = Boolean(conversationId && pendingSubmitConvs.has(conversationId));
+      const running = isActiveStreamHere || Boolean(runInfo) || isPendingHere;
+      const bgSummary = getBackgroundQueueSummary(conversationId);
+
+      setStreaming(running);
+      if (running) {
+        const sess = isActiveStreamHere ? activeViewStream.session : null;
+        let label = (sess && sess.statusText) || (runInfo && runInfo.activity) || "Running…";
+        if (runInfo && runInfo.queue_position > 0 && !label.toLowerCase().includes("queued")) {
+          label = `Queued (#${runInfo.queue_position}) — waiting for active model turn…`;
+        }
+        statusText.textContent = bgSummary ? `${label} · ${bgSummary}` : label;
+        metricsText.textContent = (sess && sess.metricsText) || "";
+      } else {
+        statusText.textContent = bgSummary ? `Ready · ${bgSummary}` : "Ready";
+        metricsText.textContent = "";
+      }
+    }
+
+    function createConvStatusBadgeEl(convId) {
+      const info = serverActiveRuns.get(convId);
+      const pending = pendingSubmitConvs.has(convId);
+      const liveHere =
+        activeViewStream &&
+        activeViewStream.convId === convId &&
+        !activeViewStream.detached &&
+        !activeViewStream.session.finished;
+
+      if (info && info.queue_position > 0) {
+        const badge = document.createElement("span");
+        badge.className = "conv-queue-badge";
+        badge.textContent = `Q${info.queue_position}`;
+        badge.title = `Queued (#${info.queue_position}) — waiting for active model turn`;
+        return badge;
+      }
+      if (info || pending || liveHere) {
+        const dot = document.createElement("span");
+        dot.className = "conv-running-dot";
+        dot.title = (info && info.activity) || "Agent running in background";
+        return dot;
+      }
+      if (completedUnreadConvIds.has(convId)) {
+        const doneDot = document.createElement("span");
+        doneDot.className = "conv-done-dot";
+        doneDot.title = "Finished in background — click to view";
+        return doneDot;
+      }
+      return null;
+    }
+
+    function updateSidebarRunIndicators() {
+      convListEl.querySelectorAll(".conv-item").forEach((row) => {
+        const id = row.dataset.id;
+        if (!id) return;
+        const oldBadge = row.querySelector(".conv-running-dot, .conv-queue-badge, .conv-done-dot");
+        const nextBadge = createConvStatusBadgeEl(id);
+        if (oldBadge && nextBadge) {
+          if (
+            oldBadge.className !== nextBadge.className ||
+            oldBadge.textContent !== nextBadge.textContent ||
+            oldBadge.title !== nextBadge.title
+          ) {
+            oldBadge.replaceWith(nextBadge);
+          }
+        } else if (oldBadge && !nextBadge) {
+          oldBadge.remove();
+        } else if (!oldBadge && nextBadge) {
+          row.prepend(nextBadge);
+        }
+      });
+    }
+
+    function detailSignature(detail) {
+      if (!detail) return "";
+      const msgs = detail.messages || [];
+      const last = msgs.length ? msgs[msgs.length - 1] : null;
+      const lastLen = last && last.parts ? JSON.stringify(last.parts).length : 0;
+      return `${detail.id || ""}|${detail.title || ""}|${msgs.length}|${last ? last.id : ""}|${lastLen}|${detail.active_run_id || ""}`;
+    }
+
+    function renderSavedConversation(detail, { skipTrailingAssistantForLiveRun = false } = {}) {
+      // ConversationDetail from GET /api/conversations/{id} is flat ({ id, title, messages, active_run_id }).
+      const convMeta = (detail && detail.conversation) || detail;
+      if (!convMeta || !convMeta.id) {
+        throw new Error("Invalid conversation payload returned by server.");
+      }
+
       transcriptEl.innerHTML = "";
-      conversationId = detail.conversation.id;
-      conversationTitle = detail.conversation.title || "New Chat";
+      conversationId = convMeta.id;
+      conversationTitle = convMeta.title || "New Chat";
       activeChatTitleBtn.textContent = conversationTitle;
+      persistActiveConversation(conversationId);
       highlightActiveConversation();
 
-      const msgs = detail.messages || [];
+      let msgs = detail.messages || [];
+      if (skipTrailingAssistantForLiveRun && msgs.length) {
+        // Keep history through the last user prompt; live SSE replay renders the in-flight turn
+        let lastUserIdx = -1;
+        for (let i = msgs.length - 1; i >= 0; i--) {
+          if (msgs[i].role === "user") {
+            lastUserIdx = i;
+            break;
+          }
+        }
+        if (lastUserIdx !== -1) {
+          msgs = msgs.slice(0, lastUserIdx + 1);
+        }
+      }
+
       if (!msgs.length) {
-        renderEmptyState();
+        if (!skipTrailingAssistantForLiveRun) renderEmptyState();
         return;
       }
 
@@ -2361,6 +2989,11 @@
               addToolPill(currentUi, p.id, p.name, p.arguments, status, res ? res.content : "");
             } else if (p.type === "citation") {
               addSourceCard(currentUi, p);
+            } else if (p.type === "error") {
+              const banner = document.createElement("div");
+              banner.className = "error-banner";
+              banner.textContent = `[${p.code || "error"}] ${p.message || "Error"}`;
+              currentUi.errorSlot.append(banner);
             } else if (p.type === "text" && p.text) {
               currentUi.rawText += (currentUi.rawText ? "\n\n" : "") + p.text;
             }
@@ -2375,18 +3008,107 @@
       scrollToBottom(true);
     }
 
-    async function openConversation(id) {
-      if (activeRunId) await stopActiveRun();
-      const resp = await fetch(`/api/conversations/${encodeURIComponent(id)}`);
-      if (!resp.ok) return;
-      const detail = await resp.json();
-      renderSavedConversation(detail);
-      statusText.textContent = "Ready";
-      metricsText.textContent = "";
-      if (window.innerWidth <= 820) appShell.classList.add("sidebar-collapsed");
+    async function openConversation(id, { preserveDraft = true, forceReload = false } = {}) {
+      if (!id) return false;
+      // Clicking the already-open chat while its live SSE stream is actively mounted:
+      // keep it smoothly in view without tearing down and replaying the DOM!
+      if (
+        !forceReload &&
+        id === conversationId &&
+        activeViewStream &&
+        activeViewStream.convId === id &&
+        !activeViewStream.detached &&
+        !activeViewStream.session.finished
+      ) {
+        if (window.innerWidth <= 820) appShell.classList.add("sidebar-collapsed");
+        scrollToBottom(true);
+        return true;
+      }
+
+      if (preserveDraft && id !== conversationId) {
+        saveCurrentDraft();
+      }
+      const seq = ++activeViewSeq;
+      // Detach ONLY the client's SSE reader from any previous chat — backend run keeps going!
+      detachActiveViewStream();
+
+      // Optimistically update active selection immediately so switching feels instantaneous
+      conversationId = id;
+      completedUnreadConvIds.delete(id);
+      persistActiveConversation(id);
+      highlightActiveConversation();
+      updateSidebarRunIndicators();
+      restoreDraftFor(id);
+
+      const cachedConv = conversationsCache.find((c) => c.id === id);
+      if (cachedConv) {
+        conversationTitle = cachedConv.title || "New Chat";
+        activeChatTitleBtn.textContent = conversationTitle;
+      }
+
+      // If we have a cached snapshot of this chat and it's idle, paint it instantly (<1ms)
+      // so the transcript stays rich and never flashes empty while SQLite syncs in background!
+      let renderedSig = "";
+      const cachedDetail = conversationDetailCache.get(id);
+      const maybeRunning = serverActiveRuns.has(id) || pendingSubmitConvs.has(id);
+      if (cachedDetail && !maybeRunning && !forceReload) {
+        try {
+          renderSavedConversation(cachedDetail, { skipTrailingAssistantForLiveRun: false });
+          renderedSig = detailSignature(cachedDetail);
+        } catch (_) {}
+      }
+
+      try {
+        const resp = await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+          cache: "no-store",
+        });
+        if (seq !== activeViewSeq) return false;
+        if (!resp.ok) return false;
+        const detail = await resp.json();
+        if (seq !== activeViewSeq) return false;
+
+        conversationDetailCache.set(id, detail);
+
+        const hasLiveServer = Boolean(detail.active_run_id);
+        const isPendingSubmit = pendingSubmitConvs.has(id);
+        const freshSig = detailSignature(detail);
+
+        if (hasLiveServer || isPendingSubmit || freshSig !== renderedSig) {
+          renderSavedConversation(detail, {
+            skipTrailingAssistantForLiveRun: hasLiveServer || isPendingSubmit,
+          });
+        }
+
+        if (hasLiveServer) {
+          if (!serverActiveRuns.has(id)) {
+            serverActiveRuns.set(id, {
+              run_id: detail.active_run_id,
+              status: "running",
+              queue_position: 0,
+              activity: "Running…",
+            });
+          }
+          attachViewToBackgroundRun(id, detail.active_run_id, seq);
+        } else if (isPendingSubmit) {
+          const placeholderUi = createAssistantTurn();
+          placeholderUi.rawText = "";
+          statusText.textContent = "Starting run…";
+        } else {
+          serverActiveRuns.delete(id);
+        }
+
+        updateSidebarRunIndicators();
+        syncComposerForCurrentChat();
+        if (window.innerWidth <= 820) appShell.classList.add("sidebar-collapsed");
+        return true;
+      } catch (err) {
+        if (seq !== activeViewSeq) return false;
+        statusText.textContent = `Could not load chat: ${err.message}`;
+        return false;
+      }
     }
 
-    // ---------------- Sidebar Conversations List ----------------
+    // ---------------- Sidebar Conversations List & Inline Rename/Delete ----------------
     function timeGroupLabel(tsMs) {
       const now = new Date();
       const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -2402,6 +3124,126 @@
       convListEl.querySelectorAll(".conv-item").forEach((el) => {
         el.classList.toggle("active", el.dataset.id === conversationId);
       });
+    }
+
+    async function commitConversationRename(id, newTitle) {
+      const trimmed = String(newTitle || "").trim();
+      if (!trimmed) return false;
+      const resp = await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: trimmed }),
+      });
+      if (!resp.ok) return false;
+      const updated = await resp.json();
+      for (const c of conversationsCache) {
+        if (c.id === id) c.title = updated.title;
+      }
+      const cachedDetail = conversationDetailCache.get(id);
+      if (cachedDetail) cachedDetail.title = updated.title;
+      if (id === conversationId) {
+        conversationTitle = updated.title;
+        activeChatTitleBtn.textContent = updated.title;
+      }
+      renderConversationList(conversationsCache);
+      return true;
+    }
+
+    function startInlineSidebarRename(row, conv) {
+      if (row.classList.contains("editing")) return;
+      pendingDeleteConvId = null;
+      row.classList.add("editing");
+      row.classList.remove("confirming-delete");
+
+      const titleSpan = row.querySelector(".conv-title");
+      if (!titleSpan) return;
+
+      const originalTitle = conv.title || "New Chat";
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "inline-title-input";
+      input.value = originalTitle;
+      input.maxLength = 200;
+      input.setAttribute("aria-label", "Edit conversation title");
+
+      let settled = false;
+      const finish = async (save) => {
+        if (settled) return;
+        settled = true;
+        const candidate = input.value.trim();
+        row.classList.remove("editing");
+        if (save && candidate && candidate !== originalTitle) {
+          titleSpan.textContent = candidate;
+          input.replaceWith(titleSpan);
+          const ok = await commitConversationRename(conv.id, candidate);
+          if (!ok) {
+            titleSpan.textContent = originalTitle;
+          }
+        } else {
+          titleSpan.textContent = originalTitle;
+          input.replaceWith(titleSpan);
+        }
+      };
+
+      input.addEventListener("click", (e) => e.stopPropagation());
+      input.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") {
+          e.preventDefault();
+          finish(true);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          finish(false);
+        }
+      });
+      input.addEventListener("blur", () => finish(true));
+
+      titleSpan.replaceWith(input);
+      input.focus();
+      input.select();
+    }
+
+    function startInlineTopbarRename() {
+      if (!conversationId) return;
+      if (activeChatTitleBtn.hidden) return;
+
+      const originalTitle = conversationTitle || "New Chat";
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "topbar-title-input";
+      input.value = originalTitle;
+      input.maxLength = 200;
+      input.setAttribute("aria-label", "Edit active conversation title");
+
+      let settled = false;
+      const finish = async (save) => {
+        if (settled) return;
+        settled = true;
+        const candidate = input.value.trim();
+        input.remove();
+        activeChatTitleBtn.hidden = false;
+        if (save && candidate && candidate !== originalTitle) {
+          activeChatTitleBtn.textContent = candidate;
+          const ok = await commitConversationRename(conversationId, candidate);
+          if (!ok) activeChatTitleBtn.textContent = originalTitle;
+        }
+      };
+
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          finish(true);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          finish(false);
+        }
+      });
+      input.addEventListener("blur", () => finish(true));
+
+      activeChatTitleBtn.hidden = true;
+      activeChatTitleBtn.insertAdjacentElement("afterend", input);
+      input.focus();
+      input.select();
     }
 
     function renderConversationList(list) {
@@ -2430,81 +3272,154 @@
         convListEl.append(heading);
 
         for (const conv of items) {
+          const isConfirming = pendingDeleteConvId === conv.id;
           const row = document.createElement("div");
-          row.className = "conv-item" + (conv.id === conversationId ? " active" : "");
+          row.className =
+            "conv-item" +
+            (conv.id === conversationId ? " active" : "") +
+            (isConfirming ? " confirming-delete" : "");
           row.dataset.id = conv.id;
 
           const titleSpan = document.createElement("span");
           titleSpan.className = "conv-title";
           titleSpan.textContent = conv.title || "New Chat";
+          titleSpan.title = conv.title || "New Chat";
+          titleSpan.addEventListener("dblclick", (e) => {
+            e.stopPropagation();
+            startInlineSidebarRename(row, conv);
+          });
+
+          const statusBadge = createConvStatusBadgeEl(conv.id);
 
           const actions = document.createElement("div");
           actions.className = "conv-actions";
 
-          const renameBtn = document.createElement("button");
-          renameBtn.type = "button";
-          renameBtn.className = "conv-act-btn";
-          renameBtn.title = "Rename";
-          renameBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg>`;
-          renameBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            renameConversation(conv.id, conv.title);
-          });
+          if (isConfirming) {
+            const confirmWrap = document.createElement("div");
+            confirmWrap.className = "conv-delete-confirm";
 
-          const delBtn = document.createElement("button");
-          delBtn.type = "button";
-          delBtn.className = "conv-act-btn del";
-          delBtn.title = "Delete";
-          delBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path></svg>`;
-          delBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            deleteConversation(conv.id);
-          });
+            const yesBtn = document.createElement("button");
+            yesBtn.type = "button";
+            yesBtn.className = "conv-confirm-yes";
+            yesBtn.textContent = "Delete";
+            yesBtn.title = "Confirm permanent delete";
+            yesBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              deleteConversation(conv.id);
+            });
 
-          actions.append(renameBtn, delBtn);
+            const noBtn = document.createElement("button");
+            noBtn.type = "button";
+            noBtn.className = "conv-confirm-no";
+            noBtn.textContent = "✕";
+            noBtn.title = "Cancel delete";
+            noBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              pendingDeleteConvId = null;
+              renderConversationList(conversationsCache);
+            });
+
+            confirmWrap.append(yesBtn, noBtn);
+            actions.append(confirmWrap);
+          } else {
+            const renameBtn = document.createElement("button");
+            renameBtn.type = "button";
+            renameBtn.className = "conv-act-btn";
+            renameBtn.title = "Rename inline";
+            renameBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg>`;
+            renameBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              startInlineSidebarRename(row, conv);
+            });
+
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "conv-act-btn del";
+            delBtn.title = "Delete chat";
+            delBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path></svg>`;
+            delBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              pendingDeleteConvId = conv.id;
+              renderConversationList(conversationsCache);
+            });
+
+            actions.append(renameBtn, delBtn);
+          }
+
+          if (statusBadge) row.append(statusBadge);
           row.append(titleSpan, actions);
-          row.addEventListener("click", () => openConversation(conv.id));
+          row.addEventListener("click", () => {
+            if (row.classList.contains("editing")) return;
+            if (pendingDeleteConvId && pendingDeleteConvId !== conv.id) {
+              pendingDeleteConvId = null;
+              renderConversationList(conversationsCache);
+            }
+            openConversation(conv.id);
+          });
           convListEl.append(row);
         }
       }
-    }
 
-    async function refreshConversations(query = "") {
-      const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
-      const resp = await fetch(`/api/conversations${qs}`);
-      if (!resp.ok) return;
-      conversationsCache = await resp.json();
-      renderConversationList(conversationsCache);
-    }
-
-    async function renameConversation(id, currentTitle) {
-      const next = window.prompt("Rename conversation:", currentTitle || "");
-      if (next === null) return;
-      const trimmed = next.trim();
-      if (!trimmed) return;
-      const resp = await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: trimmed }),
-      });
-      if (resp.ok) {
-        if (id === conversationId) {
-          conversationTitle = trimmed;
-          activeChatTitleBtn.textContent = trimmed;
-        }
-        await refreshConversations(chatSearchInput.value);
+      if (hasMoreConversations) {
+        const moreBtn = document.createElement("button");
+        moreBtn.type = "button";
+        moreBtn.className = "load-more-btn";
+        moreBtn.textContent = "Load older chats";
+        moreBtn.addEventListener("click", () => {
+          refreshConversations(chatSearchInput.value, { append: true });
+        });
+        convListEl.append(moreBtn);
       }
     }
 
+    async function refreshConversations(query = "", { append = false } = {}) {
+      // Never blow away an active inline sidebar rename input while typing!
+      if (!append && convListEl.querySelector(".inline-title-input")) {
+        return;
+      }
+      const offset = append ? conversationsCache.length : 0;
+      const params = new URLSearchParams({
+        limit: String(CONV_PAGE_SIZE),
+        offset: String(offset),
+      });
+      if (query.trim()) params.set("q", query.trim());
+      const resp = await fetch(`/api/conversations?${params.toString()}`, { cache: "no-store" });
+      if (!resp.ok) return;
+      const batch = await resp.json();
+      hasMoreConversations = batch.length === CONV_PAGE_SIZE;
+      if (append) {
+        const seen = new Set(conversationsCache.map((c) => c.id));
+        for (const c of batch) {
+          if (!seen.has(c.id)) conversationsCache.push(c);
+        }
+      } else {
+        conversationsCache = batch;
+      }
+      renderConversationList(conversationsCache);
+    }
+
     async function deleteConversation(id) {
+      pendingDeleteConvId = null;
+      if (isConversationRunning(id)) {
+        await stopRunForConversation(id);
+      }
+      if (activeViewStream && activeViewStream.convId === id) {
+        detachActiveViewStream();
+      }
+      serverActiveRuns.delete(id);
+      pendingSubmitConvs.delete(id);
+      completedUnreadConvIds.delete(id);
+      draftsByConvId.delete(id);
+      conversationDetailCache.delete(id);
       const resp = await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
         method: "DELETE",
       });
       if (resp.ok) {
+        conversationsCache = conversationsCache.filter((c) => c.id !== id);
         if (id === conversationId) {
-          startNewChat();
+          startNewChat({ preserveDraft: false });
         }
-        await refreshConversations(chatSearchInput.value);
+        renderConversationList(conversationsCache);
       }
     }
 
@@ -2620,9 +3535,20 @@
           modelSelect.value = m.name;
           modelsDialog.close();
         });
-        row.querySelector("[data-del]").addEventListener("click", async (e) => {
-          if (!window.confirm(`Delete Ollama model "${m.name}"?`)) return;
-          e.target.disabled = true;
+        const delBtn = row.querySelector("[data-del]");
+        delBtn.addEventListener("click", async () => {
+          if (delBtn.dataset.armed !== "1") {
+            delBtn.dataset.armed = "1";
+            delBtn.textContent = "Confirm?";
+            setTimeout(() => {
+              if (delBtn.isConnected && delBtn.dataset.armed === "1") {
+                delBtn.dataset.armed = "0";
+                delBtn.textContent = "Delete";
+              }
+            }, 3500);
+            return;
+          }
+          delBtn.disabled = true;
           await fetch(`/api/models/${encodeURIComponent(m.name)}`, { method: "DELETE" });
           await loadHealthModelsAndTools();
           renderModelsDialog();
@@ -2695,107 +3621,325 @@
       }
     }
 
-    // ---------------- Chat Streaming ----------------
-    async function ensureConversation() {
-      if (conversationId) return conversationId;
-      const resp = await fetch("/api/conversations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      });
-      if (!resp.ok) throw new Error(`Failed to create conversation (${resp.status})`);
-      const conv = await resp.json();
-      conversationId = conv.id;
-      conversationTitle = conv.title || "New Chat";
-      activeChatTitleBtn.textContent = conversationTitle;
-      return conversationId;
+    // ---------------- Single Active-View SSE Stream & Persistent Background Runs ----------------
+    function createRunSession(convId, runId = null) {
+      return {
+        convId,
+        runId,
+        statusText: "Starting run…",
+        metricsText: "",
+        thinkingText: "",
+        rawText: "",
+        tools: [],
+        toolsById: new Map(),
+        citations: [],
+        seenCitations: new Set(),
+        statusPills: new Map(),
+        approvals: [],
+        errors: [],
+        usage: null,
+        ui: null,
+        finished: false,
+      };
     }
 
-    async function stopActiveRun() {
-      const runId = activeRunId;
-      statusText.textContent = "Stopping…";
-      stopBtn.disabled = true;
+    async function stopRunForConversation(convId) {
+      if (!convId) return;
+      const info = serverActiveRuns.get(convId);
+      const streamRunId =
+        activeViewStream && activeViewStream.convId === convId ? activeViewStream.runId : null;
+      const runId = (info && info.run_id) || streamRunId;
+      if (convId === conversationId) {
+        statusText.textContent = "Stopping…";
+        stopBtn.disabled = true;
+      }
       if (runId) {
         try {
           await fetch(`/api/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
         } catch (_) {}
       }
-      if (abortController) abortController.abort();
+      if (activeViewStream && activeViewStream.convId === convId) {
+        detachActiveViewStream();
+      }
+      serverActiveRuns.delete(convId);
+      updateSidebarRunIndicators();
+      if (convId === conversationId) {
+        await openConversation(convId, { preserveDraft: false });
+      }
     }
 
-    async function sendPrompt(text) {
-      const isFirstMessage = !conversationId;
-      const convId = await ensureConversation();
-      const model = modelSelect.value || undefined;
-      const payload = { text, model };
-      if (thinkMode === "on") payload.think = true;
-      else if (thinkMode === "off") payload.think = false;
+    async function stopActiveRun() {
+      await stopRunForConversation(conversationId);
+    }
 
-      appendUserMessage(text);
-      const ui = createAssistantTurn();
-
-      abortController = new AbortController();
-      activeRunId = null;
-      setStreaming(true);
-      statusText.textContent = "Starting run…";
-      metricsText.textContent = "";
-
+    async function consumeActiveViewStream(resp, streamHandle) {
+      const { session, convId } = streamHandle;
       try {
-        const resp = await fetch(`/api/conversations/${encodeURIComponent(convId)}/messages`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-          signal: abortController.signal,
-        });
-        if (!resp.ok || !resp.body) {
-          throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
-        }
-        activeRunId = resp.headers.get("X-Run-Id");
-
-        if (isFirstMessage) {
-          const derived = text.replace(/\s+/g, " ").trim().slice(0, 60);
-          conversationTitle = derived || "New Chat";
-          activeChatTitleBtn.textContent = conversationTitle;
-          refreshConversations(chatSearchInput.value);
-        }
-
         const reader = resp.body.getReader();
+        streamHandle.reader = reader;
         const decoder = new TextDecoder();
         let buffer = "";
 
         while (true) {
+          if (streamHandle.detached) break;
           const { done, value } = await reader.read();
-          if (done) break;
+          if (done || streamHandle.detached) break;
           buffer += decoder.decode(value, { stream: true });
 
           let sepIdx;
           while ((sepIdx = buffer.indexOf("\n\n")) !== -1) {
             const rawFrame = buffer.slice(0, sepIdx);
             buffer = buffer.slice(sepIdx + 2);
-            handleSseFrame(rawFrame, ui);
+            if (!streamHandle.detached) {
+              handleSseFrame(rawFrame, session);
+            }
           }
         }
       } catch (err) {
-        if (err.name === "AbortError") {
-          statusText.textContent = "Stopped";
-        } else {
-          const banner = document.createElement("div");
-          banner.className = "error-banner";
-          banner.textContent = `Error: ${err.message}`;
-          ui.errorSlot.append(banner);
-          statusText.textContent = "Error";
+        if (!streamHandle.detached && err.name !== "AbortError") {
+          const msg = `Error: ${err.message}`;
+          session.errors.push(msg);
+          session.statusText = "Error";
+          if (session.ui && convId === conversationId) {
+            const banner = document.createElement("div");
+            banner.className = "error-banner";
+            banner.textContent = msg;
+            session.ui.errorSlot.append(banner);
+          }
         }
       } finally {
-        scheduleMarkdownRender(ui, true);
-        activeRunId = null;
-        abortController = null;
-        setStreaming(false);
+        // If we detached because the user switched to another chat, the backend run is STILL ALIVE!
+        // Leave serverActiveRuns intact and let the background poller track it cleanly.
+        if (streamHandle.detached) {
+          scheduleActiveRunsPoll(1200);
+          return;
+        }
+        session.finished = true;
+        if (session.ui && convId === conversationId) {
+          scheduleMarkdownRender(session.ui, true);
+        }
+        if (activeViewStream === streamHandle) {
+          activeViewStream = null;
+        }
+        serverActiveRuns.delete(convId);
+        conversationDetailCache.delete(convId);
+        updateSidebarRunIndicators();
+        if (convId === conversationId) {
+          syncComposerForCurrentChat();
+        }
         refreshConversations(chatSearchInput.value);
         loadHealthModelsAndTools();
+        loadArchivePages();
+        scheduleActiveRunsPoll(1800);
       }
     }
 
-    function handleSseFrame(rawFrame, ui) {
+    function attachViewToBackgroundRun(convId, runId, expectedViewSeq) {
+      detachActiveViewStream();
+      const session = createRunSession(convId, runId);
+      const ui = createAssistantTurn();
+      session.ui = ui;
+      session.statusText = "Reconnected to running agent…";
+
+      const streamHandle = {
+        convId,
+        runId,
+        abortController: new AbortController(),
+        reader: null,
+        session,
+        detached: false,
+      };
+      activeViewStream = streamHandle;
+      syncComposerForCurrentChat();
+      scheduleActiveRunsPoll(1500);
+
+      (async () => {
+        try {
+          const resp = await fetch(`/api/runs/${encodeURIComponent(runId)}/events`, {
+            signal: streamHandle.abortController.signal,
+            cache: "no-store",
+          });
+          if (streamHandle.detached || expectedViewSeq !== activeViewSeq) {
+            if (resp.body) resp.body.cancel().catch(() => {});
+            return;
+          }
+          if (!resp.ok || !resp.body) {
+            // Run finished in the millisecond before we attached: reload persisted history cleanly!
+            session.finished = true;
+            if (activeViewStream === streamHandle) activeViewStream = null;
+            serverActiveRuns.delete(convId);
+            updateSidebarRunIndicators();
+            if (convId === conversationId && expectedViewSeq === activeViewSeq) {
+              await openConversation(convId, { preserveDraft: false });
+            }
+            return;
+          }
+          await consumeActiveViewStream(resp, streamHandle);
+        } catch (err) {
+          if (streamHandle.detached || err.name === "AbortError") return;
+          session.finished = true;
+          if (activeViewStream === streamHandle) activeViewStream = null;
+          if (convId === conversationId && expectedViewSeq === activeViewSeq) {
+            await openConversation(convId, { preserveDraft: false });
+          }
+        }
+      })();
+    }
+
+    async function sendPrompt(text) {
+      const startingConvId = conversationId;
+      const sendViewSeq = activeViewSeq;
+      const isNewChat = !startingConvId;
+      let targetConvId = startingConvId;
+
+      if (targetConvId && isConversationRunning(targetConvId)) return;
+
+      // Clear saved draft for this chat since the prompt was just submitted
+      draftsByConvId.delete(draftKeyFor(startingConvId));
+
+      if (!targetConvId) {
+        const createResp = await fetch("/api/conversations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        if (!createResp.ok) {
+          throw new Error(`Failed to create conversation (${createResp.status})`);
+        }
+        const conv = await createResp.json();
+        targetConvId = conv.id;
+        // Optimistically prepend the brand-new conversation to the sidebar immediately!
+        const derived = text.replace(/\s+/g, " ").trim().slice(0, 60) || "New Chat";
+        const optimisticConv = { ...conv, title: derived };
+        conversationsCache = [
+          optimisticConv,
+          ...conversationsCache.filter((c) => c.id !== targetConvId),
+        ];
+        // Only bind this new chat to the active viewport if the user did NOT switch away!
+        if (sendViewSeq === activeViewSeq && conversationId === null) {
+          conversationId = targetConvId;
+          conversationTitle = derived;
+          activeChatTitleBtn.textContent = derived;
+          persistActiveConversation(targetConvId);
+        }
+        renderConversationList(conversationsCache);
+      }
+
+      if (isConversationRunning(targetConvId)) return;
+
+      const model = modelSelect.value || undefined;
+      const payload = { text, model };
+      if (thinkMode === "on") payload.think = true;
+      else if (thinkMode === "off") payload.think = false;
+
+      pendingSubmitConvs.add(targetConvId);
+      serverActiveRuns.set(targetConvId, {
+        run_id: null,
+        status: "running",
+        queue_position: 0,
+        activity: "Starting…",
+      });
+      updateSidebarRunIndicators();
+
+      const stillViewing = targetConvId === conversationId && sendViewSeq === activeViewSeq;
+      let session = null;
+      let streamHandle = null;
+
+      if (stillViewing) {
+        detachActiveViewStream();
+        appendUserMessage(text);
+        session = createRunSession(targetConvId, null);
+        session.ui = createAssistantTurn();
+        streamHandle = {
+          convId: targetConvId,
+          runId: null,
+          abortController: new AbortController(),
+          reader: null,
+          session,
+          detached: false,
+        };
+        activeViewStream = streamHandle;
+        if (isNewChat) {
+          const derived = text.replace(/\s+/g, " ").trim().slice(0, 60) || "New Chat";
+          conversationTitle = derived;
+          activeChatTitleBtn.textContent = derived;
+        }
+        syncComposerForCurrentChat();
+      }
+
+      try {
+        // Note: Do NOT pass streamHandle.abortController.signal into the initial POST fetch!
+        // That guarantees switching chats mid-POST never aborts starting the backend run.
+        const resp = await fetch(`/api/conversations/${encodeURIComponent(targetConvId)}/messages`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        pendingSubmitConvs.delete(targetConvId);
+
+        if (!resp.ok || !resp.body) {
+          throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
+        }
+
+        const runId = resp.headers.get("X-Run-Id");
+        if (runId) {
+          serverActiveRuns.set(targetConvId, {
+            run_id: runId,
+            status: "running",
+            queue_position: 0,
+            activity: "Running…",
+          });
+        }
+        updateSidebarRunIndicators();
+        scheduleActiveRunsPoll(1400);
+        refreshConversations(chatSearchInput.value);
+
+        // If user switched to another chat while POST headers were returning:
+        // cleanly close ONLY our HTTP reader while the backend task runs & persists to SQLite!
+        // If user switched away and immediately clicked BACK to targetConvId before headers returned,
+        // re-open & attach cleanly so they see the live run right away!
+        if (
+          !streamHandle ||
+          streamHandle.detached ||
+          targetConvId !== conversationId ||
+          sendViewSeq !== activeViewSeq
+        ) {
+          resp.body.cancel().catch(() => {});
+          if (targetConvId === conversationId && !activeViewStream) {
+            openConversation(targetConvId, { preserveDraft: false, forceReload: true });
+          }
+          return;
+        }
+
+        streamHandle.runId = runId;
+        session.runId = runId;
+        // Stream ONLY while this chat is visible; switching chats detaches the reader cleanly!
+        consumeActiveViewStream(resp, streamHandle);
+      } catch (err) {
+        pendingSubmitConvs.delete(targetConvId);
+        serverActiveRuns.delete(targetConvId);
+        if (streamHandle && activeViewStream === streamHandle) {
+          activeViewStream = null;
+        }
+        if (session) {
+          session.finished = true;
+        }
+        if (err.name !== "AbortError") {
+          const msg = `Error: ${err.message}`;
+          if (session && session.ui && targetConvId === conversationId && sendViewSeq === activeViewSeq) {
+            const banner = document.createElement("div");
+            banner.className = "error-banner";
+            banner.textContent = msg;
+            session.ui.errorSlot.append(banner);
+          }
+        }
+        updateSidebarRunIndicators();
+        if (targetConvId === conversationId) syncComposerForCurrentChat();
+        refreshConversations(chatSearchInput.value);
+      }
+    }
+
+    function handleSseFrame(rawFrame, session) {
       let eventName = "message";
       const dataLines = [];
       for (const line of rawFrame.split("\n")) {
@@ -2805,90 +3949,183 @@
       if (!dataLines.length) return;
       const data = JSON.parse(dataLines.join("\n"));
 
+      const isVisible = session.convId === conversationId && Boolean(session.ui);
+      const ui = isVisible ? session.ui : null;
+
       if (eventName === "run.start") {
-        activeRunId = data.run_id;
-        statusText.textContent = data.queued ? "Queued…" : `Running (${shortModelName(data.model)})…`;
+        session.runId = data.run_id;
+        const prev = serverActiveRuns.get(session.convId);
+        serverActiveRuns.set(session.convId, {
+          run_id: data.run_id,
+          status: "running",
+          queue_position: (prev && prev.queue_position) || 0,
+          activity: data.queued ? "Queued…" : `Running (${shortModelName(data.model)})…`,
+        });
+        session.statusText = data.queued ? "Queued…" : `Running (${shortModelName(data.model)})…`;
+        if (isVisible) syncComposerForCurrentChat();
       } else if (eventName === "thinking.delta") {
-        ui.thinkingWrap.hidden = false;
-        ui.thinkingText += data.text;
-        ui.thinkingBody.textContent = ui.thinkingText;
-        ui.thinkingLabel.textContent = `Thinking · ${ui.thinkingText.length} chars`;
-        statusText.textContent = `Thinking… (${ui.thinkingText.length} chars)`;
-        scrollToBottom(false);
+        session.thinkingText += data.text;
+        session.statusText = `Thinking… (${session.thinkingText.length} chars)`;
+        if (ui) {
+          ui.thinkingWrap.hidden = false;
+          ui.thinkingText = session.thinkingText;
+          ui.thinkingBody.textContent = session.thinkingText;
+          ui.thinkingLabel.textContent = `Thinking · ${session.thinkingText.length} chars`;
+          statusText.textContent = session.statusText;
+          scrollToBottom(false);
+        }
       } else if (eventName === "tool.call") {
-        addToolPill(ui, data.id, data.name, data.arguments, "running");
-        statusText.textContent = `Running ${data.name}…`;
-        scrollToBottom(false);
+        const rec = {
+          id: data.id,
+          name: data.name,
+          args: data.arguments,
+          status: "running",
+          resultText: "",
+        };
+        if (!session.toolsById.has(data.id)) {
+          session.tools.push(rec);
+          session.toolsById.set(data.id, rec);
+          if (ui) addToolPill(ui, data.id, data.name, data.arguments, "running");
+        }
+        session.statusText = `Running ${data.name}…`;
+        if (ui) {
+          statusText.textContent = session.statusText;
+          scrollToBottom(false);
+        }
       } else if (eventName === "tool.status") {
         const pillKey = String(data.id || "").startsWith("queue:") ? "__queue__" : data.id;
-        let pill = ui.statusPills.get(pillKey);
-        if (!pill) {
-          pill = document.createElement("span");
-          pill.className = "live-pill running";
-          pill.innerHTML = `<span class="pulse-dot"></span><span class="live-pill-text"></span>`;
-          ui.activityBar.prepend(pill);
-          ui.statusPills.set(pillKey, pill);
+        session.statusPills.set(pillKey, {
+          description: data.description,
+          done: Boolean(data.done),
+        });
+        session.statusText = data.description;
+        if (data.id === "queue:llm") {
+          const prev = serverActiveRuns.get(session.convId) || {
+            run_id: session.runId,
+            status: "running",
+            queue_position: 0,
+            activity: data.description,
+          };
+          const qMatch = String(data.description || "").match(/#(\d+)/);
+          serverActiveRuns.set(session.convId, {
+            ...prev,
+            queue_position: data.done ? 0 : (qMatch ? Number(qMatch[1]) : prev.queue_position || 1),
+            activity: data.description,
+          });
+          updateSidebarRunIndicators();
         }
-        pill.querySelector(".live-pill-text").textContent = data.description;
-        pill.className = "live-pill " + (data.done ? "done" : "running");
-        statusText.textContent = data.description;
-        scrollToBottom(false);
+        if (ui) {
+          let pill = ui.statusPills.get(pillKey);
+          if (!pill) {
+            pill = document.createElement("span");
+            pill.className = "live-pill running";
+            pill.innerHTML = `<span class="pulse-dot"></span><span class="live-pill-text"></span>`;
+            ui.activityBar.prepend(pill);
+            ui.statusPills.set(pillKey, pill);
+          }
+          pill.querySelector(".live-pill-text").textContent = data.description;
+          pill.className = "live-pill " + (data.done ? "done" : "running");
+          syncComposerForCurrentChat();
+          scrollToBottom(false);
+        }
       } else if (eventName === "tool.result") {
-        const entry = ui.toolEntries.get(data.id);
-        if (entry) {
-          entry.resultText = data.content || "";
-          entry.dot.className = "tool-pill-status " + (data.ok ? "done" : "error");
-          if (ui.activeDrawerToolId === data.id && !ui.toolDrawerSlot.hidden) {
-            const drawer = ui.toolDrawerSlot.querySelector(".tool-inspect-drawer");
-            if (drawer) {
-              drawer.textContent =
-                `Tool: ${entry.name}\nArguments:\n${JSON.stringify(entry.args || {}, null, 2)}\n\nResult:\n${entry.resultText}`;
+        const rec = session.toolsById.get(data.id);
+        if (rec) {
+          rec.resultText = data.content || "";
+          rec.status = data.ok ? "done" : "error";
+        }
+        session.statusText = "Tool complete — handing off to model…";
+        if (ui) {
+          const entry = ui.toolEntries.get(data.id);
+          if (entry) {
+            entry.resultText = data.content || "";
+            entry.dot.className = "tool-pill-status " + (data.ok ? "done" : "error");
+            if (ui.activeDrawerToolId === data.id && !ui.toolDrawerSlot.hidden) {
+              const drawer = ui.toolDrawerSlot.querySelector(".tool-inspect-drawer");
+              if (drawer) {
+                drawer.textContent =
+                  `Tool: ${entry.name}\nArguments:\n${JSON.stringify(entry.args || {}, null, 2)}\n\nResult:\n${entry.resultText}`;
+              }
             }
           }
+          statusText.textContent = session.statusText;
         }
-        statusText.textContent = "Tool complete — handing off to model…";
       } else if (eventName === "citation") {
-        addSourceCard(ui, data);
-        if (ui.rawText) scheduleMarkdownRender(ui, false);
-        scrollToBottom(false);
+        if (data.source && !session.seenCitations.has(data.source)) {
+          session.seenCitations.add(data.source);
+          session.citations.push(data);
+          if (ui) {
+            addSourceCard(ui, data);
+            if (ui.rawText) scheduleMarkdownRender(ui, false);
+            scrollToBottom(false);
+          }
+        }
       } else if (eventName === "approval.request") {
-        renderApprovalCard(data, ui);
-        statusText.textContent = `Approval required: ${data.tool}`;
+        session.approvals.push(data);
+        session.statusText = `Approval required: ${data.tool}`;
+        if (ui) {
+          renderApprovalCard(data, ui);
+          statusText.textContent = session.statusText;
+        }
       } else if (eventName === "message.delta") {
-        ui.rawText += data.text;
-        scheduleMarkdownRender(ui, false);
-        statusText.textContent = "Streaming…";
+        session.rawText += data.text;
+        session.statusText = "Streaming…";
+        if (ui) {
+          ui.rawText = session.rawText;
+          scheduleMarkdownRender(ui, false);
+          statusText.textContent = session.statusText;
+        }
       } else if (eventName === "usage") {
-        const summary = formatUsageSummary(data);
-        ui.metaSpan.textContent = summary;
-        ui.footer.hidden = false;
-        metricsText.textContent = summary;
+        session.usage = data;
+        session.metricsText = formatUsageSummary(data);
+        if (ui) {
+          ui.metaSpan.textContent = session.metricsText;
+          ui.footer.hidden = false;
+          metricsText.textContent = session.metricsText;
+        }
       } else if (eventName === "error") {
-        const banner = document.createElement("div");
-        banner.className = "error-banner";
-        banner.textContent = `[${data.code}] ${data.message}`;
-        ui.errorSlot.append(banner);
-        statusText.textContent = `Error: ${data.code}`;
+        const msg = `[${data.code}] ${data.message}`;
+        session.errors.push(msg);
+        session.statusText = `Error: ${data.code}`;
+        if (ui) {
+          const banner = document.createElement("div");
+          banner.className = "error-banner";
+          banner.textContent = msg;
+          ui.errorSlot.append(banner);
+          statusText.textContent = session.statusText;
+        }
       } else if (eventName === "run.end") {
-        // Retire live status pills once finished cleanly so the canvas stays uncluttered
-        ui.statusPills.forEach((p) => {
-          p.className = "live-pill done";
-          if (data.status === "done") p.remove();
-        });
-        ui.statusPills.clear();
-        scheduleMarkdownRender(ui, true);
-        statusText.textContent = data.status === "cancelled" ? "Cancelled" : "Ready";
+        session.statusPills.clear();
+        session.statusText = data.status === "cancelled" ? "Cancelled" : "Ready";
+        if (ui) {
+          ui.statusPills.forEach((p) => {
+            p.className = "live-pill done";
+            if (data.status === "done") p.remove();
+          });
+          ui.statusPills.clear();
+          scheduleMarkdownRender(ui, true);
+          statusText.textContent = session.statusText;
+        }
       }
     }
 
-    function startNewChat() {
+    function startNewChat({ preserveDraft = true } = {}) {
+      if (preserveDraft && conversationId !== null) {
+        saveCurrentDraft();
+      }
+      activeViewSeq += 1;
+      // Detach ONLY the active view's SSE reader — background chats keep running & saving!
+      detachActiveViewStream();
+      pendingDeleteConvId = null;
       conversationId = null;
       conversationTitle = "New Chat";
       activeChatTitleBtn.textContent = "New Chat";
+      persistActiveConversation(null);
       highlightActiveConversation();
+      updateSidebarRunIndicators();
       renderEmptyState();
-      statusText.textContent = "Ready";
-      metricsText.textContent = "";
+      restoreDraftFor(null);
+      syncComposerForCurrentChat();
       promptInput.focus();
       if (window.innerWidth <= 820) appShell.classList.add("sidebar-collapsed");
     }
@@ -2901,17 +4138,24 @@
       appShell.classList.add("sidebar-collapsed");
     });
 
-    newChatIconBtn.addEventListener("click", async () => {
-      if (activeRunId) await stopActiveRun();
+    // Opening a new chat never kills running background chats!
+    newChatIconBtn.addEventListener("click", () => {
       startNewChat();
     });
-    newChatNavBtn.addEventListener("click", async () => {
-      if (activeRunId) await stopActiveRun();
+    newChatNavBtn.addEventListener("click", () => {
       startNewChat();
     });
 
     activeChatTitleBtn.addEventListener("click", () => {
-      if (conversationId) renameConversation(conversationId, conversationTitle);
+      startInlineTopbarRename();
+    });
+
+    // Clicking outside a pending delete row cancels inline delete confirmation
+    document.addEventListener("click", (e) => {
+      if (pendingDeleteConvId && !e.target.closest(".conv-item.confirming-delete")) {
+        pendingDeleteConvId = null;
+        renderConversationList(conversationsCache);
+      }
     });
 
     chatSearchInput.addEventListener("input", () => {
@@ -2944,7 +4188,7 @@
     });
 
     // Click backdrop to close native dialogs
-    [toolsDialog, modelsDialog].forEach((dlg) => {
+    [toolsDialog, modelsDialog, archiveDialog].forEach((dlg) => {
       dlg.addEventListener("click", (e) => {
         const rect = dlg.getBoundingClientRect();
         const inside =
@@ -3016,15 +4260,478 @@
       }
     });
 
-    // Copy buttons inside rendered code blocks (event delegation)
+    // ---------------- Native Local Markdown Reader & Offline Archive ----------------
+    function updateReaderNavButtons() {
+      readerBackBtn.disabled = readerHistoryIdx <= 0;
+      readerForwardBtn.disabled = readerHistoryIdx < 0 || readerHistoryIdx >= readerHistory.length - 1;
+    }
+
+    function pushReaderHistory(entry) {
+      const current = readerHistory[readerHistoryIdx];
+      if (current && current.type === entry.type && current.value === entry.value) {
+        updateReaderNavButtons();
+        return;
+      }
+      readerHistory.splice(readerHistoryIdx + 1);
+      readerHistory.push(entry);
+      readerHistoryIdx = readerHistory.length - 1;
+      updateReaderNavButtons();
+    }
+
+    function renderReaderToc(outline) {
+      readerToc.innerHTML = "";
+      if (!outline || outline.length < 2) {
+        readerTocBtn.hidden = true;
+        readerToc.hidden = true;
+        return;
+      }
+      readerTocBtn.hidden = false;
+      outline.forEach((heading, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "reader-toc-item";
+        btn.textContent = `${idx + 1}. ${heading}`;
+        btn.title = heading;
+        btn.addEventListener("click", () => {
+          const slug = heading
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .slice(0, 60);
+          const target = readerBody.querySelector(`#sec-${CSS.escape(slug)}`);
+          if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+          readerToc.hidden = true;
+        });
+        readerToc.append(btn);
+      });
+    }
+
+    function clearReaderFindHighlights() {
+      readerHitEls = [];
+      readerHitIdx = -1;
+      readerFindCount.textContent = "";
+    }
+
+    function applyReaderFind(query, { jumpDir = 0 } = {}) {
+      if (!readerCurrentDoc) return;
+      const needle = String(query || "").trim();
+
+      if (jumpDir !== 0 && readerHitEls.length > 0) {
+        readerHitEls[readerHitIdx]?.classList.remove("active");
+        readerHitIdx = (readerHitIdx + jumpDir + readerHitEls.length) % readerHitEls.length;
+        const active = readerHitEls[readerHitIdx];
+        active.classList.add("active");
+        active.scrollIntoView({ behavior: "smooth", block: "center" });
+        readerFindCount.textContent = `${readerHitIdx + 1}/${readerHitEls.length}`;
+        return;
+      }
+
+      // Re-render cleanly before highlighting new search term
+      renderReaderBodyOnly();
+      clearReaderFindHighlights();
+      if (needle.length < 2) return;
+
+      const lowerNeedle = needle.toLowerCase();
+      const walker = document.createTreeWalker(readerBody, NodeFilter.SHOW_TEXT);
+      const textNodes = [];
+      let node;
+      while ((node = walker.nextNode())) {
+        if (node.nodeValue && node.nodeValue.toLowerCase().includes(lowerNeedle)) {
+          textNodes.push(node);
+        }
+      }
+
+      for (const tn of textNodes) {
+        const text = tn.nodeValue;
+        const lower = text.toLowerCase();
+        const frag = document.createDocumentFragment();
+        let pos = 0;
+        let matchIdx;
+        while ((matchIdx = lower.indexOf(lowerNeedle, pos)) !== -1) {
+          if (matchIdx > pos) frag.append(text.slice(pos, matchIdx));
+          const mark = document.createElement("mark");
+          mark.className = "reader-hit";
+          mark.textContent = text.slice(matchIdx, matchIdx + needle.length);
+          frag.append(mark);
+          readerHitEls.push(mark);
+          pos = matchIdx + needle.length;
+        }
+        if (pos < text.length) frag.append(text.slice(pos));
+        tn.parentNode.replaceChild(frag, tn);
+      }
+
+      if (readerHitEls.length > 0) {
+        readerHitIdx = 0;
+        readerHitEls[0].classList.add("active");
+        readerHitEls[0].scrollIntoView({ behavior: "smooth", block: "center" });
+        readerFindCount.textContent = `1/${readerHitEls.length}`;
+      } else {
+        readerFindCount.textContent = "0/0";
+      }
+    }
+
+    function renderReaderBodyOnly() {
+      if (!readerCurrentDoc) return;
+      if (readerRawMode) {
+        readerBody.className = "";
+        readerBody.innerHTML = "";
+        const pre = document.createElement("pre");
+        pre.className = "reader-raw-pre";
+        pre.textContent = readerCurrentDoc.markdown;
+        readerBody.append(pre);
+      } else {
+        readerBody.className = "md-content";
+        readerBody.innerHTML = renderMarkdown(readerCurrentDoc.body_markdown || readerCurrentDoc.markdown);
+      }
+    }
+
+    function renderReaderDocument(doc) {
+      readerCurrentDoc = doc;
+      const dom = doc.domain || domainFromUrl(doc.url);
+      readerDomainBadge.textContent = (dom[0] || "M").toUpperCase();
+      readerTitle.textContent = doc.title || dom;
+      readerTitle.title = doc.title || doc.url;
+      readerExternalLink.href = safeUrl(doc.url);
+
+      readerSourceTag.textContent = doc.from_cache ? "Offline Markdown" : "Fetched & Saved";
+      readerSourceTag.className = doc.from_cache ? "tag ok" : "tag";
+      readerWordCount.textContent = doc.word_count ? `${doc.word_count.toLocaleString()} words` : "";
+      readerPathLabel.textContent = doc.markdown_path || "";
+      readerPathLabel.title = doc.markdown_path ? `data/knowledge/${doc.markdown_path}` : "";
+      readerModeBtn.textContent = readerRawMode ? "Formatted" : "Raw .md";
+      readerRefreshBtn.disabled = false;
+      readerCopyBtn.disabled = false;
+      readerAskBtn.disabled = false;
+
+      renderReaderToc(doc.outline || []);
+      renderReaderBodyOnly();
+      clearReaderFindHighlights();
+      readerFindInput.value = "";
+      readerScroll.scrollTop = 0;
+    }
+
+    function showReaderLoading(url, titleHint = "") {
+      const dom = domainFromUrl(url);
+      readerPane.hidden = false;
+      readerCurrentDoc = null;
+      readerDomainBadge.textContent = (dom[0] || "W").toUpperCase();
+      readerTitle.textContent = titleHint || dom;
+      readerExternalLink.href = safeUrl(url);
+      readerSourceTag.textContent = "Opening local archive…";
+      readerSourceTag.className = "tag";
+      readerWordCount.textContent = "";
+      readerPathLabel.textContent = dom;
+      readerTocBtn.hidden = true;
+      readerToc.hidden = true;
+      readerRefreshBtn.disabled = true;
+      readerCopyBtn.disabled = true;
+      readerAskBtn.disabled = true;
+      readerBody.className = "";
+      readerBody.innerHTML = `
+        <div class="reader-state-box">
+          <strong>Loading local Markdown version…</strong>
+          <div style="color:var(--muted); font-size:12.5px; word-break:break-all;">${escapeHtml(url)}</div>
+          <div style="color:var(--muted-dim); font-size:12px;">Checking offline archive first; if not yet archived, converting the page to clean local Markdown.</div>
+        </div>
+      `;
+    }
+
+    function showReaderUnavailable(url, detailMsg) {
+      const safeHref = safeUrl(url);
+      readerSourceTag.textContent = "Unavailable locally";
+      readerSourceTag.className = "tag";
+      readerBody.className = "";
+      readerBody.innerHTML = `
+        <div class="reader-state-box">
+          <strong>Could not load a local Markdown copy for this link</strong>
+          <div style="color:var(--muted); font-size:12.5px;">${escapeHtml(detailMsg || "This site blocked automated reading or you are offline.")}</div>
+          <div style="display:flex; gap:8px; margin-top:4px;">
+            <a class="btn-sm primary" href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open external URL ↗</a>
+            <button type="button" class="btn-sm" id="readerRetryBtn">Retry local archive</button>
+          </div>
+        </div>
+      `;
+      const retryBtn = readerBody.querySelector("#readerRetryBtn");
+      if (retryBtn) {
+        retryBtn.addEventListener("click", () => {
+          openLocalReaderByUrl(url, { pushHistory: false });
+        });
+      }
+    }
+
+    async function openLocalReaderByUrl(url, { titleHint = "", pushHistory = true } = {}) {
+      const cleaned = String(url || "").trim();
+      if (!cleaned.startsWith("http://") && !cleaned.startsWith("https://")) return;
+      const seq = ++readerLoadSeq;
+      if (pushHistory) pushReaderHistory({ type: "url", value: cleaned });
+      showReaderLoading(cleaned, titleHint);
+
+      try {
+        const resp = await fetch(
+          `/api/memory/pages/by-url?url=${encodeURIComponent(cleaned)}&fetch_if_missing=true`
+        );
+        if (seq !== readerLoadSeq) return;
+        if (!resp.ok) {
+          let detail = `HTTP ${resp.status}`;
+          try {
+            const errJson = await resp.json();
+            if (errJson && errJson.detail) detail = errJson.detail;
+          } catch (_) {}
+          showReaderUnavailable(cleaned, detail);
+          return;
+        }
+        const doc = await resp.json();
+        if (seq !== readerLoadSeq) return;
+        renderReaderDocument(doc);
+        if (!doc.from_cache) loadArchivePages();
+      } catch (err) {
+        if (seq !== readerLoadSeq) return;
+        showReaderUnavailable(cleaned, err.message);
+      }
+    }
+
+    async function openLocalReaderByDocId(docId, { titleHint = "", urlHint = "", pushHistory = true } = {}) {
+      const seq = ++readerLoadSeq;
+      if (pushHistory) pushReaderHistory({ type: "id", value: docId });
+      showReaderLoading(urlHint || "https://local.archive", titleHint);
+
+      try {
+        const resp = await fetch(`/api/memory/pages/${encodeURIComponent(docId)}`);
+        if (seq !== readerLoadSeq) return;
+        if (!resp.ok) {
+          showReaderUnavailable(urlHint || "#", `Archive entry not found (${resp.status}).`);
+          return;
+        }
+        const doc = await resp.json();
+        if (seq !== readerLoadSeq) return;
+        renderReaderDocument(doc);
+      } catch (err) {
+        if (seq !== readerLoadSeq) return;
+        showReaderUnavailable(urlHint || "#", err.message);
+      }
+    }
+
+    function interceptWebLinkClick(e) {
+      // Allow Ctrl/Cmd/Shift-click or middle-click to open external URL in a new browser tab
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      const link = e.target.closest("a[href]");
+      if (!link) return;
+      const href = link.getAttribute("href") || "";
+      if (!href.startsWith("http://") && !href.startsWith("https://")) return;
+      e.preventDefault();
+      const titleHint =
+        link.getAttribute("title") ||
+        (link.querySelector(".source-card-title") && link.querySelector(".source-card-title").textContent) ||
+        link.textContent.trim();
+      openLocalReaderByUrl(href, { titleHint });
+    }
+
+    async function loadArchivePages() {
+      try {
+        const resp = await fetch("/api/memory/pages?limit=200");
+        if (!resp.ok) return;
+        archivePagesCache = await resp.json();
+        sidebarArchiveBadge.textContent = String(archivePagesCache.length);
+        sidebarArchiveBadge.classList.toggle("active", archivePagesCache.length > 0);
+      } catch (_) {}
+    }
+
+    function renderArchiveDialog(filterText = "") {
+      archiveDialogBody.innerHTML = "";
+      const needle = String(filterText || "").trim().toLowerCase();
+      const items = needle
+        ? archivePagesCache.filter(
+            (p) =>
+              (p.title || "").toLowerCase().includes(needle) ||
+              (p.source_ref || "").toLowerCase().includes(needle)
+          )
+        : archivePagesCache;
+
+      if (!items.length) {
+        archiveDialogBody.innerHTML = `<div class="sidebar-empty">${
+          needle
+            ? "No archived pages match that filter."
+            : "No archived websites yet. Run a web search or open a URL to save clean offline Markdown automatically."
+        }</div>`;
+        return;
+      }
+
+      for (const page of items) {
+        const row = document.createElement("div");
+        row.className = "panel-row";
+        const dom = (page.metadata && page.metadata.domain) || domainFromUrl(page.source_ref);
+        const words = page.metadata && page.metadata.word_count ? `${Number(page.metadata.word_count).toLocaleString()} words` : "";
+        const sub = [dom, words, page.markdown_path].filter(Boolean).join(" · ");
+
+        row.innerHTML = `
+          <div class="panel-row-info">
+            <div class="panel-row-title">
+              <span>${escapeHtml(page.title || dom)}</span>
+              <span class="tag ok">.md</span>
+            </div>
+            <div class="panel-row-sub">${escapeHtml(sub)}</div>
+          </div>
+          <div class="panel-row-controls">
+            <button type="button" class="btn-sm primary" data-read-doc="${escapeHtml(page.id)}">Read</button>
+            <button type="button" class="btn-sm danger" data-del-doc="${escapeHtml(page.id)}">Delete</button>
+          </div>
+        `;
+        row.querySelector("[data-read-doc]").addEventListener("click", () => {
+          archiveDialog.close();
+          openLocalReaderByDocId(page.id, { titleHint: page.title, urlHint: page.source_ref });
+        });
+        const delBtn = row.querySelector("[data-del-doc]");
+        delBtn.addEventListener("click", async () => {
+          if (delBtn.dataset.armed !== "1") {
+            delBtn.dataset.armed = "1";
+            delBtn.textContent = "Confirm?";
+            setTimeout(() => {
+              if (delBtn.isConnected && delBtn.dataset.armed === "1") {
+                delBtn.dataset.armed = "0";
+                delBtn.textContent = "Delete";
+              }
+            }, 3500);
+            return;
+          }
+          delBtn.disabled = true;
+          const r = await fetch(`/api/memory/${encodeURIComponent(page.id)}`, { method: "DELETE" });
+          if (r.ok) {
+            if (readerCurrentDoc && readerCurrentDoc.id === page.id) {
+              readerPane.hidden = true;
+              readerCurrentDoc = null;
+            }
+            await loadArchivePages();
+            renderArchiveDialog(archiveFilterInput.value);
+          }
+        });
+        archiveDialogBody.append(row);
+      }
+    }
+
+    openArchiveBtn.addEventListener("click", async () => {
+      await loadArchivePages();
+      renderArchiveDialog(archiveFilterInput.value);
+      archiveDialog.showModal();
+    });
+
+    archiveFilterInput.addEventListener("input", () => {
+      renderArchiveDialog(archiveFilterInput.value);
+    });
+
+    readerCloseBtn.addEventListener("click", () => {
+      readerPane.hidden = true;
+    });
+
+    readerTocBtn.addEventListener("click", () => {
+      readerToc.hidden = !readerToc.hidden;
+    });
+
+    readerModeBtn.addEventListener("click", () => {
+      readerRawMode = !readerRawMode;
+      readerModeBtn.textContent = readerRawMode ? "Formatted" : "Raw .md";
+      renderReaderBodyOnly();
+      if (readerFindInput.value.trim()) applyReaderFind(readerFindInput.value);
+    });
+
+    readerCopyBtn.addEventListener("click", async () => {
+      if (!readerCurrentDoc) return;
+      try {
+        await navigator.clipboard.writeText(readerCurrentDoc.markdown);
+        readerSourceTag.textContent = "Copied .md";
+        setTimeout(() => {
+          if (readerCurrentDoc) {
+            readerSourceTag.textContent = readerCurrentDoc.from_cache
+              ? "Offline Markdown"
+              : "Fetched & Saved";
+          }
+        }, 1200);
+      } catch (_) {}
+    });
+
+    readerAskBtn.addEventListener("click", () => {
+      if (!readerCurrentDoc) return;
+      const prefix = `Based on the archived page "${readerCurrentDoc.title}" (${readerCurrentDoc.url}), `;
+      promptInput.value = prefix;
+      autoSizeComposer();
+      promptInput.focus();
+      promptInput.setSelectionRange(prefix.length, prefix.length);
+    });
+
+    readerRefreshBtn.addEventListener("click", async () => {
+      if (!readerCurrentDoc || !readerCurrentDoc.url) return;
+      const url = readerCurrentDoc.url;
+      readerRefreshBtn.disabled = true;
+      readerSourceTag.textContent = "Refreshing live…";
+      readerSourceTag.className = "tag";
+      try {
+        const resp = await fetch("/api/memory/pages/refresh", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url }),
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const refreshed = await resp.json();
+        renderReaderDocument(refreshed);
+        loadArchivePages();
+      } catch (_) {
+        readerSourceTag.textContent = "Refresh failed (kept offline copy)";
+        readerRefreshBtn.disabled = false;
+      }
+    });
+
+    readerBackBtn.addEventListener("click", () => {
+      if (readerHistoryIdx <= 0) return;
+      readerHistoryIdx -= 1;
+      updateReaderNavButtons();
+      const entry = readerHistory[readerHistoryIdx];
+      if (entry.type === "url") openLocalReaderByUrl(entry.value, { pushHistory: false });
+      else openLocalReaderByDocId(entry.value, { pushHistory: false });
+    });
+
+    readerForwardBtn.addEventListener("click", () => {
+      if (readerHistoryIdx < 0 || readerHistoryIdx >= readerHistory.length - 1) return;
+      readerHistoryIdx += 1;
+      updateReaderNavButtons();
+      const entry = readerHistory[readerHistoryIdx];
+      if (entry.type === "url") openLocalReaderByUrl(entry.value, { pushHistory: false });
+      else openLocalReaderByDocId(entry.value, { pushHistory: false });
+    });
+
+    readerFindInput.addEventListener("input", () => {
+      applyReaderFind(readerFindInput.value);
+    });
+    readerFindInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        applyReaderFind(readerFindInput.value, { jumpDir: e.shiftKey ? -1 : 1 });
+      }
+    });
+
+    // Copy buttons inside rendered code blocks + native local reader link interception
     transcriptEl.addEventListener("click", async (e) => {
       const btn = e.target.closest("[data-copy-code]");
-      if (!btn) return;
-      try {
-        await navigator.clipboard.writeText(decodeURIComponent(btn.getAttribute("data-copy-code")));
-        btn.textContent = "Copied";
-        setTimeout(() => { btn.textContent = "Copy"; }, 1300);
-      } catch (_) {}
+      if (btn) {
+        try {
+          await navigator.clipboard.writeText(decodeURIComponent(btn.getAttribute("data-copy-code")));
+          btn.textContent = "Copied";
+          setTimeout(() => { btn.textContent = "Copy"; }, 1300);
+        } catch (_) {}
+        return;
+      }
+      interceptWebLinkClick(e);
+    });
+
+    readerBody.addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-copy-code]");
+      if (btn) {
+        try {
+          await navigator.clipboard.writeText(decodeURIComponent(btn.getAttribute("data-copy-code")));
+          btn.textContent = "Copied";
+          setTimeout(() => { btn.textContent = "Copy"; }, 1300);
+        } catch (_) {}
+        return;
+      }
+      interceptWebLinkClick(e);
     });
 
     // Composer submit & keyboard shortcuts
@@ -3050,14 +4757,112 @@
     window.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (!activeRunId) startNewChat();
+        startNewChat();
+      } else if (e.key === "Escape") {
+        if (pendingDeleteConvId) {
+          pendingDeleteConvId = null;
+          renderConversationList(conversationsCache);
+        } else if (!readerPane.hidden && !toolsDialog.open && !modelsDialog.open && !archiveDialog.open) {
+          readerPane.hidden = true;
+        }
       }
     });
 
-    // ---------------- Bootstrap ----------------
-    renderEmptyState();
-    loadHealthModelsAndTools();
-    refreshConversations();
+    window.addEventListener("hashchange", async () => {
+      const hashId = readChatIdFromLocationOrStorage();
+      if (hashId && hashId !== conversationId) {
+        await openConversation(hashId);
+      }
+    });
+
+    function scheduleActiveRunsPoll(delayMs = null) {
+      if (activeRunsPollTimer) {
+        clearTimeout(activeRunsPollTimer);
+        activeRunsPollTimer = null;
+      }
+      const hasActive = serverActiveRuns.size > 0 || pendingSubmitConvs.size > 0 || activeViewStream !== null;
+      const ms = delayMs !== null ? delayMs : (hasActive ? 1500 : 6000);
+      activeRunsPollTimer = setTimeout(async () => {
+        activeRunsPollTimer = null;
+        await syncActiveRunsFromServer({ notifyCompletions: true });
+        scheduleActiveRunsPoll();
+      }, ms);
+    }
+
+    async function syncActiveRunsFromServer({ notifyCompletions = false } = {}) {
+      try {
+        const resp = await fetch("/api/runs/active", { cache: "no-store" });
+        if (!resp.ok) return;
+        const activeList = await resp.json();
+        const prevActiveIds = new Set(serverActiveRuns.keys());
+        const nextActiveIds = new Set();
+
+        for (const item of activeList) {
+          nextActiveIds.add(item.conversation_id);
+          serverActiveRuns.set(item.conversation_id, {
+            run_id: item.run_id,
+            status: item.status,
+            queue_position: Number(item.queue_position || 0),
+            activity: item.activity || "",
+          });
+        }
+
+        const finishedIds = [];
+        for (const oldId of prevActiveIds) {
+          if (!nextActiveIds.has(oldId) && !pendingSubmitConvs.has(oldId)) {
+            serverActiveRuns.delete(oldId);
+            finishedIds.push(oldId);
+          }
+        }
+
+        if (notifyCompletions && finishedIds.length > 0) {
+          let needReloadCurrent = false;
+          for (const fid of finishedIds) {
+            conversationDetailCache.delete(fid);
+            if (fid === conversationId) {
+              if (!activeViewStream || activeViewStream.convId !== fid) {
+                needReloadCurrent = true;
+              }
+            } else {
+              completedUnreadConvIds.add(fid);
+            }
+          }
+          refreshConversations(chatSearchInput.value);
+          loadArchivePages();
+          if (needReloadCurrent) {
+            await openConversation(conversationId, { preserveDraft: true, forceReload: true });
+          }
+        }
+
+        updateSidebarRunIndicators();
+        syncComposerForCurrentChat();
+      } catch (_) {}
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) {
+        syncActiveRunsFromServer({ notifyCompletions: true });
+      }
+    });
+
+    // ---------------- Bootstrap (Restore Last Active Chat & Re-attach Running Agents) ----------------
+    async function bootstrapApp() {
+      loadHealthModelsAndTools();
+      loadArchivePages();
+      await syncActiveRunsFromServer();
+      await refreshConversations();
+      scheduleActiveRunsPoll();
+      const savedId = readChatIdFromLocationOrStorage();
+      if (savedId) {
+        const opened = await openConversation(savedId, { preserveDraft: false });
+        if (opened) return;
+        persistActiveConversation(null);
+      }
+      renderEmptyState();
+      syncComposerForCurrentChat();
+    }
+
+    bootstrapApp();
   </script>
 </body>
 </html>

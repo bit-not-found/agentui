@@ -17,11 +17,14 @@ from core import __version__
 from core.agent.approvals import ApprovalManager
 from core.agent.loop import RunManager
 from core.api.chat import router as chat_router
+from core.api.memory import router as memory_router
 from core.api.models import router as models_router
 from core.api.tools import router as tools_router
 from core.config import Settings, get_settings
 from core.llm.models import ModelManager
 from core.llm.ollama import OllamaClient
+from core.memory.encoder import HybridLatentEncoder
+from core.memory.store import MemoryStore
 from core.rag.crawler import WebCrawler
 from core.rag.retriever import WebRagStore
 from core.rag.search import WebSearchClient
@@ -62,6 +65,12 @@ def create_app(
         db = Database(cfg.db_path)
         await db.open()
         repo = Repository(db)
+        orphaned = await repo.fail_orphaned_running_runs()
+        if orphaned:
+            logging.getLogger(__name__).info(
+                "Recovered %d orphaned running run(s) from prior process",
+                orphaned,
+            )
         await repo.ensure_default_preset(
             default_model=cfg.default_model,
             default_num_ctx=cfg.default_num_ctx,
@@ -71,15 +80,30 @@ def create_app(
 
         rag_store = WebRagStore(db)
         ollama = ollama_client or OllamaClient(base_url=cfg.ollama_url)
+        latent_encoder = HybridLatentEncoder(
+            ollama=ollama if cfg.embedding_model else None,
+            embedding_model=cfg.embedding_model,
+        )
+        memory_store = MemoryStore(
+            db,
+            knowledge_dir=cfg.resolved_knowledge_dir,
+            encoder=latent_encoder,
+        )
         model_manager = ModelManager(ollama)
+        web_crawler = crawler or WebCrawler(
+            crawl4ai_url=cfg.crawl4ai_url,
+            crawl4ai_api_token=cfg.crawl4ai_api_token,
+            timeout_seconds=cfg.web_fetch_timeout_seconds,
+        )
         registry = ToolRegistry()
         if register_default_tools:
             register_native_tools(
                 registry,
                 settings=cfg,
                 rag_store=rag_store,
+                memory_store=memory_store,
                 search_client=search_client,
-                crawler=crawler,
+                crawler=web_crawler,
             )
         approvals = ApprovalManager()
         run_manager = RunManager(
@@ -89,12 +113,15 @@ def create_app(
             model_manager=model_manager,
             registry=registry,
             approvals=approvals,
+            memory_store=memory_store,
         )
 
         app.state.settings = cfg
         app.state.db = db
         app.state.repo = repo
         app.state.rag_store = rag_store
+        app.state.memory_store = memory_store
+        app.state.crawler = web_crawler
         app.state.ollama = ollama
         app.state.model_manager = model_manager
         app.state.registry = registry
@@ -148,6 +175,7 @@ def create_app(
     app.include_router(chat_router)
     app.include_router(models_router)
     app.include_router(tools_router)
+    app.include_router(memory_router)
 
     @app.get("/", include_in_schema=False)
     @app.get("/spike", include_in_schema=False)

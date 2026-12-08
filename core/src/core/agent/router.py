@@ -21,6 +21,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from core.memory.store import is_memory_overview_query
 from core.rag.query_analyzer import analyze_query
 from core.tools.base import Tool, ToolSource
 
@@ -41,6 +42,13 @@ _TIME_QUERY_RE = re.compile(
 _FILE_QUERY_RE = re.compile(
     r"\b(read_file|read\s+(?:the\s+)?file|open\s+(?:the\s+)?file|load\s+file|"
     r"\.(?:txt|md|json|yaml|yml|csv|py|log|toml|ini|sql)\b|data/[a-zA-Z0-9._/-]+)\b",
+    re.IGNORECASE,
+)
+_MEMORY_SEARCH_RE = re.compile(
+    r"\b(memory_search|search\s+(?:my\s+)?(?:memory|archive|knowledge|history)|"
+    r"check\s+(?:my\s+)?(?:memory|archive|notes)|offline\s+(?:archive|pages|copy)|"
+    r"saved\s+(?:pages|websites|articles|memories)|what\s+did\s+we\s+(?:talk|discuss)|"
+    r"do\s+you\s+remember|recall\s+from\s+(?:memory|earlier|history))\b",
     re.IGNORECASE,
 )
 
@@ -95,6 +103,8 @@ def route_user_turn(
     urls = _extract_urls(text)
     mentions_file = bool(_FILE_QUERY_RE.search(text))
     mentions_time = bool(_TIME_QUERY_RE.search(text))
+    mentions_memory = bool(_MEMORY_SEARCH_RE.search(text))
+    is_mem_overview = is_memory_overview_query(text)
     explicit_search = bool(_EXPLICIT_SEARCH_RE.search(text))
     analysis = analyze_query(text)
     needs_web = explicit_search or analysis.needs_fresh or analysis.is_temporal
@@ -106,6 +116,32 @@ def route_user_turn(
             mode="tool_loop",
             reason="file_access_requested",
             selected_tools=selected,
+        )
+
+    # 1a. Meta questions about chat history / memory / archived pages are answered directly
+    # using the SQLite memory overview injected into the system prompt (never trigger web_search
+    # even if the user mentions "today" or "recent"!).
+    if is_mem_overview and not urls and not explicit_search and not custom_tools:
+        return RouteDecision(
+            mode="direct",
+            reason="memory_history_overview_direct",
+        )
+
+    # 1b. Explicit offline memory / archive recall: runs instant local memory_search (<10ms)!
+    if (
+        enable_proactive_grounding
+        and not custom_tools
+        and mentions_memory
+        and not urls
+        and not explicit_search
+        and "memory_search" in by_name
+        and not by_name["memory_search"].requires_approval
+    ):
+        return RouteDecision(
+            mode="proactive_ground",
+            reason="local_memory_recall",
+            selected_tools=[by_name["memory_search"]],
+            proactive_calls=[ProactiveCall(tool_name="memory_search", arguments={"query": text})],
         )
 
     # 2. Proactive grounding for clear URL, live web/recency, or exact time queries

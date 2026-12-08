@@ -40,10 +40,15 @@ def build_system_prompt(
     enabled_tools: Sequence[Tool] = (),
     include_date_anchor: bool = True,
     timezone_name: str | None = None,
+    history_summary: str | None = None,
+    memory_context: str | None = None,
 ) -> str | None:
-    """Assemble a compact, KV-cacheable system prompt."""
+    """Assemble a compact, KV-cacheable system prompt with optional memory & rolling history."""
     custom = base_prompt.strip() if base_prompt else ""
-    if not custom and not enabled_tools:
+    has_extra = bool(history_summary and history_summary.strip()) or bool(
+        memory_context and memory_context.strip()
+    )
+    if not custom and not enabled_tools and not has_extra:
         return None
 
     sections: list[str] = [custom or _DEFAULT_PERSONA]
@@ -51,20 +56,30 @@ def build_system_prompt(
         sections.append(_cacheable_date_line(timezone_name))
     if enabled_tools:
         sections.append(_LEAN_TOOL_RULES)
-    return "\n".join(sections)
+    if history_summary and history_summary.strip():
+        sections.append(f"Earlier Conversation Summary:\n{history_summary.strip()}")
+    if memory_context and memory_context.strip():
+        sections.append(
+            "Persistent local chat history and long-term memory are ENABLED. "
+            "Use the memory/history information below faithfully when answering:\n"
+            f"{memory_context.strip()}"
+        )
+    return "\n\n".join(sections)
 
 
 def build_synthesis_system_prompt(
     base_prompt: str | None,
     *,
     timezone_name: str | None = None,
+    memory_context: str | None = None,
 ) -> str:
     """Assemble a compact Loop 2 final synthesis prompt (optimized for CPU prefill speed)."""
     custom = base_prompt.strip() if base_prompt else ""
-    return "\n".join(
-        [
-            custom or _DEFAULT_PERSONA,
-            _cacheable_date_line(timezone_name),
-            _LEAN_SYNTHESIS_RULES,
-        ]
-    )
+    sections = [
+        custom or _DEFAULT_PERSONA,
+        _cacheable_date_line(timezone_name),
+        _LEAN_SYNTHESIS_RULES,
+    ]
+    if memory_context and memory_context.strip():
+        sections.append(memory_context.strip())
+    return "\n\n".join(sections)

@@ -130,7 +130,7 @@ class Repository:
         self,
         *,
         q: str | None = None,
-        limit: int = 50,
+        limit: int = 200,
         offset: int = 0,
         include_archived: bool = False,
     ) -> list[Conversation]:
@@ -212,7 +212,10 @@ class Repository:
         new_title = title.strip() if title is not None else existing.title
         new_preset = preset_id if preset_id is not None else existing.preset_id
         new_archived = archived if archived is not None else existing.archived
-        now = _now_ms()
+        # Preserve original chronological ordering on title-only renames so older chats
+        # stay in their real date group instead of jumping unexpectedly to the top.
+        title_only_edit = title is not None and preset_id is None and archived is None
+        new_updated_at = existing.updated_at if title_only_edit else _now_ms()
 
         async with self._db.write_lock:
             await self._db.conn.execute(
@@ -221,7 +224,7 @@ class Repository:
                 SET title = ?, preset_id = ?, archived = ?, updated_at = ?
                 WHERE id = ?
                 """,
-                (new_title, new_preset, int(new_archived), now, conversation_id),
+                (new_title, new_preset, int(new_archived), new_updated_at, conversation_id),
             )
             await self._db.conn.commit()
 
@@ -230,16 +233,37 @@ class Repository:
             title=new_title,
             preset_id=new_preset,
             created_at=existing.created_at,
-            updated_at=now,
+            updated_at=new_updated_at,
             archived=new_archived,
         )
 
     async def delete_conversation(self, conversation_id: str) -> bool:
+        """Permanently delete a conversation when manually requested by the user.
+
+        Cleans up conversation messages, FTS rows, rolling summaries, and episode memories
+        belonging exclusively to this chat, while preserving durable user facts and
+        offline archived Markdown web pages.
+        """
         async with self._db.write_lock:
             await self._db.conn.execute(
                 "DELETE FROM messages_fts WHERE conversation_id = ?",
                 (conversation_id,),
             )
+            # Clean up episodic memories tied to this manually deleted conversation
+            cursor_ep = await self._db.conn.execute(
+                "SELECT id FROM memory_documents WHERE kind = 'episode' AND conversation_id = ?",
+                (conversation_id,),
+            )
+            ep_ids = [str(r["id"]) for r in await cursor_ep.fetchall()]
+            for ep_id in ep_ids:
+                await self._db.conn.execute(
+                    "DELETE FROM memory_chunks_fts WHERE document_id = ?",
+                    (ep_id,),
+                )
+                await self._db.conn.execute(
+                    "DELETE FROM memory_documents WHERE id = ?",
+                    (ep_id,),
+                )
             cursor = await self._db.conn.execute(
                 "DELETE FROM conversations WHERE id = ?",
                 (conversation_id,),
@@ -411,6 +435,23 @@ class Repository:
                 (status, now, steps, error, run_id),
             )
             await self._db.conn.commit()
+
+    async def fail_orphaned_running_runs(self) -> int:
+        """Mark stale 'running' rows from a prior crashed/reloaded process as 'error'."""
+        now = _now_ms()
+        async with self._db.write_lock:
+            cursor = await self._db.conn.execute(
+                """
+                UPDATE runs
+                SET status = 'error',
+                    ended_at = ?,
+                    error = COALESCE(error, 'Server restarted while run was in progress')
+                WHERE status = 'running'
+                """,
+                (now,),
+            )
+            await self._db.conn.commit()
+            return cursor.rowcount
 
     async def get_run(self, run_id: str) -> RunRecord | None:
         cursor = await self._db.conn.execute(

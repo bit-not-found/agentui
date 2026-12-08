@@ -130,9 +130,20 @@ class Conversation(BaseModel):
 
 
 class ConversationDetail(Conversation):
-    """Conversation metadata plus its ordered message history."""
+    """Conversation metadata plus its ordered message history and optional live run id."""
 
     messages: list[Message] = Field(default_factory=list)
+    active_run_id: str | None = None
+
+
+class ActiveRunInfo(BaseModel):
+    """Summary of an in-flight background agent run."""
+
+    run_id: str
+    conversation_id: str
+    status: RunStatus
+    queue_position: int = 0
+    activity: str = ""
 
 
 class RunRecord(BaseModel):
