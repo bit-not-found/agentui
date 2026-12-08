@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     default_include_thinking_in_history: bool = Field(default=False)
 
     tool_timeout_seconds: float = Field(default=30.0, gt=0.0, le=600.0)
-    tool_result_max_chars: int = Field(default=16_000, ge=256, le=500_000)
+    tool_result_max_chars: int = Field(default=250_000, ge=256, le=2_000_000)
 
     # Task Queue stall watchdogs & CPU prompt budgets (prevents hangs on CPU-only Ollama)
     proactive_grounding: bool = Field(
@@ -95,10 +95,20 @@ class Settings(BaseSettings):
     vane_timeout_seconds: float = Field(default=60.0, ge=10.0, le=300.0)
     vane_system_instructions: str = Field(default="")
     synthesis_max_dossier_chars: int = Field(
-        default=2400,
+        default=2600,
         ge=800,
-        le=32000,
-        description="Char budget for Loop 2 final synthesis dossier (~600 tok for fast 4B CPU)",
+        le=64000,
+        description=(
+            "CPU-safe char budget for Loop 2 model handoff brief (auto-tightened for >=3B "
+            "CPU models so prefill completes in ~35-55s; full pages stay stored in DB)"
+        ),
+    )
+    synthesis_disable_thinking: bool = Field(
+        default=True,
+        description=(
+            "When the user did not explicitly set think=true, skip redundant hidden <think> "
+            "monologue during Loop 2 final drafting if the model supports think=false cleanly"
+        ),
     )
     searxng_url: str | None = Field(
         default="http://127.0.0.1:8888/search?format=json&q=<query>",
@@ -115,8 +125,14 @@ class Settings(BaseSettings):
     )
     crawl4ai_api_token: str | None = Field(default=None)
     web_search_max_results: int = Field(default=6, ge=1, le=20)
-    web_crawl_max_urls: int = Field(default=4, ge=1, le=12)
-    web_fetch_timeout_seconds: float = Field(default=10.0, gt=1.0, le=60.0)
+    web_crawl_max_urls: int = Field(default=3, ge=1, le=12)
+    web_fetch_timeout_seconds: float = Field(default=6.0, gt=1.0, le=60.0)
+    web_gather_deadline_seconds: float = Field(
+        default=9.0,
+        gt=2.0,
+        le=60.0,
+        description="Overall time budget for crawling web pages before handing off to the model",
+    )
     web_exclude_domains: list[str] = Field(
         default_factory=lambda: [
             "facebook.com",
@@ -129,12 +145,12 @@ class Settings(BaseSettings):
         ]
     )
     rag_max_chars: int = Field(
-        default=2200,
+        default=3200,
         ge=800,
-        le=32000,
-        description="Character budget for grounded RAG passages (~550 tok for fast 4B CPU prefill)",
+        le=64000,
+        description="Character budget for grounded RAG passages handed to the model",
     )
-    rag_top_k: int = Field(default=5, ge=1, le=15)
+    rag_top_k: int = Field(default=6, ge=1, le=20)
     rag_cache_ttl_fresh_seconds: int = Field(default=600, ge=60, le=86400)
     rag_cache_ttl_evergreen_seconds: int = Field(default=21600, ge=300, le=604800)
 

@@ -112,6 +112,19 @@ def extract_query_terms(query: str) -> list[str]:
     return unique
 
 
+_LIST_QUERY_RE = re.compile(
+    r"\b(top\s+\d+|best\s+\d+|\d+\s+(?:best|top|must|movies|films|books|tips|ways|tools)|"
+    r"list\s+of|all\s+the|full\s+list|complete\s+list|every\s+\w+\s+must|must[\s-]see|"
+    r"give\s+me\s+the\s+top)\b",
+    re.IGNORECASE,
+)
+
+
+def is_list_query(query: str) -> bool:
+    """Detect whether the user is asking for a full list / top-N enumeration."""
+    return bool(_LIST_QUERY_RE.search(query))
+
+
 def is_fresh_query(query: str) -> bool:
     """Detect whether a query asks for live, recent, or time-sensitive facts."""
     tokens = {tok.lower() for tok in _TOKEN_RE.findall(query)}
@@ -359,6 +372,7 @@ class WebRagStore:
 
         now_ms = int(time.time() * 1000)
         query_lower = " ".join(terms)
+        wants_list = is_list_query(query)
         scored: list[tuple[float, int, dict[str, object]]] = []
 
         for row in rows:
@@ -377,6 +391,10 @@ class WebRagStore:
             # Scale full-page preference by topical coverage so off-topic crawled pages
             # never beat on-topic passages or search summaries.
             full_page_bonus = (0.14 * max(coverage, 0.25)) if not row["is_snippet"] else 0.0
+            heading_str = str(row["heading"] or "")
+            outline_bonus = (
+                0.45 if (wants_list and heading_str.startswith("Complete List / Outline")) else 0.0
+            )
             content_len = len(str(row["content"]).strip())
             substance_penalty = -0.20 if content_len < 70 else 0.0
 
@@ -393,6 +411,7 @@ class WebRagStore:
                 + (coverage * 0.45)
                 + phrase_bonus
                 + full_page_bonus
+                + outline_bonus
                 + freshness_bonus
                 + substance_penalty,
                 4,

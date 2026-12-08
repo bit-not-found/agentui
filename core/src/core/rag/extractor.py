@@ -30,9 +30,9 @@ _REMOVE_TAGS = {
 }
 
 _BOILERPLATE_RE = re.compile(
-    r"(cookie|consent|banner|modal|popup|newsletter|subscribe|sidebar|right-rail|"
-    r"page-column-2|featured-stories|related-stories|trending|tooltip-overlay|"
-    r"share|social|breadcrumb|comment|promo|advert|ad-|ads-|menu|nav-|footer|header)",
+    r"(?:^|[\s_-])(?:cookie|consent|banner|modal|popup|newsletter|subscribe|sidebar|"
+    r"right-rail|page-column-2|featured-stories|related-stories|trending|tooltip-overlay|"
+    r"share|social|breadcrumb|comment|promo|advert|ad|ads|menu|nav|footer|header)(?:$|[\s_-])",
     re.IGNORECASE,
 )
 
@@ -101,6 +101,7 @@ class ExtractedPage:
     published_at: str | None
     text: str
     sections: list[ExtractedSection] = field(default_factory=list)
+    outline: list[str] = field(default_factory=list)
     links: list[PageLink] = field(default_factory=list)
     word_count: int = 0
     blocked_reason: str | None = None
@@ -319,15 +320,20 @@ def _is_boilerplate(tag: Tag) -> bool:
         ident = str(tag.get("id") or "")
         combined = f"{classes} {ident}".strip()
         if combined and _BOILERPLATE_RE.search(combined):
-            max_prune_len = (
-                5000
-                if re.search(
+            is_explicit_rail = bool(
+                re.search(
                     r"(sidebar|right-rail|page-column-2|featured-stories|tooltip-overlay)",
                     combined,
                     re.IGNORECASE,
                 )
-                else 1500
             )
+            # Never prune genuine article content wrappers (e.g. WordPress group divs
+            # holding real h2/h3 headings or multiple paragraphs) unless explicitly a rail/tooltip.
+            if not is_explicit_rail and (
+                tag.find(["h1", "h2", "h3"]) is not None or len(tag.find_all("p")) >= 2
+            ):
+                return False
+            max_prune_len = 5000 if is_explicit_rail else 1500
             if len(tag.get_text(" ", strip=True)) < max_prune_len:
                 return True
     return False
@@ -518,9 +524,18 @@ def extract_html(url: str, html: str) -> ExtractedPage:
         )
 
     full_parts = []
+    outline: list[str] = []
+    seen_outline: set[str] = set()
     for sec in sections:
         if sec.heading:
             full_parts.append(f"## {sec.heading}\n{sec.text}")
+            if (
+                sec.heading != "Structured Page Details"
+                and sec.heading.lower() != title.lower()
+                and sec.heading.lower() not in seen_outline
+            ):
+                seen_outline.add(sec.heading.lower())
+                outline.append(sec.heading)
         else:
             full_parts.append(sec.text)
     full_text = "\n\n".join(full_parts).strip()
@@ -536,6 +551,7 @@ def extract_html(url: str, html: str) -> ExtractedPage:
         published_at=published_at,
         text=full_text,
         sections=sections,
+        outline=outline,
         links=links,
         word_count=word_count,
         blocked_reason=blocked_reason,
@@ -578,6 +594,9 @@ def extract_markdown(
     full_text = _clean_text(markdown)
     fallback_title = sections[0].heading if sections and sections[0].heading else url
     resolved_title = title.strip() or fallback_title
+    outline = [
+        s.heading for s in sections if s.heading and s.heading.lower() != resolved_title.lower()
+    ]
     return ExtractedPage(
         url=url,
         domain=normalize_domain(url),
@@ -585,6 +604,7 @@ def extract_markdown(
         published_at=published_at,
         text=full_text,
         sections=sections,
+        outline=outline,
         links=links or [],
         word_count=len(full_text.split()),
     )

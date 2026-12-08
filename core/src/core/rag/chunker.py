@@ -83,15 +83,70 @@ def _split_long_paragraph(paragraph: str, target_chars: int, overlap_chars: int)
 def chunk_page(
     page: ExtractedPage,
     *,
-    target_chars: int = 480,
+    target_chars: int = 650,
     overlap_chars: int = 80,
-    max_chunks: int = 30,
+    max_chunks: int = 250,
     fetched_at: int | None = None,
 ) -> list[TextChunk]:
-    """Split an extracted page into self-contained, heading-aware chunks."""
+    """Split an extracted page into self-contained, heading-aware chunks.
+
+    For listicles / multi-section pages (>= 5 headings), also emits an indexed
+    Complete List / Outline chunk so RAG queries like "top 50 movies" retrieve
+    the full numbered list of items instead of only 2 isolated paragraphs!
+    """
     ts = fetched_at or int(time.time() * 1000)
     chunks: list[TextChunk] = []
     idx = 0
+
+    if len(page.outline) >= 5:
+        outline_lines = [f"{i}. {heading}" for i, heading in enumerate(page.outline, 1)]
+        # Split very large outlines (e.g. 100+ items) into clean ~1800-char numbered blocks
+        block: list[str] = []
+        block_len = 0
+        part_num = 1
+        for line in outline_lines:
+            if block and block_len + len(line) + 1 > 1800:
+                chunks.append(
+                    TextChunk(
+                        id=_chunk_id(page.url, idx, is_snippet=False),
+                        url=page.url,
+                        domain=page.domain,
+                        title=page.title,
+                        heading=f"Complete List / Outline (Part {part_num})",
+                        chunk_index=idx,
+                        content="\n".join(block),
+                        is_snippet=False,
+                        published_at=page.published_at,
+                        fetched_at=ts,
+                    )
+                )
+                idx += 1
+                part_num += 1
+                block = []
+                block_len = 0
+            block.append(line)
+            block_len += len(line) + 1
+        if block:
+            heading_label = (
+                "Complete List / Outline"
+                if part_num == 1
+                else f"Complete List / Outline (Part {part_num})"
+            )
+            chunks.append(
+                TextChunk(
+                    id=_chunk_id(page.url, idx, is_snippet=False),
+                    url=page.url,
+                    domain=page.domain,
+                    title=page.title,
+                    heading=heading_label,
+                    chunk_index=idx,
+                    content="\n".join(block),
+                    is_snippet=False,
+                    published_at=page.published_at,
+                    fetched_at=ts,
+                )
+            )
+            idx += 1
 
     for section in page.sections:
         paragraphs = [p.strip() for p in section.text.split("\n\n") if p.strip()]

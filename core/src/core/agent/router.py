@@ -57,6 +57,7 @@ class RouteDecision:
     reason: str
     selected_tools: list[Tool] = field(default_factory=list)
     proactive_calls: list[ProactiveCall] = field(default_factory=list)
+    fallback_search_query: str | None = None
 
 
 def _extract_urls(text: str) -> list[str]:
@@ -120,25 +121,21 @@ def route_user_turn(
                         arguments={"url": u, "question": focus, "follow_links": True},
                     )
                 )
-            # Also pair with web_search if user asked a broader question alongside a URL
-            # (so if the URL returns 403, open web sources are immediately available too!)
+            # Only fall back to web_search if the fetched URL(s) fail (e.g. HTTP 403),
+            # instead of unconditionally running a slow extra web search on every URL!
+            fallback_query: str | None = None
             if (
-                needs_web
-                and "web_search" in by_name
+                "web_search" in by_name
                 and not by_name["web_search"].requires_approval
                 and len(focus.split()) >= 3
             ):
-                proactive.append(
-                    ProactiveCall(
-                        tool_name="web_search",
-                        arguments={"query": focus, "deep": True},
-                    )
-                )
+                fallback_query = focus
             return RouteDecision(
                 mode="proactive_ground",
                 reason="explicit_url_grounding",
                 selected_tools=[by_name["fetch_url"]],
                 proactive_calls=proactive,
+                fallback_search_query=fallback_query,
             )
 
         if (

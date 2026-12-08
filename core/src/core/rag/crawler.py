@@ -160,8 +160,8 @@ class WebCrawler:
         *,
         crawl4ai_url: str | None = None,
         crawl4ai_api_token: str | None = None,
-        timeout_seconds: float = 10.0,
-        max_concurrency: int = 4,
+        timeout_seconds: float = 6.0,
+        max_concurrency: int = 6,
         http_client: httpx.AsyncClient | None = None,
         skip_ssrf_check: bool = False,
         enable_browser_render: bool = True,
@@ -365,7 +365,7 @@ class WebCrawler:
         owns_client = self._http_client is None
         client = self._http_client or httpx.AsyncClient(
             follow_redirects=True,
-            timeout=httpx.Timeout(connect=5.0, read=self._timeout, write=5.0, pool=5.0),
+            timeout=httpx.Timeout(connect=3.5, read=self._timeout, write=3.5, pool=3.5),
             headers={
                 "User-Agent": DEFAULT_USER_AGENT,
                 "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",

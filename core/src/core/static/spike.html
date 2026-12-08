@@ -3,348 +3,2657 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Local Agent Core — Streaming &amp; Tools Spike</title>
+  <title>Local Agent Core</title>
   <style>
     :root {
       color-scheme: dark;
-      --bg: #141416;
-      --surface: #1d1e22;
-      --surface-alt: #26282e;
-      --border: #32353e;
-      --text: #eceef2;
-      --muted: #98a0b3;
-      --accent: #e4e7ee;
-      --accent-fg: #111215;
-      --danger: #e5534b;
+      --bg: #0c0d10;
+      --sidebar-bg: #111216;
+      --surface: #17181e;
+      --surface-hover: #1e2028;
+      --surface-elevated: #22252f;
+      --border: #23262f;
+      --border-strong: #323644;
+      --text: #eceef4;
+      --text-soft: #c9cdd8;
+      --muted: #8b91a3;
+      --muted-dim: #62687a;
+      --accent: #f3f5fa;
+      --accent-fg: #0c0d10;
+      --blue: #7ab3ff;
+      --blue-soft: rgba(122, 179, 255, 0.12);
       --ok: #3fb950;
-      --warn: #d29922;
+      --warn: #e0a73b;
+      --danger: #e5534b;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 18px;
+      --sidebar-w: 268px;
+      --header-h: 52px;
+      --chat-max-w: 780px;
+      --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
-    * { box-sizing: border-box; }
-    body {
+
+    * {
+      box-sizing: border-box;
+      scrollbar-width: thin;
+      scrollbar-color: #2b2f3b transparent;
+    }
+
+    html, body {
       margin: 0;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      padding: 0;
+      height: 100%;
       background: var(--bg);
       color: var(--text);
-      height: 100dvh;
-      display: flex;
-      flex-direction: column;
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
     }
-    header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
-      padding: 0.75rem 1.25rem;
-      border-bottom: 1px solid var(--border);
-      background: var(--surface);
-      font-size: 0.875rem;
-    }
-    header .left, header .right {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-    }
-    .badge {
-      padding: 0.2rem 0.55rem;
-      border-radius: 999px;
-      background: var(--surface-alt);
-      border: 1px solid var(--border);
-      color: var(--muted);
-      font-size: 0.75rem;
-    }
-    .badge.ok { color: var(--ok); border-color: rgba(63, 185, 80, 0.4); }
-    select, button, textarea {
+
+    button, input, select, textarea {
       font: inherit;
-      color: var(--text);
-      background: var(--surface-alt);
-      border: 1px solid var(--border);
-      border-radius: 0.5rem;
+      color: inherit;
     }
-    select { padding: 0.35rem 0.6rem; }
-    button { padding: 0.45rem 0.9rem; cursor: pointer; }
-    button.primary {
-      background: var(--accent);
-      color: var(--accent-fg);
-      border-color: var(--accent);
-      font-weight: 600;
+
+    button {
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 0;
     }
-    button.danger {
-      background: var(--danger);
-      color: #fff;
-      border-color: var(--danger);
-      font-weight: 600;
+
+    button:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
     }
-    button:disabled { opacity: 0.45; cursor: not-allowed; }
-    main {
-      flex: 1;
-      overflow-y: auto;
-      padding: 1.5rem 1rem;
+
+    /* ---------------- App Shell ---------------- */
+    .app-shell {
+      display: flex;
+      height: 100dvh;
+      width: 100vw;
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    /* ---------------- Left Sidebar ---------------- */
+    .sidebar {
+      width: var(--sidebar-w);
+      min-width: var(--sidebar-w);
+      height: 100%;
+      background: var(--sidebar-bg);
+      border-right: 1px solid var(--border);
       display: flex;
       flex-direction: column;
-      gap: 1rem;
-      max-width: 52rem;
-      width: 100%;
-      margin: 0 auto;
+      transition: margin-left 0.2s ease, opacity 0.2s ease;
+      z-index: 30;
     }
-    .msg {
-      padding: 0.85rem 1rem;
-      border-radius: 0.75rem;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      white-space: pre-wrap;
-      word-break: break-word;
-      line-height: 1.55;
+
+    .app-shell.sidebar-collapsed .sidebar {
+      margin-left: calc(-1 * var(--sidebar-w));
+      opacity: 0;
+      pointer-events: none;
     }
-    .msg.user {
-      align-self: flex-end;
-      background: var(--surface-alt);
-      max-width: 85%;
-    }
-    .msg.assistant { align-self: stretch; }
-    .msg-role {
-      font-size: 0.72rem;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--muted);
-      margin-bottom: 0.35rem;
+
+    .sidebar-top {
+      height: var(--header-h);
+      padding: 0 12px 0 14px;
       display: flex;
+      align-items: center;
       justify-content: space-between;
-      gap: 0.5rem;
+      gap: 8px;
+      flex-shrink: 0;
     }
-    details.thinking, details.tool-card {
-      margin-bottom: 0.6rem;
-      padding: 0.45rem 0.65rem;
-      border-radius: 0.5rem;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      font-size: 0.82rem;
-      color: var(--muted);
-    }
-    details.thinking summary, details.tool-card summary {
-      cursor: pointer;
-      user-select: none;
-      font-weight: 500;
-      color: var(--text);
-    }
-    details pre {
-      margin: 0.45rem 0 0;
-      white-space: pre-wrap;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.78rem;
-      color: var(--muted);
-    }
-    .status-chip {
-      display: inline-block;
-      margin: 0.15rem 0 0.5rem;
-      padding: 0.2rem 0.6rem;
-      border-radius: 999px;
-      font-size: 0.75rem;
-      background: var(--surface-alt);
-      border: 1px solid var(--border);
-      color: var(--muted);
-    }
-    .citations {
+
+    .brand {
       display: flex;
-      flex-wrap: wrap;
-      gap: 0.4rem;
-      margin-top: 0.65rem;
+      align-items: center;
+      gap: 9px;
+      font-weight: 600;
+      font-size: 14px;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      user-select: none;
     }
-    .citation-chip {
+
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: linear-gradient(135deg, #f3f5fa 0%, #98a2b8 100%);
+      color: #0c0d10;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: var(--radius-sm);
       display: inline-flex;
       align-items: center;
-      gap: 0.3rem;
-      padding: 0.2rem 0.55rem;
+      justify-content: center;
+      color: var(--muted);
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+
+    .icon-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .sidebar-nav {
+      padding: 4px 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .nav-item {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13.5px;
+      color: var(--text-soft);
+      text-align: left;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+
+    .nav-item:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .nav-item svg {
+      width: 16px;
+      height: 16px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .nav-item:hover svg {
+      color: var(--text);
+    }
+
+    .nav-meta {
+      margin-left: auto;
+      font-size: 11px;
+      color: var(--muted-dim);
+      font-family: var(--font-mono);
+    }
+
+    .nav-pill {
+      margin-left: auto;
+      padding: 1px 7px;
       border-radius: 999px;
-      background: var(--surface-alt);
+      font-size: 11px;
+      font-weight: 500;
+      background: var(--surface);
       border: 1px solid var(--border);
-      color: #8ab4f8;
-      font-size: 0.75rem;
-      text-decoration: none;
-      max-width: 22rem;
+      color: var(--muted);
+    }
+
+    .nav-pill.active {
+      color: var(--ok);
+      border-color: rgba(63, 185, 80, 0.35);
+      background: rgba(63, 185, 80, 0.08);
+    }
+
+    .sidebar-search-wrap {
+      padding: 2px 10px 8px;
+      flex-shrink: 0;
+    }
+
+    .sidebar-search {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 6px 10px 6px 30px;
+      font-size: 13px;
+      color: var(--text);
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    .sidebar-search:focus {
+      border-color: var(--border-strong);
+    }
+
+    .search-box-rel {
+      position: relative;
+    }
+
+    .search-box-rel svg {
+      position: absolute;
+      left: 9px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 14px;
+      height: 14px;
+      color: var(--muted-dim);
+      pointer-events: none;
+    }
+
+    .sidebar-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 10px 12px;
+    }
+
+    .conv-group-label {
+      padding: 12px 10px 5px;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--muted-dim);
+      user-select: none;
+    }
+
+    .conv-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      color: var(--text-soft);
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease;
+      margin-bottom: 1px;
+    }
+
+    .conv-item:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .conv-item.active {
+      background: var(--surface-elevated);
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .conv-title {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: left;
+    }
+
+    .conv-actions {
+      display: none;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .conv-item:hover .conv-actions,
+    .conv-item.active:hover .conv-actions {
+      display: flex;
+    }
+
+    .conv-act-btn {
+      width: 22px;
+      height: 22px;
+      border-radius: 5px;
+      display: grid;
+      place-items: center;
+      color: var(--muted);
+    }
+
+    .conv-act-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+    }
+
+    .conv-act-btn.del:hover {
+      color: #ff807a;
+    }
+
+    .sidebar-empty {
+      padding: 14px 10px;
+      font-size: 12.5px;
+      color: var(--muted-dim);
+    }
+
+    .sidebar-footer {
+      border-top: 1px solid var(--border);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex-shrink: 0;
+      background: rgba(0, 0, 0, 0.16);
+    }
+
+    .health-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .health-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--muted-dim);
+      flex-shrink: 0;
+    }
+
+    .dot.ok {
+      background: var(--ok);
+      box-shadow: 0 0 8px rgba(63, 185, 80, 0.45);
+    }
+
+    .dot.warn {
+      background: var(--warn);
+    }
+
+    .dot.err {
+      background: var(--danger);
+    }
+
+    /* ---------------- Main Workspace ---------------- */
+    .workspace {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      position: relative;
+    }
+
+    /* Top Bar (matches ref image cleanly) */
+    .topbar {
+      height: var(--header-h);
+      padding: 0 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+      background: rgba(12, 13, 16, 0.88);
+      backdrop-filter: blur(12px);
+      z-index: 10;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .chat-title-btn {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--text);
+      padding: 5px 8px;
+      border-radius: var(--radius-sm);
+      max-width: 280px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      transition: background 0.14s ease;
+    }
+
+    .chat-title-btn:hover {
+      background: var(--surface-hover);
+    }
+
+    .topbar-divider {
+      width: 1px;
+      height: 16px;
+      background: var(--border-strong);
+      flex-shrink: 0;
+    }
+
+    .model-select-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border-radius: var(--radius-sm);
+      color: var(--text-soft);
+      font-size: 13px;
+      transition: background 0.14s ease;
+    }
+
+    .model-select-wrap:hover {
+      background: var(--surface-hover);
+    }
+
+    .model-select {
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      max-width: 260px;
+      text-overflow: ellipsis;
+    }
+
+    .model-select option {
+      background: #17181e;
+      color: var(--text);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .topbar-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      color: var(--text-soft);
+      background: transparent;
+      border: 1px solid transparent;
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+
+    .topbar-pill:hover {
+      background: var(--surface-hover);
+      border-color: var(--border);
+      color: var(--text);
+    }
+
+    /* ---------------- Transcript Layer (Same Layer, Content Rich) ---------------- */
+    .transcript-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px 20px 28px;
+      scroll-behavior: smooth;
+    }
+
+    .transcript-inner {
+      max-width: var(--chat-max-w);
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 26px;
+    }
+
+    /* Empty Welcome State */
+    .empty-state {
+      margin: 12vh auto 0;
+      max-width: 620px;
+      width: 100%;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .empty-state h1 {
+      margin: 0;
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      color: var(--text);
+    }
+
+    .empty-subtitle {
+      margin: 0;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .starter-grid {
+      margin-top: 12px;
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .starter-card {
+      text-align: left;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+    }
+
+    .starter-card:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    .starter-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+      margin-bottom: 3px;
+    }
+
+    .starter-desc {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    /* User Message (right-aligned soft dark card matching ref image) */
+    .turn-user {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    .user-bubble {
+      position: relative;
+      max-width: 82%;
+      padding: 13px 16px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 14.5px;
+      line-height: 1.55;
+    }
+
+    .user-bubble.collapsed {
+      max-height: 112px;
+      overflow: hidden;
+    }
+
+    .user-bubble.collapsed::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0 0;
+      height: 44px;
+      background: linear-gradient(to bottom, transparent, var(--surface) 78%);
+      pointer-events: none;
+    }
+
+    .show-more-btn {
+      position: absolute;
+      left: 50%;
+      bottom: 6px;
+      transform: translateX(-50%);
+      z-index: 2;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-soft);
+      padding: 2px 10px;
+      border-radius: 999px;
+      background: rgba(23, 24, 30, 0.92);
+    }
+
+    .show-more-btn:hover {
+      color: var(--text);
+    }
+
+    /* Assistant Turn — SAME LAYER (no outer box!), content-rich typography */
+    .turn-assistant {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: 100%;
+    }
+
+    /* Compact Activity & Tool Pills Row (directly inspired by ref image pills!) */
+    .activity-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .activity-bar:empty {
+      display: none;
+    }
+
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: var(--text-soft);
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .live-pill.running .pulse-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--blue);
+      animation: pulse 1.3s ease-in-out infinite;
+    }
+
+    .live-pill.done .pulse-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ok);
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 0.35; transform: scale(0.9); }
+      50% { opacity: 1; transform: scale(1.15); }
+    }
+
+    .tool-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      color: var(--text-soft);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+      max-width: 280px;
+    }
+
+    .tool-pill:hover,
+    .tool-pill.open {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .tool-pill-label {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .citation-chip:hover { border-color: #8ab4f8; }
-    .approval-card {
-      margin: 0.5rem 0;
-      padding: 0.75rem;
-      border-radius: 0.6rem;
-      border: 1px solid var(--warn);
-      background: rgba(210, 153, 34, 0.1);
-      font-size: 0.84rem;
+
+    .tool-pill-status {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
     }
+
+    .tool-pill-status.running { background: var(--blue); animation: pulse 1.2s infinite; }
+    .tool-pill-status.done { background: var(--ok); }
+    .tool-pill-status.error { background: var(--danger); }
+
+    .tool-inspect-drawer {
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: #121318;
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--muted);
+      max-height: 300px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* Thinking Disclosure (subtle same-layer hairline) */
+    .thinking-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .thinking-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      color: var(--muted);
+      padding: 3px 0;
+      width: fit-content;
+      transition: color 0.14s ease;
+    }
+
+    .thinking-toggle:hover {
+      color: var(--text-soft);
+    }
+
+    .thinking-toggle svg {
+      width: 14px;
+      height: 14px;
+      transition: transform 0.16s ease;
+    }
+
+    .thinking-wrap.open .thinking-toggle svg {
+      transform: rotate(90deg);
+    }
+
+    .thinking-body {
+      display: none;
+      padding: 10px 14px;
+      border-left: 2px solid var(--border-strong);
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+
+    .thinking-wrap.open .thinking-body {
+      display: block;
+    }
+
+    /* Rich Horizontal Source Cards Strip (matches reference image!) */
+    .sources-strip {
+      display: flex;
+      gap: 10px;
+      overflow-x: auto;
+      padding: 2px 0 6px;
+      scroll-snap-type: x proximity;
+    }
+
+    .sources-strip:empty {
+      display: none;
+    }
+
+    .source-card {
+      flex: 0 0 250px;
+      scroll-snap-align: start;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 13px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      text-decoration: none;
+      color: inherit;
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+    }
+
+    .source-card:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    .source-card-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.35;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .source-card-snippet {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .source-card-foot {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .source-badge {
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--text-soft);
+      font-size: 10px;
+      font-weight: 600;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      text-transform: uppercase;
+    }
+
+    .source-domain {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+
+    .source-index {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--blue);
+    }
+
+    /* Rich Markdown Prose (same layer, high legibility) */
+    .md-content {
+      color: var(--text-soft);
+      font-size: 15px;
+      line-height: 1.68;
+      word-break: break-word;
+    }
+
+    .md-content > :first-child { margin-top: 0; }
+    .md-content > :last-child { margin-bottom: 0; }
+
+    .md-content h1 {
+      font-size: 21px;
+      font-weight: 650;
+      color: var(--text);
+      letter-spacing: -0.02em;
+      margin: 20px 0 10px;
+      line-height: 1.3;
+    }
+
+    .md-content h2 {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--text);
+      letter-spacing: -0.015em;
+      margin: 18px 0 8px;
+      line-height: 1.35;
+    }
+
+    .md-content h3, .md-content h4 {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+      margin: 14px 0 6px;
+    }
+
+    .md-content p {
+      margin: 0 0 12px;
+    }
+
+    .md-content strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .md-content ul, .md-content ol {
+      margin: 6px 0 14px;
+      padding-left: 22px;
+    }
+
+    .md-content li {
+      margin-bottom: 5px;
+    }
+
+    .md-content hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 18px 0;
+    }
+
+    .md-content blockquote {
+      margin: 12px 0;
+      padding: 4px 14px;
+      border-left: 3px solid var(--border-strong);
+      color: var(--muted);
+    }
+
+    .md-content a {
+      color: var(--blue);
+      text-decoration: none;
+    }
+
+    .md-content a:hover {
+      text-decoration: underline;
+    }
+
+    .md-content code {
+      font-family: var(--font-mono);
+      font-size: 0.87em;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 1px 5px;
+      border-radius: 5px;
+      color: #e4e8f3;
+    }
+
+    .code-block {
+      margin: 14px 0;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: #121318;
+      overflow: hidden;
+    }
+
+    .code-block-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+    }
+
+    .code-copy-btn {
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      color: var(--muted);
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+
+    .code-copy-btn:hover {
+      background: var(--surface-elevated);
+      color: var(--text);
+    }
+
+    .code-block pre {
+      margin: 0;
+      padding: 12px 14px;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.55;
+      color: #dfe4f0;
+    }
+
+    .code-block pre code {
+      background: none;
+      border: none;
+      padding: 0;
+      font-size: inherit;
+    }
+
+    .table-wrap {
+      margin: 14px 0;
+      overflow-x: auto;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+    }
+
+    .md-content table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+
+    .md-content th {
+      text-align: left;
+      padding: 9px 12px;
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .md-content td {
+      padding: 8px 12px;
+      border-bottom: 1px solid rgba(35, 38, 47, 0.7);
+      color: var(--text-soft);
+    }
+
+    .md-content tr:last-child td {
+      border-bottom: none;
+    }
+
+    /* Inline Citation Chips (matches ref image inline pills!) */
+    .cite-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 0 6px;
+      margin: 0 2px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 500;
+      line-height: 1.55;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--blue);
+      text-decoration: none !important;
+      vertical-align: baseline;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+
+    .cite-pill:hover {
+      background: var(--blue-soft);
+      border-color: rgba(122, 179, 255, 0.45);
+    }
+
+    /* Interactive Approval Card */
+    .approval-card {
+      padding: 13px 15px;
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(224, 167, 59, 0.45);
+      background: rgba(224, 167, 59, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .approval-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #f3c872;
+    }
+
+    .approval-card pre {
+      margin: 0;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(0, 0, 0, 0.35);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-soft);
+      overflow-x: auto;
+    }
+
     .approval-actions {
       display: flex;
-      gap: 0.5rem;
-      margin-top: 0.55rem;
+      gap: 8px;
     }
-    .error-box {
+
+    .btn-sm {
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 500;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-elevated);
+      color: var(--text);
+      transition: opacity 0.14s ease, background 0.14s ease;
+    }
+
+    .btn-sm:hover {
+      background: #2c303d;
+    }
+
+    .btn-sm.primary {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+
+    .btn-sm.danger {
+      background: rgba(229, 83, 75, 0.16);
+      border-color: rgba(229, 83, 75, 0.45);
       color: #ff9492;
-      border-color: rgba(229, 83, 75, 0.5);
-      background: rgba(229, 83, 75, 0.12);
     }
-    footer {
-      border-top: 1px solid var(--border);
-      background: var(--surface);
-      padding: 0.85rem 1rem;
+
+    .error-banner {
+      padding: 10px 13px;
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(229, 83, 75, 0.45);
+      background: rgba(229, 83, 75, 0.1);
+      color: #ff9c9a;
+      font-size: 13.5px;
     }
-    form {
-      max-width: 52rem;
-      margin: 0 auto;
+
+    .msg-footer {
       display: flex;
-      gap: 0.65rem;
-      align-items: flex-end;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 2px;
+      font-size: 12px;
+      color: var(--muted-dim);
     }
-    textarea {
+
+    .msg-footer-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .ghost-action {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      color: var(--muted);
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+
+    .ghost-action:hover {
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    /* ---------------- Floating Composer ---------------- */
+    .composer-dock {
+      padding: 10px 20px 16px;
+      background: linear-gradient(to top, var(--bg) 78%, transparent);
+      flex-shrink: 0;
+    }
+
+    .composer-wrap {
+      max-width: var(--chat-max-w);
+      margin: 0 auto;
+    }
+
+    .composer-box {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      padding: 10px 12px 10px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .composer-box:focus-within {
+      border-color: #464c5f;
+      box-shadow: 0 0 0 3px rgba(122, 179, 255, 0.08);
+    }
+
+    .composer-input {
+      width: 100%;
+      background: transparent;
+      border: none;
+      outline: none;
+      resize: none;
+      color: var(--text);
+      font-size: 14.5px;
+      line-height: 1.5;
+      min-height: 24px;
+      max-height: 180px;
+      padding: 2px 0;
+    }
+
+    .composer-input::placeholder {
+      color: var(--muted-dim);
+    }
+
+    .composer-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .composer-left, .composer-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .chip-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      transition: all 0.14s ease;
+    }
+
+    .chip-toggle:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .chip-toggle.active {
+      color: var(--blue);
+      border-color: rgba(122, 179, 255, 0.4);
+      background: var(--blue-soft);
+    }
+
+    .send-circle {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: var(--accent-fg);
+      display: grid;
+      place-items: center;
+      transition: transform 0.12s ease, opacity 0.12s ease;
+    }
+
+    .send-circle:hover:not(:disabled) {
+      transform: scale(1.04);
+    }
+
+    .stop-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 13px;
+      border-radius: 999px;
+      background: var(--danger);
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .stop-pill[hidden] {
+      display: none;
+    }
+
+    .composer-status-row {
+      margin-top: 6px;
+      padding: 0 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--muted-dim);
+      min-height: 16px;
+    }
+
+    /* ---------------- Native Dialog Modals (Tools & Models) ---------------- */
+    dialog.panel-dialog {
+      margin: auto;
+      padding: 0;
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      background: #14151b;
+      color: var(--text);
+      width: min(560px, 92vw);
+      max-height: 82dvh;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+      overflow: hidden;
+    }
+
+    dialog.panel-dialog::backdrop {
+      background: rgba(0, 0, 0, 0.62);
+      backdrop-filter: blur(4px);
+    }
+
+    .dialog-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .dialog-head h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    .dialog-body {
+      padding: 14px 18px 18px;
+      overflow-y: auto;
+      max-height: calc(82dvh - 56px);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .panel-row {
+      padding: 11px 13px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .panel-row-info {
+      min-width: 0;
       flex: 1;
-      resize: vertical;
-      min-height: 2.75rem;
-      max-height: 12rem;
-      padding: 0.6rem 0.75rem;
+    }
+
+    .panel-row-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .panel-row-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
       line-height: 1.4;
     }
-    #status {
-      max-width: 52rem;
-      margin: 0.45rem auto 0;
-      font-size: 0.78rem;
-      color: var(--muted);
+
+    .panel-row-controls {
       display: flex;
-      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .tag {
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      border: 1px solid var(--border-strong);
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .tag.ok {
+      color: var(--ok);
+      border-color: rgba(63, 185, 80, 0.4);
+      background: rgba(63, 185, 80, 0.08);
+    }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 34px;
+      height: 20px;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      inset: 0;
+      background: #2b2f3b;
+      border-radius: 999px;
+      transition: background 0.16s ease;
+      cursor: pointer;
+    }
+
+    .slider::before {
+      content: "";
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      left: 3px;
+      top: 3px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.16s ease;
+    }
+
+    .switch input:checked + .slider {
+      background: var(--ok);
+    }
+
+    .switch input:checked + .slider::before {
+      transform: translateX(14px);
+    }
+
+    .pull-form {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    .pull-input {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 7px 11px;
+      font-size: 13px;
+      outline: none;
+    }
+
+    .pull-input:focus {
+      border-color: var(--blue);
+    }
+
+    .pull-status {
+      font-size: 12px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+    }
+
+    /* ---------------- Mobile Responsive Drawer ---------------- */
+    .sidebar-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      z-index: 25;
+    }
+
+    @media (max-width: 820px) {
+      .sidebar {
+        position: fixed;
+        inset: 0 auto 0 0;
+        box-shadow: 12px 0 40px rgba(0, 0, 0, 0.6);
+      }
+      .app-shell:not(.sidebar-collapsed) .sidebar-backdrop {
+        display: block;
+      }
+      .starter-grid {
+        grid-template-columns: 1fr;
+      }
+      .chat-title-btn {
+        max-width: 140px;
+      }
+      .model-select {
+        max-width: 150px;
+      }
     }
   </style>
 </head>
 <body>
-  <header>
-    <div class="left">
-      <strong>Local Agent Core</strong>
-      <span id="healthBadge" class="badge">Connecting…</span>
-      <span id="searxBadge" class="badge">SearXNG…</span>
-      <span id="toolsBadge" class="badge">0 tools</span>
-      <button id="newChatBtn" type="button">New Chat</button>
-    </div>
-    <div class="right">
-      <label for="modelSelect">Model:</label>
-      <select id="modelSelect"></select>
-    </div>
-  </header>
+  <div id="appShell" class="app-shell">
+    <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
 
-  <main id="transcript"></main>
+    <!-- Left Sidebar (ONLY real implemented features) -->
+    <aside class="sidebar" aria-label="Sidebar">
+      <div class="sidebar-top">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48 2.83-2.83"></path>
+            </svg>
+          </span>
+          <span>Local Agent Core</span>
+        </div>
+        <button id="newChatIconBtn" class="icon-btn" type="button" title="New chat (Ctrl+K)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9"></path>
+            <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"></path>
+          </svg>
+        </button>
+      </div>
 
-  <footer>
-    <form id="chatForm">
-      <textarea id="promptInput" rows="2" placeholder="Ask anything (e.g. current news, weather, or research)… Enter to send, Shift+Enter for newline"></textarea>
-      <button id="sendBtn" class="primary" type="submit">Send</button>
-      <button id="stopBtn" class="danger" type="button" disabled>Stop</button>
-    </form>
-    <div id="status">
-      <span id="statusText">Idle</span>
-      <span id="metricsText"></span>
+      <nav class="sidebar-nav">
+        <button id="newChatNavBtn" class="nav-item" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 5v14M5 12h14"></path>
+          </svg>
+          <span>New Chat</span>
+          <span class="nav-meta">^K</span>
+        </button>
+
+        <button id="openToolsBtn" class="nav-item" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>
+          </svg>
+          <span>Tools</span>
+          <span id="sidebarToolsBadge" class="nav-pill">0</span>
+        </button>
+
+        <button id="openModelsBtn" class="nav-item" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+            <rect x="9" y="9" width="6" height="6"></rect>
+            <path d="M15 2v2M15 20v2M9 2v2M9 20v2M2 15h2M20 15h2M2 9h2M20 9h2"></path>
+          </svg>
+          <span>Models</span>
+          <span id="sidebarModelsBadge" class="nav-pill">…</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-search-wrap">
+        <div class="search-box-rel">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle>
+            <path d="m21 21-4.3-4.3"></path>
+          </svg>
+          <input id="chatSearchInput" class="sidebar-search" type="search" placeholder="Search chats…" aria-label="Search conversations">
+        </div>
+      </div>
+
+      <div id="convList" class="sidebar-scroll" aria-label="Recent conversations"></div>
+
+      <div class="sidebar-footer">
+        <div class="health-row">
+          <div class="health-left">
+            <span id="ollamaDot" class="dot"></span>
+            <span id="ollamaStatusText">Connecting Ollama…</span>
+          </div>
+          <span id="ramLoadedLabel" style="font-size:11px; color:var(--muted-dim);"></span>
+        </div>
+        <div class="health-row">
+          <div class="health-left">
+            <span id="searxDot" class="dot"></span>
+            <span id="searxStatusText">Checking SearXNG…</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Chat Area -->
+    <section class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="toggleSidebarBtn" class="icon-btn" type="button" title="Toggle sidebar">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+              <path d="M9 3v18"></path>
+            </svg>
+          </button>
+
+          <button id="activeChatTitleBtn" class="chat-title-btn" type="button" title="Click to rename conversation">New Chat</button>
+
+          <span class="topbar-divider"></span>
+
+          <label class="model-select-wrap" title="Select Ollama model">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2a4 4 0 0 1 4 4v2h2a4 4 0 0 1 0 8h-2v2a4 4 0 0 1-8 0v-2H6a4 4 0 0 1 0-8h2V6a4 4 0 0 1 4-4z"></path>
+            </svg>
+            <select id="modelSelect" class="model-select" aria-label="Model"></select>
+          </label>
+        </div>
+
+        <div class="topbar-right">
+          <button id="topbarToolsBtn" class="topbar-pill" type="button" title="Configure active tools">
+            <span id="topbarToolsDot" class="dot ok"></span>
+            <span id="topbarToolsLabel">Tools</span>
+          </button>
+        </div>
+      </header>
+
+      <main id="transcriptScroll" class="transcript-scroll">
+        <div id="transcript" class="transcript-inner"></div>
+      </main>
+
+      <footer class="composer-dock">
+        <div class="composer-wrap">
+          <form id="chatForm" class="composer-box">
+            <textarea
+              id="promptInput"
+              class="composer-input"
+              rows="1"
+              placeholder="Ask anything, search the live web, or paste a URL…"
+            ></textarea>
+            <div class="composer-bar">
+              <div class="composer-left">
+                <button id="composerToolsBtn" class="chip-toggle" type="button" title="Manage tools">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                  </svg>
+                  <span id="composerToolsText">Web &amp; Tools</span>
+                </button>
+                <button id="thinkToggleBtn" class="chip-toggle" type="button" title="Thinking mode (Auto / On / Off)">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 4.44-2.04z"></path>
+                    <path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-4.44-2.04z"></path>
+                  </svg>
+                  <span id="thinkToggleText">Think: Auto</span>
+                </button>
+              </div>
+              <div class="composer-right">
+                <button id="stopBtn" class="stop-pill" type="button" hidden>
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="4" y="4" width="16" height="16" rx="3"></rect>
+                  </svg>
+                  <span>Stop</span>
+                </button>
+                <button id="sendBtn" class="send-circle" type="submit" title="Send message">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 19V5"></path>
+                    <path d="m5 12 7-7 7 7"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </form>
+          <div class="composer-status-row">
+            <span id="statusText">Ready</span>
+            <span id="metricsText"></span>
+          </div>
+        </div>
+      </footer>
+    </section>
+  </div>
+
+  <!-- Tools Modal (real /api/tools + PATCH /api/tools/{id}) -->
+  <dialog id="toolsDialog" class="panel-dialog">
+    <div class="dialog-head">
+      <h2>Tools &amp; Approvals</h2>
+      <button class="icon-btn" type="button" data-close-dialog="toolsDialog" aria-label="Close">✕</button>
     </div>
-  </footer>
+    <div id="toolsDialogBody" class="dialog-body"></div>
+  </dialog>
+
+  <!-- Models Modal (real /api/models, /pull, /unload, DELETE) -->
+  <dialog id="modelsDialog" class="panel-dialog">
+    <div class="dialog-head">
+      <h2>Ollama Models</h2>
+      <button class="icon-btn" type="button" data-close-dialog="modelsDialog" aria-label="Close">✕</button>
+    </div>
+    <div class="dialog-body">
+      <form id="pullModelForm" class="pull-form">
+        <input id="pullModelInput" class="pull-input" type="text" placeholder="Pull model (e.g. llama3.2:1b, qwen3:1.7b)">
+        <button id="pullModelBtn" class="btn-sm primary" type="submit">Pull</button>
+      </form>
+      <div id="pullStatus" class="pull-status" hidden></div>
+      <div id="modelsDialogBody" style="display:flex; flex-direction:column; gap:8px;"></div>
+    </div>
+  </dialog>
 
   <script>
-    const transcriptEl = document.getElementById("transcript");
+    // ---------------- DOM Refs ----------------
+    const appShell = document.getElementById("appShell");
+    const sidebarBackdrop = document.getElementById("sidebarBackdrop");
+    const toggleSidebarBtn = document.getElementById("toggleSidebarBtn");
+    const newChatIconBtn = document.getElementById("newChatIconBtn");
+    const newChatNavBtn = document.getElementById("newChatNavBtn");
+    const openToolsBtn = document.getElementById("openToolsBtn");
+    const openModelsBtn = document.getElementById("openModelsBtn");
+    const topbarToolsBtn = document.getElementById("topbarToolsBtn");
+    const composerToolsBtn = document.getElementById("composerToolsBtn");
+    const chatSearchInput = document.getElementById("chatSearchInput");
+    const convListEl = document.getElementById("convList");
+
+    const activeChatTitleBtn = document.getElementById("activeChatTitleBtn");
     const modelSelect = document.getElementById("modelSelect");
-    const healthBadge = document.getElementById("healthBadge");
-    const searxBadge = document.getElementById("searxBadge");
-    const toolsBadge = document.getElementById("toolsBadge");
+    const sidebarToolsBadge = document.getElementById("sidebarToolsBadge");
+    const sidebarModelsBadge = document.getElementById("sidebarModelsBadge");
+    const topbarToolsDot = document.getElementById("topbarToolsDot");
+    const topbarToolsLabel = document.getElementById("topbarToolsLabel");
+    const composerToolsText = document.getElementById("composerToolsText");
+
+    const ollamaDot = document.getElementById("ollamaDot");
+    const ollamaStatusText = document.getElementById("ollamaStatusText");
+    const ramLoadedLabel = document.getElementById("ramLoadedLabel");
+    const searxDot = document.getElementById("searxDot");
+    const searxStatusText = document.getElementById("searxStatusText");
+
+    const transcriptScroll = document.getElementById("transcriptScroll");
+    const transcriptEl = document.getElementById("transcript");
+    const chatForm = document.getElementById("chatForm");
     const promptInput = document.getElementById("promptInput");
     const sendBtn = document.getElementById("sendBtn");
     const stopBtn = document.getElementById("stopBtn");
-    const newChatBtn = document.getElementById("newChatBtn");
+    const thinkToggleBtn = document.getElementById("thinkToggleBtn");
+    const thinkToggleText = document.getElementById("thinkToggleText");
     const statusText = document.getElementById("statusText");
     const metricsText = document.getElementById("metricsText");
-    const chatForm = document.getElementById("chatForm");
 
+    const toolsDialog = document.getElementById("toolsDialog");
+    const toolsDialogBody = document.getElementById("toolsDialogBody");
+    const modelsDialog = document.getElementById("modelsDialog");
+    const modelsDialogBody = document.getElementById("modelsDialogBody");
+    const pullModelForm = document.getElementById("pullModelForm");
+    const pullModelInput = document.getElementById("pullModelInput");
+    const pullModelBtn = document.getElementById("pullModelBtn");
+    const pullStatus = document.getElementById("pullStatus");
+
+    // ---------------- State ----------------
     let conversationId = null;
+    let conversationTitle = "New Chat";
+    let conversationsCache = [];
+    let modelsCache = [];
+    let toolsCache = [];
+    let defaultModelName = "";
     let activeRunId = null;
     let abortController = null;
+    let thinkMode = "auto"; // "auto" | "on" | "off"
+    let searchDebounce = null;
+
+    if (window.innerWidth <= 820) {
+      appShell.classList.add("sidebar-collapsed");
+    }
+
+    // ---------------- Helpers ----------------
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function safeUrl(raw) {
+      try {
+        const u = new URL(raw);
+        if (u.protocol === "http:" || u.protocol === "https:") return u.href;
+      } catch (_) {}
+      return "#";
+    }
+
+    function domainFromUrl(raw) {
+      try {
+        return new URL(raw).hostname.replace(/^www\./, "");
+      } catch (_) {
+        return raw;
+      }
+    }
+
+    function formatBytes(bytes) {
+      if (!bytes || bytes <= 0) return "";
+      const gb = bytes / (1024 ** 3);
+      if (gb >= 1) return `${gb.toFixed(1)} GB`;
+      return `${Math.round(bytes / (1024 ** 2))} MB`;
+    }
+
+    function shortModelName(name) {
+      if (!name) return "";
+      if (name.length <= 36) return name;
+      const parts = name.split("/");
+      return parts[parts.length - 1];
+    }
+
+    function scrollToBottom(force = false) {
+      const dist = transcriptScroll.scrollHeight - transcriptScroll.scrollTop - transcriptScroll.clientHeight;
+      if (force || dist < 160) {
+        transcriptScroll.scrollTop = transcriptScroll.scrollHeight;
+      }
+    }
+
+    function autoSizeComposer() {
+      promptInput.style.height = "auto";
+      promptInput.style.height = `${Math.min(promptInput.scrollHeight, 180)}px`;
+    }
 
     function setStreaming(streaming) {
+      sendBtn.hidden = streaming;
       sendBtn.disabled = streaming;
+      stopBtn.hidden = !streaming;
       stopBtn.disabled = !streaming;
     }
 
-    function appendUserBubble(text) {
-      const box = document.createElement("div");
-      box.className = "msg user";
-      const role = document.createElement("div");
-      role.className = "msg-role";
-      role.textContent = "user";
-      const body = document.createElement("div");
-      body.textContent = text;
-      box.append(role, body);
-      transcriptEl.append(box);
-      transcriptEl.scrollTop = transcriptEl.scrollHeight;
+    // ---------------- Lightweight Safe Markdown + Citation Pill Renderer ----------------
+    function renderInlineMarkdown(escapedText, citationsByIndex) {
+      let s = escapedText;
+      // Inline code first (protect with placeholders)
+      const codeSpans = [];
+      s = s.replace(/`([^`\n]+)`/g, (_, code) => {
+        const idx = codeSpans.length;
+        codeSpans.push(`<code>${code}</code>`);
+        return `\u0000CODE${idx}\u0000`;
+      });
+
+      // Markdown links [label](https://...)
+      s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
+        return `<a href="${escapeHtml(safeUrl(url))}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+      });
+
+      // Bold & italic
+      s = s.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+      s = s.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
+      s = s.replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
+
+      // Inline citations [1], [2] -> sleek clickable pill chips
+      s = s.replace(/\[(\d{1,2})\]/g, (full, numStr) => {
+        const idx = Number(numStr);
+        const cit = citationsByIndex && citationsByIndex.get(idx);
+        if (cit) {
+          const dom = domainFromUrl(cit.source);
+          return `<a class="cite-pill" href="${escapeHtml(safeUrl(cit.source))}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(cit.title || cit.source)}">${escapeHtml(dom)} · ${idx}</a>`;
+        }
+        return `<span class="cite-pill">${idx}</span>`;
+      });
+
+      // Restore inline code
+      s = s.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeSpans[Number(idx)] || "");
+      return s;
     }
 
-    function createAssistantBubble(model) {
-      const box = document.createElement("div");
-      box.className = "msg assistant";
+    function renderMarkdown(rawText, citationsByIndex) {
+      if (!rawText) return "";
+      let text = String(rawText).replace(/\r\n/g, "\n");
+      // Gracefully render an in-progress code fence while streaming
+      const fenceCount = (text.match(/```/g) || []).length;
+      if (fenceCount % 2 === 1) text += "\n```";
+      const codeBlocks = [];
 
-      const role = document.createElement("div");
-      role.className = "msg-role";
-      const left = document.createElement("span");
-      left.textContent = `assistant · ${model}`;
-      const right = document.createElement("span");
-      role.append(left, right);
+      // Extract fenced code blocks first
+      const withPlaceholders = text.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+        const idx = codeBlocks.length;
+        const langLabel = escapeHtml(lang || "code");
+        const encoded = encodeURIComponent(code.replace(/\n$/, ""));
+        codeBlocks.push(
+          `<div class="code-block">` +
+            `<div class="code-block-head"><span>${langLabel}</span>` +
+            `<button type="button" class="code-copy-btn" data-copy-code="${encoded}">Copy</button></div>` +
+            `<pre><code>${escapeHtml(code.replace(/\n$/, ""))}</code></pre>` +
+          `</div>`
+        );
+        return `\n\u0000BLOCK${idx}\u0000\n`;
+      });
 
-      const thinkingDetails = document.createElement("details");
-      thinkingDetails.className = "thinking";
-      thinkingDetails.hidden = true;
-      const summary = document.createElement("summary");
-      summary.textContent = "Thinking";
-      const thinkingPre = document.createElement("pre");
-      thinkingDetails.append(summary, thinkingPre);
+      const lines = withPlaceholders.split("\n");
+      const out = [];
+      let i = 0;
 
-      const statusWrap = document.createElement("div");
-      const toolsWrap = document.createElement("div");
+      while (i < lines.length) {
+        const line = lines[i];
+        const trimmed = line.trim();
+
+        if (!trimmed) {
+          i++;
+          continue;
+        }
+
+        // Code block placeholder
+        const blkMatch = trimmed.match(/^\u0000BLOCK(\d+)\u0000$/);
+        if (blkMatch) {
+          out.push(codeBlocks[Number(blkMatch[1])] || "");
+          i++;
+          continue;
+        }
+
+        // Horizontal rule
+        if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+          out.push("<hr>");
+          i++;
+          continue;
+        }
+
+        // Headings
+        const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+        if (hMatch) {
+          const level = hMatch[1].length;
+          out.push(`<h${level}>${renderInlineMarkdown(escapeHtml(hMatch[2]), citationsByIndex)}</h${level}>`);
+          i++;
+          continue;
+        }
+
+        // Blockquote
+        if (trimmed.startsWith(">")) {
+          const qLines = [];
+          while (i < lines.length && lines[i].trim().startsWith(">")) {
+            qLines.push(lines[i].trim().replace(/^>\s?/, ""));
+            i++;
+          }
+          out.push(`<blockquote>${renderInlineMarkdown(escapeHtml(qLines.join("\n")), citationsByIndex).replace(/\n/g, "<br>")}</blockquote>`);
+          continue;
+        }
+
+        // GFM Table
+        if (
+          trimmed.includes("|") &&
+          i + 1 < lines.length &&
+          /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1].trim())
+        ) {
+          const parseRow = (rowStr) =>
+            rowStr
+              .trim()
+              .replace(/^\|/, "")
+              .replace(/\|$/, "")
+              .split("|")
+              .map((cell) => renderInlineMarkdown(escapeHtml(cell.trim()), citationsByIndex));
+
+          const headers = parseRow(lines[i]);
+          i += 2; // skip header + separator
+          const rows = [];
+          while (i < lines.length && lines[i].trim().includes("|") && !lines[i].trim().startsWith("\u0000BLOCK")) {
+            rows.push(parseRow(lines[i]));
+            i++;
+          }
+          const thHtml = headers.map((h) => `<th>${h}</th>`).join("");
+          const bodyHtml = rows
+            .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
+            .join("");
+          out.push(`<div class="table-wrap"><table><thead><tr>${thHtml}</tr></thead><tbody>${bodyHtml}</tbody></table></div>`);
+          continue;
+        }
+
+        // Unordered list
+        if (/^[-*+]\s+/.test(trimmed)) {
+          const items = [];
+          while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+            items.push(
+              `<li>${renderInlineMarkdown(escapeHtml(lines[i].replace(/^\s*[-*+]\s+/, "")), citationsByIndex)}</li>`
+            );
+            i++;
+          }
+          out.push(`<ul>${items.join("")}</ul>`);
+          continue;
+        }
+
+        // Ordered list
+        if (/^\d+\.\s+/.test(trimmed)) {
+          const items = [];
+          while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+            items.push(
+              `<li>${renderInlineMarkdown(escapeHtml(lines[i].replace(/^\s*\d+\.\s+/, "")), citationsByIndex)}</li>`
+            );
+            i++;
+          }
+          out.push(`<ol>${items.join("")}</ol>`);
+          continue;
+        }
+
+        // Paragraph (group consecutive plain lines)
+        const pLines = [];
+        while (
+          i < lines.length &&
+          lines[i].trim() &&
+          !/^(#{1,4}\s|[-*+]\s|\d+\.\s|>|(-{3,}|\*{3,})$|\u0000BLOCK)/.test(lines[i].trim())
+        ) {
+          if (
+            lines[i].includes("|") &&
+            i + 1 < lines.length &&
+            /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1].trim())
+          ) {
+            break;
+          }
+          pLines.push(lines[i]);
+          i++;
+        }
+        out.push(`<p>${renderInlineMarkdown(escapeHtml(pLines.join("\n")), citationsByIndex).replace(/\n/g, "<br>")}</p>`);
+      }
+
+      return out.join("\n");
+    }
+
+    // ---------------- Empty Welcome State ----------------
+    function renderEmptyState() {
+      transcriptEl.innerHTML = "";
+      const wrap = document.createElement("div");
+      wrap.className = "empty-state";
+      wrap.innerHTML = `
+        <h1>Local Agent Core</h1>
+        <p class="empty-subtitle">Self-hosted Ollama chat with live SearXNG web research, full-page reading, and local tools.</p>
+        <div class="starter-grid">
+          <button type="button" class="starter-card" data-prompt="search the latest Python release highlights">
+            <div class="starter-title">Live Web Research</div>
+            <div class="starter-desc">Search via local SearXNG with inline source citations</div>
+          </button>
+          <button type="button" class="starter-card" data-prompt="Explain how SQLite FTS5 BM25 ranking works with a concise example">
+            <div class="starter-title">Technical Deep Dive</div>
+            <div class="starter-desc">Direct local model answer with formatted code &amp; tables</div>
+          </button>
+          <button type="button" class="starter-card" data-prompt="What time is it right now in Johannesburg and Tokyo?">
+            <div class="starter-title">Time &amp; Tool Use</div>
+            <div class="starter-desc">Invoke built-in tools transparently in the stream</div>
+          </button>
+          <button type="button" class="starter-card" data-prompt="Compare FastAPI vs Litestar in a clean Markdown table">
+            <div class="starter-title">Structured Comparison</div>
+            <div class="starter-desc">Rich tables, headings, and one-click code copy</div>
+          </button>
+        </div>
+      `;
+      wrap.querySelectorAll("[data-prompt]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const q = btn.getAttribute("data-prompt");
+          if (q && !sendBtn.disabled) sendPrompt(q);
+        });
+      });
+      transcriptEl.append(wrap);
+    }
+
+    // ---------------- Message Rendering (Same Layer, Content Rich) ----------------
+    function clearEmptyStateIfPresent() {
+      const empty = transcriptEl.querySelector(".empty-state");
+      if (empty) empty.remove();
+    }
+
+    function appendUserMessage(text) {
+      clearEmptyStateIfPresent();
+      const wrap = document.createElement("div");
+      wrap.className = "turn-user";
+
+      const bubble = document.createElement("div");
+      bubble.className = "user-bubble";
+      bubble.textContent = text;
+
+      if (text.length > 260 || text.split("\n").length > 4) {
+        bubble.classList.add("collapsed");
+        const moreBtn = document.createElement("button");
+        moreBtn.type = "button";
+        moreBtn.className = "show-more-btn";
+        moreBtn.textContent = "Show full message";
+        moreBtn.addEventListener("click", () => {
+          const isCollapsed = bubble.classList.toggle("collapsed");
+          moreBtn.textContent = isCollapsed ? "Show full message" : "Show less";
+        });
+        bubble.append(moreBtn);
+      }
+
+      wrap.append(bubble);
+      transcriptEl.append(wrap);
+      scrollToBottom(true);
+    }
+
+    function createAssistantTurn() {
+      clearEmptyStateIfPresent();
+      const turn = document.createElement("article");
+      turn.className = "turn-assistant";
+
+      const activityBar = document.createElement("div");
+      activityBar.className = "activity-bar";
+
+      const toolDrawerSlot = document.createElement("div");
+      toolDrawerSlot.hidden = true;
+
+      const thinkingWrap = document.createElement("div");
+      thinkingWrap.className = "thinking-wrap";
+      thinkingWrap.hidden = true;
+      const thinkingBtn = document.createElement("button");
+      thinkingBtn.type = "button";
+      thinkingBtn.className = "thinking-toggle";
+      thinkingBtn.innerHTML = `
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m9 18 6-6-6-6"></path>
+        </svg>
+        <span class="thinking-label">Thinking</span>
+      `;
+      const thinkingLabel = thinkingBtn.querySelector(".thinking-label");
+      const thinkingBody = document.createElement("div");
+      thinkingBody.className = "thinking-body";
+      thinkingBtn.addEventListener("click", () => thinkingWrap.classList.toggle("open"));
+      thinkingWrap.append(thinkingBtn, thinkingBody);
+
       const approvalsWrap = document.createElement("div");
-      const textBody = document.createElement("div");
-      const citationsWrap = document.createElement("div");
-      citationsWrap.className = "citations";
+      const sourcesStrip = document.createElement("div");
+      sourcesStrip.className = "sources-strip";
 
-      box.append(role, thinkingDetails, statusWrap, toolsWrap, approvalsWrap, textBody, citationsWrap);
-      transcriptEl.append(box);
-      transcriptEl.scrollTop = transcriptEl.scrollHeight;
+      const mdContent = document.createElement("div");
+      mdContent.className = "md-content";
 
-      return {
-        box,
-        metaSpan: right,
-        thinkingDetails,
-        thinkingSummary: summary,
-        thinkingPre,
-        thinkingChars: 0,
-        statusWrap,
-        toolsWrap,
+      const errorSlot = document.createElement("div");
+
+      const footer = document.createElement("div");
+      footer.className = "msg-footer";
+      footer.hidden = true;
+      const footerActions = document.createElement("div");
+      footerActions.className = "msg-footer-actions";
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "ghost-action";
+      copyBtn.textContent = "Copy";
+      footerActions.append(copyBtn);
+      const metaSpan = document.createElement("span");
+      footer.append(footerActions, metaSpan);
+
+      turn.append(
+        activityBar,
+        toolDrawerSlot,
+        thinkingWrap,
         approvalsWrap,
-        textBody,
-        citationsWrap,
-        toolCards: new Map(),
-        statusChips: new Map(),
-        citationCount: 0,
+        sourcesStrip,
+        mdContent,
+        errorSlot,
+        footer
+      );
+      transcriptEl.append(turn);
+      scrollToBottom(true);
+
+      const state = {
+        turn,
+        activityBar,
+        toolDrawerSlot,
+        thinkingWrap,
+        thinkingLabel,
+        thinkingBody,
+        thinkingText: "",
+        approvalsWrap,
+        sourcesStrip,
+        mdContent,
+        errorSlot,
+        footer,
+        metaSpan,
+        copyBtn,
+        rawText: "",
+        renderScheduled: false,
+        statusPills: new Map(),
+        toolEntries: new Map(),
+        activeDrawerToolId: null,
+        citationsByIndex: new Map(),
         seenCitations: new Set(),
+        citationCount: 0,
       };
+
+      copyBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(state.rawText);
+          copyBtn.textContent = "Copied";
+          setTimeout(() => { copyBtn.textContent = "Copy"; }, 1400);
+        } catch (_) {}
+      });
+
+      return state;
+    }
+
+    function scheduleMarkdownRender(ui, immediate = false) {
+      const doRender = () => {
+        ui.renderScheduled = false;
+        ui.mdContent.innerHTML = renderMarkdown(ui.rawText, ui.citationsByIndex);
+        if (ui.rawText.trim()) ui.footer.hidden = false;
+        scrollToBottom(false);
+      };
+      if (immediate) {
+        doRender();
+        return;
+      }
+      if (!ui.renderScheduled) {
+        ui.renderScheduled = true;
+        requestAnimationFrame(doRender);
+      }
+    }
+
+    function addToolPill(ui, id, name, args, status = "running", resultText = "") {
+      const argHint =
+        (args && (args.query || args.url || args.path || args.timezone)) || "";
+      const shortHint = argHint
+        ? `: ${String(argHint).replace(/^https?:\/\/(www\.)?/, "").slice(0, 32)}`
+        : "";
+
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.className = "tool-pill";
+      pill.innerHTML = `
+        <span class="tool-pill-status ${status}"></span>
+        <span class="tool-pill-label">${escapeHtml(name + shortHint)}</span>
+      `;
+      const dot = pill.querySelector(".tool-pill-status");
+
+      const entry = {
+        id,
+        name,
+        args,
+        resultText,
+        pill,
+        dot,
+      };
+      ui.toolEntries.set(id, entry);
+
+      pill.addEventListener("click", () => {
+        if (ui.activeDrawerToolId === id && !ui.toolDrawerSlot.hidden) {
+          ui.toolDrawerSlot.hidden = true;
+          pill.classList.remove("open");
+          ui.activeDrawerToolId = null;
+          return;
+        }
+        ui.toolEntries.forEach((e) => e.pill.classList.remove("open"));
+        pill.classList.add("open");
+        ui.activeDrawerToolId = id;
+        const body =
+          `Tool: ${entry.name}\nArguments:\n${JSON.stringify(entry.args || {}, null, 2)}` +
+          (entry.resultText ? `\n\nResult:\n${entry.resultText}` : "\n\n(running…)");
+        ui.toolDrawerSlot.innerHTML = "";
+        const drawer = document.createElement("div");
+        drawer.className = "tool-inspect-drawer";
+        drawer.textContent = body;
+        ui.toolDrawerSlot.append(drawer);
+        ui.toolDrawerSlot.hidden = false;
+      });
+
+      ui.activityBar.append(pill);
+      return entry;
+    }
+
+    function addSourceCard(ui, citation) {
+      if (!citation || !citation.source || ui.seenCitations.has(citation.source)) return;
+      ui.seenCitations.add(citation.source);
+      ui.citationCount += 1;
+      const idx = ui.citationCount;
+      ui.citationsByIndex.set(idx, citation);
+
+      const dom = domainFromUrl(citation.source);
+      const card = document.createElement("a");
+      card.className = "source-card";
+      card.href = safeUrl(citation.source);
+      card.target = "_blank";
+      card.rel = "noopener noreferrer";
+
+      const title = citation.title || dom;
+      const snippet = citation.snippet || citation.source;
+      const monogram = (dom[0] || "W").toUpperCase();
+
+      card.innerHTML = `
+        <div>
+          <div class="source-card-title">${escapeHtml(title)}</div>
+          <div class="source-card-snippet">${escapeHtml(snippet)}</div>
+        </div>
+        <div class="source-card-foot">
+          <span class="source-badge">${escapeHtml(monogram)}</span>
+          <span class="source-domain">${escapeHtml(dom)}</span>
+          <span class="source-index">[${idx}]</span>
+        </div>
+      `;
+      ui.sourcesStrip.append(card);
+    }
+
+    function formatUsageSummary(usage) {
+      if (!usage) return "";
+      const parts = [];
+      if (typeof usage.tokens_per_sec === "number") parts.push(`${usage.tokens_per_sec} tok/s`);
+      if (typeof usage.completion_tokens === "number") parts.push(`${usage.completion_tokens} tok`);
+      if (typeof usage.load_duration_ms === "number") parts.push(`load ${Math.round(usage.load_duration_ms)}ms`);
+      return parts.join(" · ");
+    }
+
+    function renderApprovalCard(data, ui) {
+      const card = document.createElement("div");
+      card.className = "approval-card";
+
+      const title = document.createElement("div");
+      title.className = "approval-title";
+      title.textContent = `Approval required: ${data.tool}`;
+
+      const pre = document.createElement("pre");
+      pre.textContent = JSON.stringify(data.arguments, null, 2);
+
+      const actions = document.createElement("div");
+      actions.className = "approval-actions";
+
+      const sendDecision = async (decision) => {
+        actions.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+        await fetch(`/api/approvals/${encodeURIComponent(data.id)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decision }),
+        });
+        title.textContent = `Tool ${data.tool}: ${decision.replace("_", " ")}`;
+      };
+
+      const approveBtn = document.createElement("button");
+      approveBtn.type = "button";
+      approveBtn.className = "btn-sm primary";
+      approveBtn.textContent = "Approve";
+      approveBtn.onclick = () => sendDecision("approve");
+
+      const alwaysBtn = document.createElement("button");
+      alwaysBtn.type = "button";
+      alwaysBtn.className = "btn-sm";
+      alwaysBtn.textContent = "Always allow";
+      alwaysBtn.onclick = () => sendDecision("always_allow");
+
+      const denyBtn = document.createElement("button");
+      denyBtn.type = "button";
+      denyBtn.className = "btn-sm danger";
+      denyBtn.textContent = "Deny";
+      denyBtn.onclick = () => sendDecision("deny");
+
+      actions.append(approveBtn, alwaysBtn, denyBtn);
+      card.append(title, pre, actions);
+      ui.approvalsWrap.append(card);
+      scrollToBottom(true);
+    }
+
+    // ---------------- Load Conversation History ----------------
+    function renderSavedConversation(detail) {
+      transcriptEl.innerHTML = "";
+      conversationId = detail.conversation.id;
+      conversationTitle = detail.conversation.title || "New Chat";
+      activeChatTitleBtn.textContent = conversationTitle;
+      highlightActiveConversation();
+
+      const msgs = detail.messages || [];
+      if (!msgs.length) {
+        renderEmptyState();
+        return;
+      }
+
+      // Group sequential assistant/tool messages belonging to a single turn into one clean same-layer turn
+      let currentUi = null;
+      const toolResultsByCallId = new Map();
+      for (const m of msgs) {
+        if (m.role === "tool") {
+          for (const p of m.parts || []) {
+            if (p.type === "tool_result") {
+              toolResultsByCallId.set(p.call_id, p);
+            }
+          }
+        }
+      }
+
+      for (const m of msgs) {
+        if (m.role === "user") {
+          currentUi = null;
+          const text = (m.parts || [])
+            .filter((p) => p.type === "text")
+            .map((p) => p.text)
+            .join("\n");
+          appendUserMessage(text);
+          continue;
+        }
+        if (m.role === "tool") continue;
+        if (m.role === "assistant") {
+          if (!currentUi) currentUi = createAssistantTurn();
+          for (const p of m.parts || []) {
+            if (p.type === "thinking" && p.text) {
+              currentUi.thinkingWrap.hidden = false;
+              currentUi.thinkingText += (currentUi.thinkingText ? "\n\n" : "") + p.text;
+              currentUi.thinkingBody.textContent = currentUi.thinkingText;
+              currentUi.thinkingLabel.textContent = `Thinking · ${currentUi.thinkingText.length} chars`;
+            } else if (p.type === "tool_call") {
+              const res = toolResultsByCallId.get(p.id);
+              const status = res ? (res.ok ? "done" : "error") : (p.status || "done");
+              addToolPill(currentUi, p.id, p.name, p.arguments, status, res ? res.content : "");
+            } else if (p.type === "citation") {
+              addSourceCard(currentUi, p);
+            } else if (p.type === "text" && p.text) {
+              currentUi.rawText += (currentUi.rawText ? "\n\n" : "") + p.text;
+            }
+          }
+          if (m.usage) {
+            currentUi.metaSpan.textContent = formatUsageSummary(m.usage);
+            currentUi.footer.hidden = false;
+          }
+          scheduleMarkdownRender(currentUi, true);
+        }
+      }
+      scrollToBottom(true);
+    }
+
+    async function openConversation(id) {
+      if (activeRunId) await stopActiveRun();
+      const resp = await fetch(`/api/conversations/${encodeURIComponent(id)}`);
+      if (!resp.ok) return;
+      const detail = await resp.json();
+      renderSavedConversation(detail);
+      statusText.textContent = "Ready";
+      metricsText.textContent = "";
+      if (window.innerWidth <= 820) appShell.classList.add("sidebar-collapsed");
+    }
+
+    // ---------------- Sidebar Conversations List ----------------
+    function timeGroupLabel(tsMs) {
+      const now = new Date();
+      const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const startYesterday = startToday - 86400000;
+      const start7Days = startToday - 7 * 86400000;
+      if (tsMs >= startToday) return "Today";
+      if (tsMs >= startYesterday) return "Yesterday";
+      if (tsMs >= start7Days) return "Previous 7 Days";
+      return "Older";
+    }
+
+    function highlightActiveConversation() {
+      convListEl.querySelectorAll(".conv-item").forEach((el) => {
+        el.classList.toggle("active", el.dataset.id === conversationId);
+      });
+    }
+
+    function renderConversationList(list) {
+      convListEl.innerHTML = "";
+      if (!list.length) {
+        const empty = document.createElement("div");
+        empty.className = "sidebar-empty";
+        empty.textContent = chatSearchInput.value.trim()
+          ? "No matching chats."
+          : "No conversations yet.";
+        convListEl.append(empty);
+        return;
+      }
+
+      const groups = new Map();
+      for (const conv of list) {
+        const label = timeGroupLabel(conv.updated_at || conv.created_at || Date.now());
+        if (!groups.has(label)) groups.set(label, []);
+        groups.get(label).push(conv);
+      }
+
+      for (const [label, items] of groups.entries()) {
+        const heading = document.createElement("div");
+        heading.className = "conv-group-label";
+        heading.textContent = label;
+        convListEl.append(heading);
+
+        for (const conv of items) {
+          const row = document.createElement("div");
+          row.className = "conv-item" + (conv.id === conversationId ? " active" : "");
+          row.dataset.id = conv.id;
+
+          const titleSpan = document.createElement("span");
+          titleSpan.className = "conv-title";
+          titleSpan.textContent = conv.title || "New Chat";
+
+          const actions = document.createElement("div");
+          actions.className = "conv-actions";
+
+          const renameBtn = document.createElement("button");
+          renameBtn.type = "button";
+          renameBtn.className = "conv-act-btn";
+          renameBtn.title = "Rename";
+          renameBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg>`;
+          renameBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            renameConversation(conv.id, conv.title);
+          });
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "conv-act-btn del";
+          delBtn.title = "Delete";
+          delBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path></svg>`;
+          delBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            deleteConversation(conv.id);
+          });
+
+          actions.append(renameBtn, delBtn);
+          row.append(titleSpan, actions);
+          row.addEventListener("click", () => openConversation(conv.id));
+          convListEl.append(row);
+        }
+      }
+    }
+
+    async function refreshConversations(query = "") {
+      const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+      const resp = await fetch(`/api/conversations${qs}`);
+      if (!resp.ok) return;
+      conversationsCache = await resp.json();
+      renderConversationList(conversationsCache);
+    }
+
+    async function renameConversation(id, currentTitle) {
+      const next = window.prompt("Rename conversation:", currentTitle || "");
+      if (next === null) return;
+      const trimmed = next.trim();
+      if (!trimmed) return;
+      const resp = await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: trimmed }),
+      });
+      if (resp.ok) {
+        if (id === conversationId) {
+          conversationTitle = trimmed;
+          activeChatTitleBtn.textContent = trimmed;
+        }
+        await refreshConversations(chatSearchInput.value);
+      }
+    }
+
+    async function deleteConversation(id) {
+      const resp = await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (resp.ok) {
+        if (id === conversationId) {
+          startNewChat();
+        }
+        await refreshConversations(chatSearchInput.value);
+      }
+    }
+
+    // ---------------- Health, Models & Tools Sync ----------------
+    function updateToolsSummary() {
+      const activeCount = toolsCache.filter((t) => t.enabled).length;
+      sidebarToolsBadge.textContent = String(activeCount);
+      sidebarToolsBadge.classList.toggle("active", activeCount > 0);
+      topbarToolsLabel.textContent = `${activeCount} tool${activeCount === 1 ? "" : "s"}`;
+      topbarToolsDot.className = "dot " + (activeCount > 0 ? "ok" : "warn");
+      composerToolsText.textContent = activeCount > 0 ? `${activeCount} tools` : "Tools off";
+      composerToolsBtn.classList.toggle("active", activeCount > 0);
+    }
+
+    function renderToolsDialog() {
+      toolsDialogBody.innerHTML = "";
+      if (!toolsCache.length) {
+        toolsDialogBody.innerHTML = `<div class="sidebar-empty">No tools registered.</div>`;
+        return;
+      }
+      for (const tool of toolsCache) {
+        const row = document.createElement("div");
+        row.className = "panel-row";
+        row.innerHTML = `
+          <div class="panel-row-info">
+            <div class="panel-row-title">
+              <span>${escapeHtml(tool.name)}</span>
+              <span class="tag">${escapeHtml(tool.source)}</span>
+              ${tool.requires_approval ? `<span class="tag">asks approval</span>` : ""}
+            </div>
+            <div class="panel-row-sub">${escapeHtml(tool.description)}</div>
+          </div>
+          <div class="panel-row-controls">
+            <button type="button" class="btn-sm" data-approval-toggle="${escapeHtml(tool.id)}" title="Toggle interactive approval prompt">
+              ${tool.requires_approval ? "Approval: On" : "Auto"}
+            </button>
+            <label class="switch" title="Enable or disable tool">
+              <input type="checkbox" ${tool.enabled ? "checked" : ""} data-enable-toggle="${escapeHtml(tool.id)}">
+              <span class="slider"></span>
+            </label>
+          </div>
+        `;
+        row.querySelector("[data-enable-toggle]").addEventListener("change", async (e) => {
+          const enabled = e.target.checked;
+          const r = await fetch(`/api/tools/${encodeURIComponent(tool.id)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enabled }),
+          });
+          if (r.ok) {
+            tool.enabled = enabled;
+            updateToolsSummary();
+          }
+        });
+        row.querySelector("[data-approval-toggle]").addEventListener("click", async () => {
+          const nextReq = !tool.requires_approval;
+          const r = await fetch(`/api/tools/${encodeURIComponent(tool.id)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ requires_approval: nextReq }),
+          });
+          if (r.ok) {
+            tool.requires_approval = nextReq;
+            renderToolsDialog();
+          }
+        });
+        toolsDialogBody.append(row);
+      }
+    }
+
+    function renderModelsDialog() {
+      modelsDialogBody.innerHTML = "";
+      if (!modelsCache.length) {
+        modelsDialogBody.innerHTML = `<div class="sidebar-empty">No Ollama models found.</div>`;
+        return;
+      }
+      for (const m of modelsCache) {
+        const row = document.createElement("div");
+        row.className = "panel-row";
+        const metaBits = [
+          m.parameter_size,
+          m.quantization_level,
+          formatBytes(m.size),
+          m.context_length ? `${Math.round(m.context_length / 1024)}k ctx` : "",
+        ].filter(Boolean);
+
+        row.innerHTML = `
+          <div class="panel-row-info">
+            <div class="panel-row-title">
+              <span>${escapeHtml(shortModelName(m.name))}</span>
+              ${m.loaded ? `<span class="tag ok">loaded</span>` : ""}
+              ${m.supports_tools ? `<span class="tag">tools</span>` : ""}
+              ${m.supports_thinking ? `<span class="tag">thinking</span>` : ""}
+            </div>
+            <div class="panel-row-sub">${escapeHtml(metaBits.join(" · "))}</div>
+          </div>
+          <div class="panel-row-controls">
+            ${m.loaded ? `<button type="button" class="btn-sm" data-unload="${escapeHtml(m.name)}">Unload</button>` : ""}
+            <button type="button" class="btn-sm primary" data-use="${escapeHtml(m.name)}">Use</button>
+            <button type="button" class="btn-sm danger" data-del="${escapeHtml(m.name)}">Delete</button>
+          </div>
+        `;
+        const unloadBtn = row.querySelector("[data-unload]");
+        if (unloadBtn) {
+          unloadBtn.addEventListener("click", async () => {
+            unloadBtn.disabled = true;
+            await fetch(`/api/models/${encodeURIComponent(m.name)}/unload`, { method: "POST" });
+            await loadHealthModelsAndTools();
+            renderModelsDialog();
+          });
+        }
+        row.querySelector("[data-use]").addEventListener("click", () => {
+          modelSelect.value = m.name;
+          modelsDialog.close();
+        });
+        row.querySelector("[data-del]").addEventListener("click", async (e) => {
+          if (!window.confirm(`Delete Ollama model "${m.name}"?`)) return;
+          e.target.disabled = true;
+          await fetch(`/api/models/${encodeURIComponent(m.name)}`, { method: "DELETE" });
+          await loadHealthModelsAndTools();
+          renderModelsDialog();
+        });
+        modelsDialogBody.append(row);
+      }
     }
 
     async function loadHealthModelsAndTools() {
       try {
         const healthResp = await fetch("/api/health");
         const health = await healthResp.json();
+        defaultModelName = health.default_model || "";
+
         if (health.ollama_reachable) {
-          healthBadge.textContent = `Ollama ${health.ollama_version}`;
-          healthBadge.classList.add("ok");
+          ollamaDot.className = "dot ok";
+          ollamaStatusText.textContent = `Ollama ${health.ollama_version}`;
         } else {
-          healthBadge.textContent = "Ollama unreachable";
+          ollamaDot.className = "dot err";
+          ollamaStatusText.textContent = "Ollama unreachable";
         }
+
         if (health.searxng_reachable === true) {
-          searxBadge.textContent = "SearXNG online";
-          searxBadge.classList.add("ok");
+          searxDot.className = "dot ok";
+          searxStatusText.textContent = "SearXNG online";
         } else if (health.searxng_url) {
-          searxBadge.textContent = "SearXNG offline (DDG fallback)";
+          searxDot.className = "dot warn";
+          searxStatusText.textContent = "SearXNG offline (DDG)";
         } else {
-          searxBadge.textContent = "DDG search";
+          searxDot.className = "dot ok";
+          searxStatusText.textContent = "DuckDuckGo search";
         }
 
         const [modelsResp, toolsResp] = await Promise.all([
@@ -354,27 +2663,39 @@
 
         if (modelsResp.ok) {
           const data = await modelsResp.json();
+          const prevSelection = modelSelect.value;
+          modelsCache = data.models || [];
           modelSelect.innerHTML = "";
-          for (const m of data.models) {
+          let loadedCount = 0;
+          for (const m of modelsCache) {
+            if (m.loaded) loadedCount++;
             const opt = document.createElement("option");
             opt.value = m.name;
-            opt.textContent = m.loaded ? `${m.name} (loaded)` : m.name;
-            if (m.name === health.default_model) opt.selected = true;
+            const paramTag = m.parameter_size ? ` · ${m.parameter_size}` : "";
+            opt.textContent = `${shortModelName(m.name)}${paramTag}${m.loaded ? " ●" : ""}`;
+            if (prevSelection ? m.name === prevSelection : m.name === defaultModelName) {
+              opt.selected = true;
+            }
             modelSelect.append(opt);
           }
+          sidebarModelsBadge.textContent = String(modelsCache.length);
+          sidebarModelsBadge.classList.toggle("active", loadedCount > 0);
+          ramLoadedLabel.textContent = loadedCount > 0 ? `${loadedCount} in RAM` : "idle";
         }
+
         if (toolsResp.ok) {
           const tdata = await toolsResp.json();
-          const enabled = tdata.tools.filter((t) => t.enabled);
-          toolsBadge.textContent = `${enabled.length} tools active`;
-          toolsBadge.title = enabled.map((t) => t.name).join(", ");
+          toolsCache = tdata.tools || [];
+          updateToolsSummary();
         }
       } catch (err) {
-        healthBadge.textContent = "Core offline";
+        ollamaDot.className = "dot err";
+        ollamaStatusText.textContent = "Core offline";
         statusText.textContent = String(err);
       }
     }
 
+    // ---------------- Chat Streaming ----------------
     async function ensureConversation() {
       if (conversationId) return conversationId;
       const resp = await fetch("/api/conversations", {
@@ -385,6 +2706,8 @@
       if (!resp.ok) throw new Error(`Failed to create conversation (${resp.status})`);
       const conv = await resp.json();
       conversationId = conv.id;
+      conversationTitle = conv.title || "New Chat";
+      activeChatTitleBtn.textContent = conversationTitle;
       return conversationId;
     }
 
@@ -401,10 +2724,15 @@
     }
 
     async function sendPrompt(text) {
+      const isFirstMessage = !conversationId;
       const convId = await ensureConversation();
       const model = modelSelect.value || undefined;
-      appendUserBubble(text);
-      const ui = createAssistantBubble(model || "default");
+      const payload = { text, model };
+      if (thinkMode === "on") payload.think = true;
+      else if (thinkMode === "off") payload.think = false;
+
+      appendUserMessage(text);
+      const ui = createAssistantTurn();
 
       abortController = new AbortController();
       activeRunId = null;
@@ -416,13 +2744,20 @@
         const resp = await fetch(`/api/conversations/${encodeURIComponent(convId)}/messages`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text, model }),
+          body: JSON.stringify(payload),
           signal: abortController.signal,
         });
         if (!resp.ok || !resp.body) {
           throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
         }
         activeRunId = resp.headers.get("X-Run-Id");
+
+        if (isFirstMessage) {
+          const derived = text.replace(/\s+/g, " ").trim().slice(0, 60);
+          conversationTitle = derived || "New Chat";
+          activeChatTitleBtn.textContent = conversationTitle;
+          refreshConversations(chatSearchInput.value);
+        }
 
         const reader = resp.body.getReader();
         const decoder = new TextDecoder();
@@ -444,60 +2779,20 @@
         if (err.name === "AbortError") {
           statusText.textContent = "Stopped";
         } else {
-          ui.box.classList.add("error-box");
-          ui.textBody.textContent += `\n[Error: ${err.message}]`;
+          const banner = document.createElement("div");
+          banner.className = "error-banner";
+          banner.textContent = `Error: ${err.message}`;
+          ui.errorSlot.append(banner);
           statusText.textContent = "Error";
         }
       } finally {
+        scheduleMarkdownRender(ui, true);
         activeRunId = null;
         abortController = null;
         setStreaming(false);
+        refreshConversations(chatSearchInput.value);
+        loadHealthModelsAndTools();
       }
-    }
-
-    function renderApprovalCard(data, ui) {
-      const card = document.createElement("div");
-      card.className = "approval-card";
-
-      const title = document.createElement("div");
-      title.textContent = `Approval required for tool: ${data.tool}`;
-      const argsPre = document.createElement("pre");
-      argsPre.textContent = JSON.stringify(data.arguments, null, 2);
-
-      const actions = document.createElement("div");
-      actions.className = "approval-actions";
-
-      const sendDecision = async (decision) => {
-        for (const btn of actions.querySelectorAll("button")) btn.disabled = true;
-        await fetch(`/api/approvals/${encodeURIComponent(data.id)}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ decision }),
-        });
-        title.textContent = `Tool ${data.tool}: ${decision}`;
-      };
-
-      const approveBtn = document.createElement("button");
-      approveBtn.type = "button";
-      approveBtn.className = "primary";
-      approveBtn.textContent = "Approve";
-      approveBtn.onclick = () => sendDecision("approve");
-
-      const alwaysBtn = document.createElement("button");
-      alwaysBtn.type = "button";
-      alwaysBtn.textContent = "Always allow";
-      alwaysBtn.onclick = () => sendDecision("always_allow");
-
-      const denyBtn = document.createElement("button");
-      denyBtn.type = "button";
-      denyBtn.className = "danger";
-      denyBtn.textContent = "Deny";
-      denyBtn.onclick = () => sendDecision("deny");
-
-      actions.append(approveBtn, alwaysBtn, denyBtn);
-      card.append(title, argsPre, actions);
-      ui.approvalsWrap.append(card);
-      transcriptEl.scrollTop = transcriptEl.scrollHeight;
     }
 
     function handleSseFrame(rawFrame, ui) {
@@ -512,91 +2807,237 @@
 
       if (eventName === "run.start") {
         activeRunId = data.run_id;
-        statusText.textContent = data.queued ? "Queued…" : `Streaming (${data.model})…`;
+        statusText.textContent = data.queued ? "Queued…" : `Running (${shortModelName(data.model)})…`;
       } else if (eventName === "thinking.delta") {
-        ui.thinkingDetails.hidden = false;
-        ui.thinkingPre.textContent += data.text;
-        ui.thinkingChars += data.text.length;
-        ui.thinkingSummary.textContent = `Thinking (${ui.thinkingChars} chars)`;
-        statusText.textContent = `Thinking… (${ui.thinkingChars} chars)`;
-        transcriptEl.scrollTop = transcriptEl.scrollHeight;
+        ui.thinkingWrap.hidden = false;
+        ui.thinkingText += data.text;
+        ui.thinkingBody.textContent = ui.thinkingText;
+        ui.thinkingLabel.textContent = `Thinking · ${ui.thinkingText.length} chars`;
+        statusText.textContent = `Thinking… (${ui.thinkingText.length} chars)`;
+        scrollToBottom(false);
       } else if (eventName === "tool.call") {
-        const details = document.createElement("details");
-        details.className = "tool-card";
-        const sum = document.createElement("summary");
-        sum.textContent = `Tool call: ${data.name} (running…)`;
-        const pre = document.createElement("pre");
-        pre.textContent = `Arguments:\n${JSON.stringify(data.arguments, null, 2)}`;
-        details.append(sum, pre);
-        ui.toolsWrap.append(details);
-        ui.toolCards.set(data.id, { details, sum, pre, name: data.name });
-        statusText.textContent = `Running tool: ${data.name}…`;
-        transcriptEl.scrollTop = transcriptEl.scrollHeight;
+        addToolPill(ui, data.id, data.name, data.arguments, "running");
+        statusText.textContent = `Running ${data.name}…`;
+        scrollToBottom(false);
       } else if (eventName === "tool.status") {
-        // Group task-queue updates into one clean live chip so the card stays tidy
-        const chipKey = String(data.id || "").startsWith("queue:") ? "__queue__" : data.id;
-        let chip = ui.statusChips.get(chipKey);
-        if (!chip) {
-          chip = document.createElement("div");
-          chip.className = "status-chip";
-          ui.statusWrap.append(chip);
-          ui.statusChips.set(chipKey, chip);
+        const pillKey = String(data.id || "").startsWith("queue:") ? "__queue__" : data.id;
+        let pill = ui.statusPills.get(pillKey);
+        if (!pill) {
+          pill = document.createElement("span");
+          pill.className = "live-pill running";
+          pill.innerHTML = `<span class="pulse-dot"></span><span class="live-pill-text"></span>`;
+          ui.activityBar.prepend(pill);
+          ui.statusPills.set(pillKey, pill);
         }
-        chip.textContent = data.description;
+        pill.querySelector(".live-pill-text").textContent = data.description;
+        pill.className = "live-pill " + (data.done ? "done" : "running");
         statusText.textContent = data.description;
-        transcriptEl.scrollTop = transcriptEl.scrollHeight;
+        scrollToBottom(false);
       } else if (eventName === "tool.result") {
-        const card = ui.toolCards.get(data.id);
-        if (card) {
-          card.sum.textContent = `Tool call: ${card.name} (${data.ok ? "done" : "error"})`;
-          card.pre.textContent += `\n\nResult:\n${data.content}`;
+        const entry = ui.toolEntries.get(data.id);
+        if (entry) {
+          entry.resultText = data.content || "";
+          entry.dot.className = "tool-pill-status " + (data.ok ? "done" : "error");
+          if (ui.activeDrawerToolId === data.id && !ui.toolDrawerSlot.hidden) {
+            const drawer = ui.toolDrawerSlot.querySelector(".tool-inspect-drawer");
+            if (drawer) {
+              drawer.textContent =
+                `Tool: ${entry.name}\nArguments:\n${JSON.stringify(entry.args || {}, null, 2)}\n\nResult:\n${entry.resultText}`;
+            }
+          }
         }
-        statusText.textContent = "Tool complete — preparing next step…";
+        statusText.textContent = "Tool complete — handing off to model…";
       } else if (eventName === "citation") {
-        if (!ui.seenCitations.has(data.source)) {
-          ui.seenCitations.add(data.source);
-          ui.citationCount += 1;
-          const link = document.createElement("a");
-          link.className = "citation-chip";
-          link.href = data.source;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-          link.textContent = `[${ui.citationCount}] ${data.title || data.source}`;
-          link.title = data.snippet || data.source;
-          ui.citationsWrap.append(link);
-        }
+        addSourceCard(ui, data);
+        if (ui.rawText) scheduleMarkdownRender(ui, false);
+        scrollToBottom(false);
       } else if (eventName === "approval.request") {
         renderApprovalCard(data, ui);
-        statusText.textContent = `Waiting for approval: ${data.tool}`;
+        statusText.textContent = `Approval required: ${data.tool}`;
       } else if (eventName === "message.delta") {
-        ui.textBody.textContent += data.text;
-        statusText.textContent = "Writing answer…";
-        transcriptEl.scrollTop = transcriptEl.scrollHeight;
+        ui.rawText += data.text;
+        scheduleMarkdownRender(ui, false);
+        statusText.textContent = "Streaming…";
       } else if (eventName === "usage") {
-        const parts = [];
-        if (typeof data.tokens_per_sec === "number") parts.push(`${data.tokens_per_sec} tok/s`);
-        if (typeof data.completion_tokens === "number") parts.push(`${data.completion_tokens} tok`);
-        if (typeof data.load_duration_ms === "number") parts.push(`load ${Math.round(data.load_duration_ms)}ms`);
-        const summary = parts.join(" · ");
+        const summary = formatUsageSummary(data);
         ui.metaSpan.textContent = summary;
+        ui.footer.hidden = false;
         metricsText.textContent = summary;
       } else if (eventName === "error") {
-        ui.box.classList.add("error-box");
-        ui.textBody.textContent += `\n[${data.code}] ${data.message}`;
+        const banner = document.createElement("div");
+        banner.className = "error-banner";
+        banner.textContent = `[${data.code}] ${data.message}`;
+        ui.errorSlot.append(banner);
         statusText.textContent = `Error: ${data.code}`;
       } else if (eventName === "run.end") {
-        statusText.textContent = data.status === "cancelled" ? "Cancelled" : `Finished (${data.status})`;
+        // Retire live status pills once finished cleanly so the canvas stays uncluttered
+        ui.statusPills.forEach((p) => {
+          p.className = "live-pill done";
+          if (data.status === "done") p.remove();
+        });
+        ui.statusPills.clear();
+        scheduleMarkdownRender(ui, true);
+        statusText.textContent = data.status === "cancelled" ? "Cancelled" : "Ready";
       }
     }
 
+    function startNewChat() {
+      conversationId = null;
+      conversationTitle = "New Chat";
+      activeChatTitleBtn.textContent = "New Chat";
+      highlightActiveConversation();
+      renderEmptyState();
+      statusText.textContent = "Ready";
+      metricsText.textContent = "";
+      promptInput.focus();
+      if (window.innerWidth <= 820) appShell.classList.add("sidebar-collapsed");
+    }
+
+    // ---------------- Event Listeners ----------------
+    toggleSidebarBtn.addEventListener("click", () => {
+      appShell.classList.toggle("sidebar-collapsed");
+    });
+    sidebarBackdrop.addEventListener("click", () => {
+      appShell.classList.add("sidebar-collapsed");
+    });
+
+    newChatIconBtn.addEventListener("click", async () => {
+      if (activeRunId) await stopActiveRun();
+      startNewChat();
+    });
+    newChatNavBtn.addEventListener("click", async () => {
+      if (activeRunId) await stopActiveRun();
+      startNewChat();
+    });
+
+    activeChatTitleBtn.addEventListener("click", () => {
+      if (conversationId) renameConversation(conversationId, conversationTitle);
+    });
+
+    chatSearchInput.addEventListener("input", () => {
+      clearTimeout(searchDebounce);
+      searchDebounce = setTimeout(() => {
+        refreshConversations(chatSearchInput.value);
+      }, 180);
+    });
+
+    const openToolsModal = async () => {
+      await loadHealthModelsAndTools();
+      renderToolsDialog();
+      toolsDialog.showModal();
+    };
+    openToolsBtn.addEventListener("click", openToolsModal);
+    topbarToolsBtn.addEventListener("click", openToolsModal);
+    composerToolsBtn.addEventListener("click", openToolsModal);
+
+    openModelsBtn.addEventListener("click", async () => {
+      await loadHealthModelsAndTools();
+      renderModelsDialog();
+      modelsDialog.showModal();
+    });
+
+    document.querySelectorAll("[data-close-dialog]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const dlg = document.getElementById(btn.getAttribute("data-close-dialog"));
+        if (dlg) dlg.close();
+      });
+    });
+
+    // Click backdrop to close native dialogs
+    [toolsDialog, modelsDialog].forEach((dlg) => {
+      dlg.addEventListener("click", (e) => {
+        const rect = dlg.getBoundingClientRect();
+        const inside =
+          e.clientX >= rect.left &&
+          e.clientX <= rect.right &&
+          e.clientY >= rect.top &&
+          e.clientY <= rect.bottom;
+        if (!inside) dlg.close();
+      });
+    });
+
+    // Model pull with live SSE progress
+    pullModelForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = pullModelInput.value.trim();
+      if (!name) return;
+      pullModelBtn.disabled = true;
+      pullStatus.hidden = false;
+      pullStatus.textContent = `Pulling ${name}…`;
+      try {
+        const resp = await fetch("/api/models/pull", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name }),
+        });
+        if (!resp.ok || !resp.body) throw new Error(`HTTP ${resp.status}`);
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          let idx;
+          while ((idx = buf.indexOf("\n\n")) !== -1) {
+            const frame = buf.slice(0, idx);
+            buf = buf.slice(idx + 2);
+            const dataLine = frame.split("\n").find((l) => l.startsWith("data:"));
+            if (!dataLine) continue;
+            const info = JSON.parse(dataLine.slice(5).trim());
+            const pct = typeof info.percent === "number" ? ` (${info.percent}%)` : "";
+            pullStatus.textContent = `${info.status || info.message || "pulling"}${pct}`;
+          }
+        }
+        pullModelInput.value = "";
+        await loadHealthModelsAndTools();
+        renderModelsDialog();
+      } catch (err) {
+        pullStatus.textContent = `Pull failed: ${err.message}`;
+      } finally {
+        pullModelBtn.disabled = false;
+      }
+    });
+
+    // Think mode toggle (Auto -> On -> Off)
+    thinkToggleBtn.addEventListener("click", () => {
+      if (thinkMode === "auto") {
+        thinkMode = "on";
+        thinkToggleText.textContent = "Think: On";
+        thinkToggleBtn.classList.add("active");
+      } else if (thinkMode === "on") {
+        thinkMode = "off";
+        thinkToggleText.textContent = "Think: Off";
+        thinkToggleBtn.classList.remove("active");
+      } else {
+        thinkMode = "auto";
+        thinkToggleText.textContent = "Think: Auto";
+        thinkToggleBtn.classList.remove("active");
+      }
+    });
+
+    // Copy buttons inside rendered code blocks (event delegation)
+    transcriptEl.addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-copy-code]");
+      if (!btn) return;
+      try {
+        await navigator.clipboard.writeText(decodeURIComponent(btn.getAttribute("data-copy-code")));
+        btn.textContent = "Copied";
+        setTimeout(() => { btn.textContent = "Copy"; }, 1300);
+      } catch (_) {}
+    });
+
+    // Composer submit & keyboard shortcuts
     chatForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const text = promptInput.value.trim();
-      if (!text) return;
+      if (!text || sendBtn.disabled) return;
       promptInput.value = "";
+      autoSizeComposer();
       await sendPrompt(text);
     });
 
+    promptInput.addEventListener("input", autoSizeComposer);
     promptInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
@@ -606,15 +3047,17 @@
 
     stopBtn.addEventListener("click", stopActiveRun);
 
-    newChatBtn.addEventListener("click", async () => {
-      if (activeRunId) await stopActiveRun();
-      conversationId = null;
-      transcriptEl.innerHTML = "";
-      statusText.textContent = "New conversation ready";
-      metricsText.textContent = "";
+    window.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (!activeRunId) startNewChat();
+      }
     });
 
+    // ---------------- Bootstrap ----------------
+    renderEmptyState();
     loadHealthModelsAndTools();
+    refreshConversations();
   </script>
 </body>
 </html>

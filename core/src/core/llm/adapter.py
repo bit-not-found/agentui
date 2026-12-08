@@ -8,6 +8,7 @@ tool call parsing, and usage/tokens-per-second calculation — lives here.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -45,6 +46,7 @@ class ModelCapabilities:
     thinking_default: bool = False
     supports_tools: bool = False
     context_length: int | None = None
+    parameter_size_b: float | None = None
 
 
 @dataclass(frozen=True)
@@ -97,6 +99,34 @@ def extract_context_length(
     return None
 
 
+_PARAM_SIZE_RE = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*([bm])", re.IGNORECASE)
+
+
+def extract_parameter_size_b(
+    show_payload: dict[str, Any] | None = None,
+    tags_entry: dict[str, Any] | None = None,
+) -> float | None:
+    """Extract approximate model parameter count in billions (e.g. 1.72, 4.21)."""
+    if show_payload and isinstance(show_payload.get("model_info"), dict):
+        count = show_payload["model_info"].get("general.parameter_count")
+        if isinstance(count, (int, float)) and count > 0:
+            return round(float(count) / 1e9, 2)
+
+    for source in (show_payload, tags_entry):
+        if not source:
+            continue
+        details = source.get("details")
+        if isinstance(details, dict):
+            raw_size = details.get("parameter_size")
+            if isinstance(raw_size, str):
+                m = _PARAM_SIZE_RE.search(raw_size)
+                if m:
+                    val = float(m.group(1))
+                    unit = m.group(2).lower()
+                    return round(val / 1000.0 if unit == "m" else val, 2)
+    return None
+
+
 def parse_capabilities(
     show_payload: dict[str, Any] | None = None,
     tags_entry: dict[str, Any] | None = None,
@@ -120,6 +150,7 @@ def parse_capabilities(
     supports_thinking = "thinking" in raw_caps or (True in thinking_values)
     supports_tools = "tools" in raw_caps
     context_length = extract_context_length(show_payload=show_payload, tags_entry=tags_entry)
+    parameter_size_b = extract_parameter_size_b(show_payload=show_payload, tags_entry=tags_entry)
 
     return ModelCapabilities(
         capabilities=raw_caps,
@@ -128,6 +159,7 @@ def parse_capabilities(
         thinking_default=thinking_default,
         supports_tools=supports_tools,
         context_length=context_length,
+        parameter_size_b=parameter_size_b,
     )
 
 

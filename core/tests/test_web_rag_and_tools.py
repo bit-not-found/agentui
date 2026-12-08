@@ -600,3 +600,66 @@ async def test_deep_web_search_backfills_403_clicks_subpage_and_filters_noise(
 
     await mock_http.aclose()
     await db.close()
+
+
+async def test_fetch_url_returns_full_untruncated_page_and_preserves_list_wrappers(
+    tmp_path: Path,
+) -> None:
+    """Ensure fetch_url never truncates visited pages and never strips content divs like aomads."""
+    items_html = "\n".join(
+        f'<div class="aomads-group"><h3>Movie Title {i}</h3>'
+        f"<p>Detailed review paragraph for Movie Title {i} covering plot, cast, and themes.</p>"
+        "</div>"
+        for i in range(1, 56)
+    )
+    big_html = (
+        "<html><head><title>55 Must-See Movies</title></head>"
+        f"<body><article><h1>55 Must-See Movies</h1>{items_html}</article></body></html>"
+    )
+
+    class _BigListTransport(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, text=big_html, headers={"content-type": "text/html"})
+
+    db = Database(tmp_path / "full_fetch.db")
+    await db.open()
+    rag = WebRagStore(db)
+    http = httpx.AsyncClient(transport=_BigListTransport())
+    crawler = WebCrawler(http_client=http, skip_ssrf_check=True, enable_browser_render=False)
+
+    from core.tools.base import ToolContext
+    from core.tools.native import register_native_tools
+    from core.tools.registry import ToolRegistry
+
+    registry = ToolRegistry()
+    register_native_tools(
+        registry,
+        settings=Settings(db_path=tmp_path / "full_fetch.db"),
+        rag_store=rag,
+        crawler=crawler,
+    )
+
+    async def _noop(*_a, **_kw):
+        return None
+
+    ctx = ToolContext(emit=_noop, ask=_noop, user={}, conversation_id="c1", history=[])
+    fu = registry.get("fetch_url")
+    assert fu is not None
+    res = await fu.run(
+        {"url": "https://movies.example.com/55-must-see", "question": "Give me all 55 movies"},
+        ctx,
+    )
+    assert res.ok is True
+    assert "Complete Section Outline (55 items)" in res.content
+    assert "1. Movie Title 1" in res.content
+    assert "55. Movie Title 55" in res.content
+    assert "Detailed review paragraph for Movie Title 55" in res.content
+    assert "[truncated" not in res.content
+
+    # Also verify WebRagStore returns the Complete List / Outline on list-style queries
+    passages = await rag.retrieve("top 50 must see movies", top_k=4, max_chars=5000)
+    assert any("Complete List / Outline" in p.heading for p in passages)
+    assert any("55. Movie Title 55" in p.content for p in passages)
+
+    await http.aclose()
+    await db.close()

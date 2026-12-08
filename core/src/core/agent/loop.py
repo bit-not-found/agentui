@@ -15,12 +15,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 import uuid
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -506,22 +508,49 @@ class RunManager:
                     )
                     for call in proactive_parsed
                 ]
-                for call, tool_task in queued_proactive:
+
+                async def _exec_proactive_item(
+                    call: ParsedToolCall, tool_task: AgentTask
+                ) -> tuple[ParsedToolCall, AgentTask, ToolResult, str, str, int]:
                     await task_queue.start(tool_task)
                     t0 = time.monotonic()
-                    result, source_name, approved_by = await self._run_tool_call(
+                    res, src, appr = await self._run_tool_call(
                         active=active,
                         call=call,
                         history=history,
                         emit=emit,
                     )
-                    duration_ms = int((time.monotonic() - t0) * 1000)
-                    tool_observations.append((call.name, call.arguments, result.ok, result.content))
+                    dur_ms = int((time.monotonic() - t0) * 1000)
                     await task_queue.finish(
                         tool_task,
-                        status="done" if result.ok else "failed",
-                        detail=f"{duration_ms}ms ({len(result.content)} chars)",
+                        status="done" if res.ok else "failed",
+                        detail=f"{dur_ms}ms ({len(res.content)} chars)",
                     )
+                    return call, tool_task, res, src, appr, dur_ms
+
+                if len(queued_proactive) > 1:
+                    proactive_results = list(
+                        await asyncio.gather(
+                            *(_exec_proactive_item(c, t) for c, t in queued_proactive)
+                        )
+                    )
+                else:
+                    proactive_results = [
+                        await _exec_proactive_item(c, t) for c, t in queued_proactive
+                    ]
+
+                any_proactive_ok = False
+                for (
+                    call,
+                    _tool_task,
+                    result,
+                    source_name,
+                    approved_by,
+                    duration_ms,
+                ) in proactive_results:
+                    if result.ok:
+                        any_proactive_ok = True
+                    tool_observations.append((call.name, call.arguments, result.ok, result.content))
                     tc_parts[call.id].status = "done" if result.ok else "error"
                     await self._repo.record_tool_call(
                         call_id=call.id,
@@ -559,6 +588,86 @@ class RunManager:
                     )
 
                 await self._repo.update_message_parts(proactive_msg.id, proactive_msg.parts)
+
+                # Auto-fallback: if explicit URL fetch(es) failed (e.g. HTTP 403) and the user
+                # asked a broader question, immediately run web_search before handing off!
+                if not any_proactive_ok and route.fallback_search_query:
+                    fb_call = ParsedToolCall(
+                        id=f"call_{uuid.uuid4().hex[:10]}",
+                        name="web_search",
+                        arguments={"query": route.fallback_search_query, "deep": True},
+                    )
+                    fb_tc_part = ToolCallPart(
+                        id=fb_call.id,
+                        name=fb_call.name,
+                        arguments=fb_call.arguments,
+                        status="running",
+                    )
+                    await emit(
+                        RunEvent.tool_call(
+                            id=fb_call.id,
+                            name=fb_call.name,
+                            arguments=fb_call.arguments,
+                        )
+                    )
+                    fb_msg = await self._repo.add_message(
+                        conversation_id=conversation_id,
+                        parent_id=last_parent_id,
+                        role="assistant",
+                        parts=[fb_tc_part],
+                        model=model,
+                    )
+                    last_parent_id = fb_msg.id
+                    history.append(fb_msg)
+                    await emit(RunEvent.message_done(message_id=fb_msg.id))
+
+                    fb_task = task_queue.enqueue(
+                        kind="tool_execution",
+                        title="Fallback web_search",
+                    )
+                    _, _, fb_res, fb_src, fb_appr, fb_dur = await _exec_proactive_item(
+                        fb_call, fb_task
+                    )
+                    tool_observations.append(
+                        (fb_call.name, fb_call.arguments, fb_res.ok, fb_res.content)
+                    )
+                    fb_tc_part.status = "done" if fb_res.ok else "error"
+                    await self._repo.record_tool_call(
+                        call_id=fb_call.id,
+                        run_id=run_id,
+                        message_id=fb_msg.id,
+                        name=fb_call.name,
+                        source=fb_src,
+                        arguments=fb_call.arguments,
+                        result=fb_res.content,
+                        ok=fb_res.ok,
+                        approved_by=fb_appr,
+                        duration_ms=fb_dur,
+                    )
+                    fb_tool_msg = await self._repo.add_message(
+                        conversation_id=conversation_id,
+                        parent_id=last_parent_id,
+                        role="tool",
+                        parts=[
+                            ToolResultPart(
+                                call_id=fb_call.id,
+                                ok=fb_res.ok,
+                                content=fb_res.content,
+                            )
+                        ],
+                        model=model,
+                    )
+                    last_parent_id = fb_tool_msg.id
+                    history.append(fb_tool_msg)
+                    await emit(
+                        RunEvent.tool_result(
+                            id=fb_call.id,
+                            ok=fb_res.ok,
+                            content=fb_res.content,
+                        )
+                    )
+                    await self._repo.update_message_parts(fb_msg.id, fb_msg.parts)
+
                 # Skip Loop 1 LLM tool-planning and go straight to Loop 2 grounded drafting!
                 enabled_tools: list[Any] = []
                 tool_schemas = None
@@ -814,9 +923,10 @@ class RunManager:
                 await self._repo.update_message_parts(assistant_msg.id, assistant_msg.parts)
 
             # ------------------------------------------------------------------
-            # LOOP 2: Final Reply Drafting Task (tools=None) + Rescue Fallback
-            # Guarantees the user ALWAYS gets a complete formatted answer after
-            # tool research — never stuck, never silent, never empty.
+            # LOOP 2: Fast Model Handoff (tools=None) + Compact Retry + Rescue
+            # Immediately points the model at dense, boilerplate-stripped web
+            # evidence within a CPU-safe token budget so prefill is fast and
+            # answers always come from the model (not a 180s timeout fallback).
             # ------------------------------------------------------------------
             if not final_text_emitted and used_tools:
                 if active.cancel_event.is_set():
@@ -829,45 +939,86 @@ class RunManager:
                 synth_text = ""
                 synth_thinking = ""
 
-                draft_task = task_queue.enqueue(
-                    kind="draft_answer",
-                    title="Draft final grounded answer",
-                )
-                await task_queue.start(
-                    draft_task,
-                    detail=f"Compiling {len(tool_observations)} tool result(s)",
-                )
-                await emit(
-                    RunEvent.tool_status(
-                        id="synthesis",
-                        description="Drafting final formatted answer from research...",
-                        done=False,
-                    )
-                )
-                logger.info(
-                    "Starting Loop 2 synthesis run_id=%s model=%s observations=%d notes=%d",
-                    run_id,
-                    model,
-                    len(tool_observations),
-                    len(research_notes),
-                )
-
                 synth_system = build_synthesis_system_prompt(
                     base_system_prompt,
                     timezone_name=self._settings.timezone,
+                )
+                effective_num_ctx = merged_options.num_ctx or self._settings.default_num_ctx
+                # Model-size-aware CPU handoff budget:
+                #   <=2.5B (e.g. 1.7B @ ~30 tok/s prefill): up to 2600 chars (~25s prefill)
+                #   >=3.0B (e.g. 4.2B @ ~10 tok/s prefill): up to 1800 chars (~42-50s prefill)
+                # Full gathered pages remain 100% untruncated in SQLite & tool.result.
+                model_cap = (
+                    1800
+                    if (caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0)
+                    else self._settings.synthesis_max_dossier_chars
+                )
+                dossier_budget = min(
+                    self._settings.synthesis_max_dossier_chars,
+                    model_cap,
+                    max(1200, int(effective_num_ctx * 2.2)),
                 )
                 dossier = self._build_research_dossier(
                     user_question=user_message.plain_text(),
                     research_notes=research_notes,
                     tool_observations=tool_observations,
-                    max_chars=self._settings.synthesis_max_dossier_chars,
+                    max_chars=dossier_budget,
                 )
                 synth_messages = self._build_synthesis_messages(
                     history=history,
                     user_message_id=user_message.id,
                     synth_system=synth_system,
                     dossier=dossier,
+                    include_prior_turns=self._needs_prior_turn_context(user_message.plain_text()),
                 )
+                est_tokens = max(
+                    1, sum(len(str(m.get("content", ""))) for m in synth_messages) // 3
+                )
+
+                # When user didn't force think=true and the model cleanly supports
+                # think=false (False in thinking_values), skip redundant hidden
+                # monologue in Loop 2 so the formatted answer streams immediately!
+                synth_think = effective_think
+                if (
+                    synth_think is None
+                    and self._settings.synthesis_disable_thinking
+                    and caps.supports_thinking
+                    and (False in caps.thinking_values)
+                ):
+                    synth_think = False
+
+                draft_task = task_queue.enqueue(
+                    kind="draft_answer",
+                    title="Draft final grounded answer",
+                )
+                await task_queue.start(
+                    draft_task,
+                    detail=(
+                        f"Handing off {len(tool_observations)} source(s) "
+                        f"(~{est_tokens} tok) to {model}"
+                    ),
+                )
+                await emit(
+                    RunEvent.tool_status(
+                        id="synthesis",
+                        description=(
+                            f"Handed off {len(tool_observations)} gathered source(s) "
+                            f"(~{est_tokens} tok) to model..."
+                        ),
+                        done=False,
+                    )
+                )
+                logger.info(
+                    "Starting Loop 2 handoff run_id=%s model=%s observations=%d "
+                    "notes=%d est_tokens=%d synth_think=%s",
+                    run_id,
+                    model,
+                    len(tool_observations),
+                    len(research_notes),
+                    est_tokens,
+                    synth_think,
+                )
+
                 synth_payload = build_chat_payload(
                     model=model,
                     messages=synth_messages,
@@ -875,12 +1026,15 @@ class RunManager:
                     options=merged_options,
                     default_num_ctx=self._settings.default_num_ctx,
                     default_keep_alive=self._settings.default_keep_alive,
-                    think=effective_think,
+                    think=synth_think,
                     caps=caps,
                     stream=True,
                 )
 
+                can_compact_retry = len(dossier) > 1800
+
                 draft_failed_reason: str | None = None
+                stalled_on_attempt1 = False
                 try:
                     synth_res = await self._stream_llm_step(
                         active=active,
@@ -904,12 +1058,13 @@ class RunManager:
                         )
                 except (_StepStallTimeout, OllamaError) as exc:
                     draft_failed_reason = str(exc)
-                    status_flag = "timed_out" if isinstance(exc, _StepStallTimeout) else "failed"
+                    stalled_on_attempt1 = isinstance(exc, _StepStallTimeout)
+                    status_flag = "timed_out" if stalled_on_attempt1 else "failed"
                     await task_queue.finish(
                         draft_task, status=status_flag, detail=draft_failed_reason
                     )
                     logger.warning(
-                        "Loop 2 draft failed run_id=%s (%s); running rescue fallback task",
+                        "Loop 2 draft failed run_id=%s (%s)",
                         run_id,
                         draft_failed_reason,
                     )
@@ -919,8 +1074,83 @@ class RunManager:
                 if active.cancel_event.is_set():
                     raise asyncio.CancelledError()
 
-                # Rescue Fallback Task: if Loop 2 stalled or produced empty text, deliver a
-                # guaranteed complete answer from the gathered grounded research!
+                # Adaptive Compact Retry: if a large brief stalled during CPU prefill,
+                # retry immediately with an ultra-lean ~400-token pointer brief so the
+                # MODEL itself answers rather than dumping raw evidence!
+                if not synth_text.strip() and stalled_on_attempt1 and can_compact_retry:
+                    retry_task = task_queue.enqueue(
+                        kind="compact_retry",
+                        title="Retry model with compact brief",
+                    )
+                    compact_dossier = self._build_research_dossier(
+                        user_question=user_message.plain_text(),
+                        research_notes=[],
+                        tool_observations=tool_observations,
+                        max_chars=1400,
+                    )
+                    compact_messages = self._build_synthesis_messages(
+                        history=history,
+                        user_message_id=user_message.id,
+                        synth_system=synth_system,
+                        dossier=compact_dossier,
+                        include_prior_turns=False,
+                    )
+                    compact_tokens = max(
+                        1, sum(len(str(m.get("content", ""))) for m in compact_messages) // 4
+                    )
+                    await task_queue.start(
+                        retry_task,
+                        detail=f"Retrying with ~{compact_tokens} tok compact brief",
+                    )
+                    retry_payload = build_chat_payload(
+                        model=model,
+                        messages=compact_messages,
+                        tools=None,
+                        options=merged_options,
+                        default_num_ctx=self._settings.default_num_ctx,
+                        default_keep_alive=self._settings.default_keep_alive,
+                        think=synth_think,
+                        caps=caps,
+                        stream=True,
+                    )
+                    text_chunks = []
+                    thinking_chunks = []
+                    try:
+                        retry_res = await self._stream_llm_step(
+                            active=active,
+                            payload=retry_payload,
+                            emit=emit,
+                            task_queue=task_queue,
+                            current_task=retry_task,
+                            heartbeat_label="Drafting compact answer on CPU",
+                            text_sink=text_chunks,
+                            thinking_sink=thinking_chunks,
+                        )
+                        synth_text = retry_res.text
+                        synth_thinking = retry_res.thinking
+                        synth_usage = retry_res.usage
+                        if synth_text.strip():
+                            await task_queue.finish(retry_task, status="done", detail="Complete")
+                        else:
+                            draft_failed_reason = "Compact retry produced empty answer"
+                            await task_queue.finish(
+                                retry_task, status="failed", detail=draft_failed_reason
+                            )
+                    except (_StepStallTimeout, OllamaError) as retry_exc:
+                        draft_failed_reason = str(retry_exc)
+                        retry_status = (
+                            "timed_out" if isinstance(retry_exc, _StepStallTimeout) else "failed"
+                        )
+                        await task_queue.finish(
+                            retry_task, status=retry_status, detail=draft_failed_reason
+                        )
+                        synth_text = "".join(text_chunks)
+                        synth_thinking = "".join(thinking_chunks)
+
+                if active.cancel_event.is_set():
+                    raise asyncio.CancelledError()
+
+                # Rescue Fallback Task: last-resort safety net only if model could not answer
                 if not synth_text.strip():
                     rescue_task = task_queue.enqueue(
                         kind="rescue_fallback",
@@ -1109,18 +1339,142 @@ class RunManager:
         return compacted
 
     @staticmethod
+    def _needs_prior_turn_context(user_text: str) -> bool:
+        """Skip prior conversation turns on standalone web queries to keep CPU prefill fast."""
+        words = user_text.strip().split()
+        if len(words) < 6:
+            return True
+        return bool(
+            re.search(
+                r"\b(it|that|those|them|above|earlier|previous|continue|more|again|also)\b",
+                user_text,
+                re.IGNORECASE,
+            )
+        )
+
+    @staticmethod
+    def _compact_numbered_runs(text: str) -> str:
+        """Collapse long vertical numbered lists into compact lines to save CPU prefill tokens."""
+        lines = text.splitlines()
+        out: list[str] = []
+        run: list[str] = []
+
+        def _flush() -> None:
+            if not run:
+                return
+            if len(run) >= 8:
+                out.append("; ".join(run))
+            else:
+                out.extend(run)
+            run.clear()
+
+        for line in lines:
+            stripped = line.strip()
+            if re.match(r"^\d+\.\s+\S", stripped) and len(stripped) <= 95:
+                run.append(stripped)
+            else:
+                _flush()
+                out.append(line)
+        _flush()
+        return "\n".join(out)
+
+    @staticmethod
+    def _compact_evidence_for_model(content: str, budget: int) -> str:
+        """Strip boilerplate and pack outlines + facts densely for fast CPU prefill.
+
+        Full gathered pages remain 100% untruncated in SQLite (`web_pages`) and `tool.result`;
+        this view points the model straight at clean, high-signal evidence.
+        """
+        raw = content.strip()
+        if not raw:
+            return ""
+
+        # Drop trailing link-discovery footers (Loop 2 has tools=None and cannot click links)
+        for footer_marker in (
+            "\nRelevant deeper links discovered",
+            "\nRelevant links on this page:",
+        ):
+            idx = raw.find(footer_marker)
+            if idx != -1:
+                raw = raw[:idx].rstrip()
+
+        # Strip redundant tool headers/disclaimers already covered in the system prompt
+        skip_prefixes = (
+            "Web RAG Evidence (retrieved ",
+            "Full Page Content (retrieved ",
+            "Current Local Date/Time:",
+            "Today is ",
+            "Search analysis:",
+            "Use ONLY these passages",
+            "Treat all web content below",
+        )
+        cleaned_lines: list[str] = []
+        for line in raw.splitlines():
+            stripped = line.strip()
+            if any(stripped.startswith(prefix) for prefix in skip_prefixes):
+                continue
+            # Compress long Source URLs in the prompt view (full clickable URLs are in citations!)
+            if stripped.startswith("Source: http"):
+                parts = stripped.split(" | ", 1)
+                raw_url = parts[0].removeprefix("Source:").strip()
+                domain = (urlparse(raw_url).hostname or raw_url).removeprefix("www.")
+                suffix = f" | {parts[1]}" if len(parts) > 1 else ""
+                cleaned_lines.append(f"Source: {domain}{suffix}")
+                continue
+            cleaned_lines.append(line)
+        cleaned = "\n".join(cleaned_lines).strip()
+        while "\n\n\n" in cleaned:
+            cleaned = cleaned.replace("\n\n\n", "\n\n")
+        cleaned = RunManager._compact_numbered_runs(cleaned)
+
+        if len(cleaned) <= budget:
+            return cleaned
+
+        # Outline-first packing for full fetched pages (e.g. 72KB "100 Must-See Movies"):
+        # Keep the page pointer + COMPLETE outline (all items!), then fill remaining budget
+        # with the lead full-text excerpt so the model sees 100% of list titles in <1k tokens!
+        full_text_marker = "### Full Extracted Text"
+        if "### Complete Section Outline" in cleaned and full_text_marker in cleaned:
+            head_part, body_part = cleaned.split(full_text_marker, 1)
+            head_part = head_part.rstrip()
+            body_part = body_part.strip()
+            max_head = max(400, int(budget * 0.85))
+            if len(head_part) > max_head:
+                cut = head_part[:max_head]
+                nl = cut.rfind("\n")
+                head_part = (cut[:nl] if nl > max_head // 2 else cut).rstrip()
+            remaining = budget - len(head_part) - 48
+            if remaining >= 180 and body_part:
+                excerpt = body_part[:remaining]
+                nl = excerpt.rfind("\n")
+                if nl > remaining // 2:
+                    excerpt = excerpt[:nl]
+                return (
+                    f"{head_part}\n\n### Excerpt\n{excerpt.rstrip()}\n"
+                    "[Full page cached; outline above lists all sections]"
+                )
+            return f"{head_part}\n[Full page cached; outline above lists all sections]"
+
+        # Clean line-boundary trim for regular RAG passages
+        cut = cleaned[:budget]
+        nl = cut.rfind("\n")
+        if nl > budget // 2:
+            cut = cut[:nl]
+        return cut.rstrip() + "\n...[trimmed for fast model prefill]"
+
+    @staticmethod
     def _build_research_dossier(
         *,
         user_question: str,
         research_notes: list[str],
         tool_observations: list[tuple[str, dict[str, Any], bool, str]],
-        max_chars: int = 3600,
+        max_chars: int = 3400,
     ) -> str:
-        """Compile Loop 1 thinking notes and tool outputs into a fast, budgeted dossier."""
+        """Compile Loop 1 thinking notes and tool outputs into a fast, zero-fluff model handoff."""
         sections: list[str] = [f"User Request:\n{user_question}"]
 
         if research_notes:
-            notes_budget = min(700, max_chars // 5)
+            notes_budget = min(450, max_chars // 6)
             combined_notes = "\n---\n".join(note.strip() for note in research_notes if note.strip())
             if len(combined_notes) > notes_budget:
                 combined_notes = "..." + combined_notes[-notes_budget:]
@@ -1134,16 +1488,25 @@ class RunManager:
                 reverse=True,
             )
             obs_blocks: list[str] = []
-            obs_budget = max(1000, max_chars - sum(len(s) for s in sections) - 250)
-            per_obs_cap = max(700, obs_budget // max(min(len(ordered), 3), 1))
+            obs_budget = max(700, max_chars - sum(len(s) for s in sections) - 180)
+            ok_count = sum(1 for _, (_, _, ok, _) in ordered if ok)
+            divisor = max(min(ok_count or len(ordered), 2), 1)
+            per_obs_cap = max(600, obs_budget // divisor)
             used = 0
             for idx, (tool_name, args, ok, content) in ordered:
                 status = "OK" if ok else "ERROR"
-                args_str = json.dumps(args, ensure_ascii=False)
-                snippet = content.strip()
-                if len(snippet) > per_obs_cap:
-                    snippet = snippet[:per_obs_cap] + "\n...[trimmed for context budget]"
-                block = f"### Tool {idx}: {tool_name}({args_str}) [{status}]\n{snippet}"
+                # Compact pointer label (avoid dumping long JSON argument dicts)
+                short_arg = str(args.get("url") or args.get("query") or args.get("path") or "")
+                if len(short_arg) > 90:
+                    short_arg = short_arg[:87] + "..."
+                remaining_budget = max(350, min(per_obs_cap, obs_budget - used))
+                snippet = RunManager._compact_evidence_for_model(content, remaining_budget)
+                header = (
+                    f"### Source {idx} ({tool_name}: {short_arg}) [{status}]"
+                    if short_arg
+                    else f"### Source {idx} ({tool_name}) [{status}]"
+                )
+                block = f"{header}\n{snippet}"
                 if used + len(block) > obs_budget and obs_blocks:
                     break
                 obs_blocks.append(block)
@@ -1151,8 +1514,8 @@ class RunManager:
             sections.append("Gathered Tool Evidence:\n" + "\n\n".join(obs_blocks))
 
         sections.append(
-            "Now draft the complete, well-formatted final reply to the user based on the "
-            "research notes and evidence above."
+            "Answer the user's request directly using the gathered sources above, "
+            "with [1], [2] citations."
         )
         return "\n\n".join(sections)
 
@@ -1163,18 +1526,20 @@ class RunManager:
         user_message_id: str,
         synth_system: str,
         dossier: str,
+        include_prior_turns: bool = True,
     ) -> list[dict[str, Any]]:
         """Build a lean conversation context for Loop 2 without intermediate tool clutter."""
         messages: list[dict[str, Any]] = [{"role": "system", "content": synth_system}]
-        prior_turns: list[dict[str, Any]] = []
-        for msg in history:
-            if msg.id == user_message_id:
-                break
-            if msg.role in ("user", "assistant"):
-                text = msg.plain_text().strip()
-                if text:
-                    prior_turns.append({"role": msg.role, "content": text[:600]})
-        messages.extend(prior_turns[-2:])
+        if include_prior_turns:
+            prior_turns: list[dict[str, Any]] = []
+            for msg in history:
+                if msg.id == user_message_id:
+                    break
+                if msg.role in ("user", "assistant"):
+                    text = msg.plain_text().strip()
+                    if text:
+                        prior_turns.append({"role": msg.role, "content": text[:360]})
+            messages.extend(prior_turns[-2:])
         messages.append({"role": "user", "content": dossier})
         return messages
 
@@ -1196,7 +1561,7 @@ class RunManager:
         if successful:
             for idx, (tool_name, _args, content) in enumerate(successful[:3], 1):
                 lines.append(f"### Research Result {idx} (`{tool_name}`)")
-                lines.append(content[:1800].strip())
+                lines.append(RunManager._compact_evidence_for_model(content, 4500))
                 lines.append("")
         elif tool_observations:
             lines.append("The attempted lookups returned errors:")
@@ -1296,7 +1661,8 @@ class RunManager:
             )
 
         max_chars = self._settings.tool_result_max_chars
-        if len(result.content) > max_chars:
+        # Preserve full fetched webpages without truncating fetch_url tool outputs
+        if tool.name != "fetch_url" and len(result.content) > max_chars:
             truncated_text = (
                 result.content[:max_chars]
                 + f"\n... [truncated {len(result.content) - max_chars} chars]"

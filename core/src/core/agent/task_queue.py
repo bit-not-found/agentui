@@ -27,6 +27,7 @@ TaskKind = Literal[
     "tool_execution",
     "context_compact",
     "draft_answer",
+    "compact_retry",
     "rescue_fallback",
 ]
 TaskStatus = Literal["queued", "running", "done", "failed", "timed_out", "cancelled"]
