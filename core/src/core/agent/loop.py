@@ -905,8 +905,12 @@ class RunManager:
                 loop1_steps = 0
             else:
                 enabled_tools = route.selected_tools if route.mode == "tool_loop" else []
-                tool_schemas = self._registry.schemas(enabled_tools) if enabled_tools else None
+                tool_schemas = (
+                    self._registry.schemas(enabled_tools, compact=True) if enabled_tools else None
+                )
                 loop1_steps = preset.config.max_steps if enabled_tools else 1
+
+            effective_user_question = route.effective_user_text or user_plain_text
 
             system_prompt = build_system_prompt(
                 base_system_prompt,
@@ -934,9 +938,14 @@ class RunManager:
                 )
                 await task_queue.start(step_task, detail="Sending context to model")
 
+                latest_tool_budget = (
+                    min(self._settings.history_tool_result_max_chars, 1600)
+                    if (caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0)
+                    else self._settings.history_tool_result_max_chars
+                )
                 compact_history = self._compact_history_for_loop(
                     history,
-                    latest_tool_max_chars=self._settings.history_tool_result_max_chars,
+                    latest_tool_max_chars=latest_tool_budget,
                 )
                 ollama_messages = messages_to_ollama(
                     compact_history,
@@ -986,7 +995,28 @@ class RunManager:
                 if active.cancel_event.is_set():
                     raise asyncio.CancelledError()
 
-                collected_calls = step_res.tool_calls
+                collected_calls = list(step_res.tool_calls)
+                assistant_text = step_res.text
+
+                # Fallback parser: if a local model emitted raw `<tool_call>{...}</tool_call>`
+                # inside content that Ollama's template parser missed, recover it cleanly!
+                if not collected_calls and enabled_tools and "<tool_call>" in assistant_text:
+                    recovered_calls, cleaned_text = self._extract_inline_tool_calls(
+                        assistant_text,
+                        allowed_names={t.name for t in enabled_tools},
+                    )
+                    if recovered_calls:
+                        collected_calls = recovered_calls
+                        assistant_text = cleaned_text
+                        for rcall in recovered_calls:
+                            await emit(
+                                RunEvent.tool_call(
+                                    id=rcall.id,
+                                    name=rcall.name,
+                                    arguments=rcall.arguments,
+                                )
+                            )
+
                 await task_queue.finish(
                     step_task,
                     status="done",
@@ -1014,7 +1044,6 @@ class RunManager:
                     tool_call_parts_by_id[call.id] = tc_part
                     parts.append(tc_part)
 
-                assistant_text = step_res.text
                 if assistant_text or not parts:
                     parts.append(TextPart(text=assistant_text))
 
@@ -1197,7 +1226,7 @@ class RunManager:
                     max(1200, int(effective_num_ctx * 2.2)),
                 )
                 dossier = self._build_research_dossier(
-                    user_question=user_message.plain_text(),
+                    user_question=effective_user_question,
                     research_notes=research_notes,
                     tool_observations=tool_observations,
                     max_chars=dossier_budget,
@@ -1207,7 +1236,7 @@ class RunManager:
                     user_message_id=user_message.id,
                     synth_system=synth_system,
                     dossier=dossier,
-                    include_prior_turns=self._needs_prior_turn_context(user_message.plain_text()),
+                    include_prior_turns=self._needs_prior_turn_context(effective_user_question),
                 )
                 est_tokens = max(
                     1, sum(len(str(m.get("content", ""))) for m in synth_messages) // 3
@@ -1321,7 +1350,7 @@ class RunManager:
                         title="Retry model with compact brief",
                     )
                     compact_dossier = self._build_research_dossier(
-                        user_question=user_message.plain_text(),
+                        user_question=effective_user_question,
                         research_notes=[],
                         tool_observations=tool_observations,
                         max_chars=1400,
@@ -1399,7 +1428,7 @@ class RunManager:
                         detail="Packaging verified research passages directly",
                     )
                     fallback_text = self._build_deterministic_rescue_answer(
-                        user_question=user_message.plain_text(),
+                        user_question=effective_user_question,
                         tool_observations=tool_observations,
                         reason=draft_failed_reason or "Synthesis did not emit text",
                     )
@@ -1578,6 +1607,37 @@ class RunManager:
         await emit(RunEvent.message_done(message_id=msg.id))
 
     @staticmethod
+    def _extract_inline_tool_calls(
+        text: str,
+        *,
+        allowed_names: set[str],
+    ) -> tuple[list[ParsedToolCall], str]:
+        """Recover raw `<tool_call>{...}</tool_call>` blocks if Ollama missed parsing them."""
+        pattern = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
+        calls: list[ParsedToolCall] = []
+        for match in pattern.finditer(text):
+            try:
+                obj = json.loads(match.group(1))
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            name = str(obj.get("name") or "").strip()
+            args = obj.get("arguments")
+            if name in allowed_names and isinstance(args, dict):
+                calls.append(
+                    ParsedToolCall(
+                        id=f"call_{uuid.uuid4().hex[:10]}",
+                        name=name,
+                        arguments=args,
+                    )
+                )
+        if not calls:
+            return [], text
+        cleaned = pattern.sub("", text).strip()
+        return calls, cleaned
+
+    @staticmethod
     def _compact_history_for_loop(
         history: list[Message],
         *,
@@ -1597,9 +1657,13 @@ class RunManager:
             limit = latest_tool_max_chars if idx == latest_tool_idx else older_tool_max_chars
             new_parts: list[MessagePart] = []
             for p in msg.parts:
-                if isinstance(p, ToolResultPart) and len(p.content) > limit:
-                    trimmed = p.content[:limit].rstrip() + "\n...[compacted for context budget]"
-                    new_parts.append(ToolResultPart(call_id=p.call_id, ok=p.ok, content=trimmed))
+                if isinstance(p, ToolResultPart):
+                    content = p.content
+                    if content.startswith(("Web RAG Evidence", "Full Page Content")):
+                        content = RunManager._compact_evidence_for_model(content, limit)
+                    elif len(content) > limit:
+                        content = content[:limit].rstrip() + "\n...[compacted for context budget]"
+                    new_parts.append(ToolResultPart(call_id=p.call_id, ok=p.ok, content=content))
                 else:
                     new_parts.append(p)
             compacted.append(msg.model_copy(update={"parts": new_parts}))

@@ -1,18 +1,15 @@
-"""Smart CPU-aware tool router & proactive grounding planner.
-
-On CPU-only local LLMs (e.g. 4B models at ~5 tok/s prefill), sending 4 full tool
-schemas (~600-900 tokens) on every casual chat turn wastes 60-120s of prompt prefill.
+"""Smart CPU-aware tool router: `/search` instant grounding + model-driven thinking tool use.
 
 This router classifies each user turn in <1ms into one of three fast paths:
-  1. `direct`           — Plain chat / creative / coding / advice: sends `tools=None`
-                          for instant ~4s time-to-first-token.
-  2. `proactive_ground` — Clear URL, live web/recency/weather/news, or current-time
-                          request: runs the exact tool immediately in Python (2-3s),
-                          emits normal tool/citation SSE events, then runs ONE lean
-                          grounded synthesis pass (`tools=None`).
-  3. `tool_loop`        — File access, custom OWUI/MCP tools, or explicit tool-calling
-                          needs: sends ONLY the relevant pre-selected tool schemas
-                          into Loop 1 + Loop 2.
+  1. `proactive_ground` — Explicit `/search <query>` command (instant deterministic web
+                          search + 1-call Loop 2 synthesis), explicit pasted URLs
+                          (`fetch_url`), explicit offline memory lookup, or exact UTC time.
+  2. `tool_loop`        — Model-driven thinking & intelligent tool use: attaches ONLY the
+                          ultra-compact relevant tool schema(s) (~55 tokens for `web_search`)
+                          so the model thinks first, crafts an optimized keyword query,
+                          decides when/what to search, and answers from grounded results.
+  3. `direct`           — Pure casual chat, greetings, self-contained coding/creative prompts,
+                          or meta-history overview: sends `tools=None` for instant response.
 """
 
 from __future__ import annotations
@@ -27,6 +24,7 @@ from core.tools.base import Tool, ToolSource
 
 RouteMode = Literal["direct", "proactive_ground", "tool_loop"]
 
+_SLASH_SEARCH_RE = re.compile(r"^/(?:search|web)(?:\s+(.*))?$", re.IGNORECASE | re.DOTALL)
 _URL_RE = re.compile(r"https?://[^\s<>\"'\)\]]+", re.IGNORECASE)
 _EXPLICIT_SEARCH_RE = re.compile(
     r"\b(search(?:\s+the\s+web|\s+online|\s+for)?|google|look\s+up|find\s+online|"
@@ -51,6 +49,28 @@ _MEMORY_SEARCH_RE = re.compile(
     r"do\s+you\s+remember|recall\s+from\s+(?:memory|earlier|history))\b",
     re.IGNORECASE,
 )
+_PERSONAL_SELF_RE = re.compile(
+    r"\b(am\s+i|do\s+i|did\s+i|my\s+name|my\s+laptop|my\s+setup|about\s+me|who\s+am\s+i)\b",
+    re.IGNORECASE,
+)
+_FACTUAL_OR_LOOKUP_RE = re.compile(
+    r"\b("
+    r"who\s+(?:is|was|are|founded|created|invented|owns|runs|won)\b"
+    r"|when\s+(?:did|was|will|is)\b"
+    r"|where\s+(?:is|are|can\s+i\s+(?:buy|find|get|visit))\b"
+    r"|what\s+(?:is|are)\s+(?:the\s+)?(?:specs?|specifications?|price|cost|population|"
+    r"capital|release|version|difference|best|top|biggest|largest|fastest|review|reviews)\b"
+    r"|how\s+(?:does|do)\s+[a-z0-9][a-z0-9._-]{2,}\s+(?:work|compare|perform)\b"
+    r"|how\s+much\s+(?:does|is|cost)\b"
+    r"|(?:compare|comparison|versus|\bvs\.?\b)\b"
+    r"|(?:specs?|specifications?|benchmark|benchmarks|review|reviews|pricing|release\s+date|"
+    r"changelog|documentation|docs\s+for|github\s+repo)\b"
+    r"|(?:best|top)\s+\d+\b"
+    r"|(?:best|top)\s+[a-z]+\s+(?:in|near|around|under|for\s+20\d\d)\b"
+    r"|tell\s+me\s+about\s+[A-Z0-9]"
+    r")",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -66,6 +86,16 @@ class RouteDecision:
     selected_tools: list[Tool] = field(default_factory=list)
     proactive_calls: list[ProactiveCall] = field(default_factory=list)
     fallback_search_query: str | None = None
+    effective_user_text: str | None = None
+
+
+def parse_slash_command(text: str) -> tuple[str | None, str]:
+    """Parse explicit user slash commands like `/search <query>`."""
+    stripped = text.strip()
+    match = _SLASH_SEARCH_RE.match(stripped)
+    if match:
+        return "search", (match.group(1) or "").strip()
+    return None, stripped
 
 
 def _extract_urls(text: str) -> list[str]:
@@ -81,6 +111,7 @@ def _clean_search_query(text: str, urls: list[str]) -> str:
     cleaned = text
     for u in urls:
         cleaned = cleaned.replace(u, " ")
+    cleaned = re.sub(r"^/(?:search|web)\b", " ", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"/fetch_url\b|/web_search\b", " ", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned or text.strip()
@@ -93,21 +124,91 @@ def route_user_turn(
     enable_proactive_grounding: bool = True,
 ) -> RouteDecision:
     """Choose the fastest, smartest execution path for a user message."""
+    slash_cmd, clean_text = parse_slash_command(user_text)
     if not enabled_tools:
-        return RouteDecision(mode="direct", reason="no_tools_enabled")
+        return RouteDecision(
+            mode="direct",
+            reason="no_tools_enabled",
+            effective_user_text=clean_text if slash_cmd else None,
+        )
 
     by_name = {t.name: t for t in enabled_tools}
     custom_tools = [t for t in enabled_tools if t.source != ToolSource.NATIVE]
 
     text = user_text.strip()
+
+    # 0. Explicit `/search <query>` command: invokes the fast proactive search path directly!
+    if slash_cmd == "search":
+        if not clean_text:
+            return RouteDecision(
+                mode="direct",
+                reason="empty_slash_search",
+                effective_user_text=text,
+            )
+        cmd_urls = _extract_urls(clean_text)
+        if (
+            enable_proactive_grounding
+            and cmd_urls
+            and "fetch_url" in by_name
+            and not by_name["fetch_url"].requires_approval
+        ):
+            focus = _clean_search_query(clean_text, cmd_urls)
+            proactive_urls = [
+                ProactiveCall(
+                    tool_name="fetch_url",
+                    arguments={"url": u, "question": focus, "follow_links": True},
+                )
+                for u in cmd_urls[:2]
+            ]
+            fb_q = (
+                focus
+                if (
+                    "web_search" in by_name
+                    and not by_name["web_search"].requires_approval
+                    and len(focus.split()) >= 3
+                )
+                else None
+            )
+            return RouteDecision(
+                mode="proactive_ground",
+                reason="slash_search_url",
+                selected_tools=[by_name["fetch_url"]],
+                proactive_calls=proactive_urls,
+                fallback_search_query=fb_q,
+                effective_user_text=clean_text,
+            )
+
+        if "web_search" in by_name:
+            if enable_proactive_grounding and not by_name["web_search"].requires_approval:
+                return RouteDecision(
+                    mode="proactive_ground",
+                    reason="slash_search_command",
+                    selected_tools=[by_name["web_search"]],
+                    proactive_calls=[
+                        ProactiveCall(
+                            tool_name="web_search",
+                            arguments={"query": clean_text, "deep": True},
+                        )
+                    ],
+                    effective_user_text=clean_text,
+                )
+            return RouteDecision(
+                mode="tool_loop",
+                reason="slash_search_tool_loop",
+                selected_tools=[by_name["web_search"], *custom_tools],
+                effective_user_text=clean_text,
+            )
+
     urls = _extract_urls(text)
     mentions_file = bool(_FILE_QUERY_RE.search(text))
     mentions_time = bool(_TIME_QUERY_RE.search(text))
     mentions_memory = bool(_MEMORY_SEARCH_RE.search(text))
     is_mem_overview = is_memory_overview_query(text)
     explicit_search = bool(_EXPLICIT_SEARCH_RE.search(text))
+    is_personal_self = bool(_PERSONAL_SELF_RE.search(text))
     analysis = analyze_query(text)
     needs_web = explicit_search or analysis.needs_fresh or analysis.is_temporal
+    may_benefit_from_search = (not is_personal_self) and bool(_FACTUAL_OR_LOOKUP_RE.search(text))
 
     # 1. File reading always goes through Loop 1 so interactive approvals work cleanly
     if mentions_file and "read_file" in by_name:
@@ -144,21 +245,17 @@ def route_user_turn(
             proactive_calls=[ProactiveCall(tool_name="memory_search", arguments={"query": text})],
         )
 
-    # 2. Proactive grounding for clear URL, live web/recency, or exact time queries
+    # 2. Explicit pasted URLs or exact UTC time: instant proactive grounding
     if enable_proactive_grounding and not custom_tools:
-        proactive: list[ProactiveCall] = []
-
         if urls and "fetch_url" in by_name and not by_name["fetch_url"].requires_approval:
             focus = _clean_search_query(text, urls)
-            for u in urls[:2]:
-                proactive.append(
-                    ProactiveCall(
-                        tool_name="fetch_url",
-                        arguments={"url": u, "question": focus, "follow_links": True},
-                    )
+            proactive_url_calls = [
+                ProactiveCall(
+                    tool_name="fetch_url",
+                    arguments={"url": u, "question": focus, "follow_links": True},
                 )
-            # Only fall back to web_search if the fetched URL(s) fail (e.g. HTTP 403),
-            # instead of unconditionally running a slow extra web search on every URL!
+                for u in urls[:2]
+            ]
             fallback_query: str | None = None
             if (
                 "web_search" in by_name
@@ -170,7 +267,7 @@ def route_user_turn(
                 mode="proactive_ground",
                 reason="explicit_url_grounding",
                 selected_tools=[by_name["fetch_url"]],
-                proactive_calls=proactive,
+                proactive_calls=proactive_url_calls,
                 fallback_search_query=fallback_query,
             )
 
@@ -180,53 +277,47 @@ def route_user_turn(
             and "current_time" in by_name
             and not by_name["current_time"].requires_approval
         ):
-            # If the user asks about a specific timezone/city, let the model pick the IANA zone
-            # with ONLY current_time attached (~45 tokens instead of 900!).
             if re.search(r"\b(?:in|for|at)\s+[A-Z][a-z]+", text):
                 return RouteDecision(
                     mode="tool_loop",
                     reason="timezone_lookup",
                     selected_tools=[by_name["current_time"]],
                 )
-            proactive.append(ProactiveCall(tool_name="current_time", arguments={"timezone": "UTC"}))
             return RouteDecision(
                 mode="proactive_ground",
                 reason="current_time_grounding",
                 selected_tools=[by_name["current_time"]],
-                proactive_calls=proactive,
+                proactive_calls=[
+                    ProactiveCall(tool_name="current_time", arguments={"timezone": "UTC"})
+                ],
             )
 
-        if needs_web and "web_search" in by_name and not by_name["web_search"].requires_approval:
-            query = _clean_search_query(text, urls)
-            proactive.append(
-                ProactiveCall(
-                    tool_name="web_search",
-                    arguments={"query": query, "deep": True},
+    # 3. Model-driven thinking & intelligent tool calling (default when `/search` is NOT used!):
+    # Attach ONLY the lean relevant tool(s) (~55 tokens for web_search) so the model thinks
+    # first, decides whether a search is needed, and crafts an optimized search query!
+    if urls or needs_web or may_benefit_from_search or mentions_time or custom_tools:
+        selected_tools: list[Tool] = list(custom_tools)
+        if urls and "fetch_url" in by_name:
+            selected_tools.append(by_name["fetch_url"])
+        if (needs_web or may_benefit_from_search) and "web_search" in by_name:
+            selected_tools.append(by_name["web_search"])
+        if mentions_time and "current_time" in by_name:
+            selected_tools.append(by_name["current_time"])
+        if selected_tools:
+            reason = (
+                f"model_driven_web_search ({analysis.fresh_reason or 'search'})"
+                if needs_web
+                else (
+                    "model_driven_factual_search"
+                    if may_benefit_from_search
+                    else "preselected_tools"
                 )
             )
             return RouteDecision(
-                mode="proactive_ground",
-                reason=f"web_recency_grounding ({analysis.fresh_reason or 'search'})",
-                selected_tools=[by_name["web_search"]],
-                proactive_calls=proactive,
-            )
-
-    # 3. If proactive grounding is disabled (or custom OWUI/MCP tools are active),
-    # still pre-select ONLY the relevant tools instead of dumping all schemas.
-    if urls or needs_web or mentions_time or custom_tools:
-        selected: list[Tool] = list(custom_tools)
-        if urls and "fetch_url" in by_name:
-            selected.append(by_name["fetch_url"])
-        if needs_web and "web_search" in by_name:
-            selected.append(by_name["web_search"])
-        if mentions_time and "current_time" in by_name:
-            selected.append(by_name["current_time"])
-        if selected:
-            return RouteDecision(
                 mode="tool_loop",
-                reason="preselected_tools",
-                selected_tools=selected,
+                reason=reason,
+                selected_tools=selected_tools,
             )
 
-    # 4. General chat / advice / creative / coding: ZERO tool schema bloat!
+    # 4. General casual chat / advice / creative / coding: ZERO tool schema bloat!
     return RouteDecision(mode="direct", reason="direct_chat_no_tools_needed")

@@ -67,6 +67,6 @@ class ToolRegistry:
         return selected
 
     @staticmethod
-    def schemas(tools: list[Tool]) -> list[dict[str, Any]]:
+    def schemas(tools: list[Tool], *, compact: bool = False) -> list[dict[str, Any]]:
         """Serialize a list of tools to Ollama/OpenAI function schemas."""
-        return [t.to_ollama_schema() for t in tools]
+        return [t.to_ollama_schema(compact=compact) for t in tools]

@@ -1932,7 +1932,7 @@
               id="promptInput"
               class="composer-input"
               rows="1"
-              placeholder="Ask anything, search the live web, or paste a URL…"
+              placeholder="Ask anything, type /search &lt;query&gt; for instant search, or paste a URL…"
             ></textarea>
             <div class="composer-bar">
               <div class="composer-left">
@@ -1942,6 +1942,13 @@
                     <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
                   </svg>
                   <span id="composerToolsText">Web &amp; Tools</span>
+                </button>
+                <button id="slashSearchBtn" class="chip-toggle" type="button" title="Prefix /search for instant direct web search (without /search, the model thinks &amp; searches automatically)">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <path d="m21 21-4.3-4.3"></path>
+                  </svg>
+                  <span>/search</span>
                 </button>
                 <button id="thinkToggleBtn" class="chip-toggle" type="button" title="Thinking mode (Auto / On / Off)">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -2098,6 +2105,7 @@
     const promptInput = document.getElementById("promptInput");
     const sendBtn = document.getElementById("sendBtn");
     const stopBtn = document.getElementById("stopBtn");
+    const slashSearchBtn = document.getElementById("slashSearchBtn");
     const thinkToggleBtn = document.getElementById("thinkToggleBtn");
     const thinkToggleText = document.getElementById("thinkToggleText");
     const statusText = document.getElementById("statusText");
@@ -2793,6 +2801,7 @@
       const val = draftsByConvId.get(draftKeyFor(id)) || "";
       promptInput.value = val;
       autoSizeComposer();
+      if (typeof syncSlashSearchChip === "function") syncSlashSearchChip();
     }
 
     function isConversationRunning(id) {
@@ -4734,6 +4743,25 @@
       interceptWebLinkClick(e);
     });
 
+    function syncSlashSearchChip() {
+      const val = promptInput.value || "";
+      slashSearchBtn.classList.toggle("active", /^\/(?:search|web)(?:\s|$)/i.test(val.trimStart()));
+    }
+
+    slashSearchBtn.addEventListener("click", () => {
+      const val = promptInput.value || "";
+      if (/^\/(?:search|web)\s*/i.test(val.trimStart())) {
+        promptInput.value = val.replace(/^\s*\/(?:search|web)\s*/i, "");
+      } else {
+        promptInput.value = `/search ${val.trimStart()}`;
+      }
+      autoSizeComposer();
+      syncSlashSearchChip();
+      promptInput.focus();
+      const len = promptInput.value.length;
+      promptInput.setSelectionRange(len, len);
+    });
+
     // Composer submit & keyboard shortcuts
     chatForm.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -4741,11 +4769,21 @@
       if (!text || sendBtn.disabled) return;
       promptInput.value = "";
       autoSizeComposer();
+      syncSlashSearchChip();
       await sendPrompt(text);
     });
 
-    promptInput.addEventListener("input", autoSizeComposer);
+    promptInput.addEventListener("input", () => {
+      autoSizeComposer();
+      syncSlashSearchChip();
+    });
     promptInput.addEventListener("keydown", (e) => {
+      if (e.key === "Tab" && /^\/s(?:e(?:a(?:r(?:c(?:h)?)?)?)?)?$/i.test(promptInput.value.trim())) {
+        e.preventDefault();
+        promptInput.value = "/search ";
+        syncSlashSearchChip();
+        return;
+      }
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         if (!sendBtn.disabled) chatForm.requestSubmit();

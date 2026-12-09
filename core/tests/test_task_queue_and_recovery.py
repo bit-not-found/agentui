@@ -356,7 +356,7 @@ async def test_loop2_stall_delivers_deterministic_rescue_answer(tmp_path: Path) 
 async def test_smart_router_direct_chat_skips_tool_bloat_and_proactive_grounds_web(
     tmp_path: Path,
 ) -> None:
-    """Verify casual chat skips tool schema bloat and web queries proactively ground."""
+    """Verify casual chat skips tool bloat, /search proactively grounds, & natural queries think."""
     captured_payloads: list[dict[str, Any]] = []
 
     class _RecordingOllama(httpx.AsyncBaseTransport):
@@ -372,13 +372,58 @@ async def test_smart_router_direct_chat_skips_tool_bloat_and_proactive_grounds_w
             if request.url.path == "/api/chat":
                 body = json.loads(request.content.decode("utf-8"))
                 captured_payloads.append(body)
+                has_tools = bool(body.get("tools"))
+                has_tool_result = any(m.get("role") == "tool" for m in body["messages"])
+                if has_tools and not has_tool_result:
+                    # Model thinks first and invokes an optimized keyword search!
+                    return httpx.Response(
+                        200,
+                        stream=_DelayedStream(
+                            [
+                                {
+                                    "model": body["model"],
+                                    "message": {
+                                        "role": "assistant",
+                                        "content": "",
+                                        "thinking": (
+                                            "I need current weather info; searching cleanly."
+                                        ),
+                                        "tool_calls": [
+                                            {
+                                                "id": "call_model_opt_1",
+                                                "function": {
+                                                    "name": "web_search",
+                                                    "arguments": {
+                                                        "query": "Springs weather forecast tomorrow"
+                                                    },
+                                                },
+                                            }
+                                        ],
+                                    },
+                                    "done": False,
+                                },
+                                {
+                                    "model": body["model"],
+                                    "message": {"role": "assistant", "content": ""},
+                                    "done": True,
+                                    "eval_count": 12,
+                                    "eval_duration": 1_000_000_000,
+                                },
+                            ]
+                        ),
+                    )
+                reply = (
+                    "Tomorrow in Springs will be 27°C and sunny [1]."
+                    if has_tool_result
+                    else "Watch Drive (2011)."
+                )
                 return httpx.Response(
                     200,
                     stream=_DelayedStream(
                         [
                             {
                                 "model": body["model"],
-                                "message": {"role": "assistant", "content": "Watch Drive (2011)."},
+                                "message": {"role": "assistant", "content": reply},
                                 "done": False,
                             },
                             {
@@ -417,7 +462,7 @@ async def test_smart_router_direct_chat_skips_tool_bloat_and_proactive_grounds_w
     ):
         conv_id = (await client.post("/api/conversations", json={})).json()["id"]
 
-        # 1) Plain chat: MUST send tools=None (zero 900-token tool schema bloat!)
+        # 1) Plain chat: MUST send tools=None (zero tool schema bloat!)
         r1 = await client.post(
             f"/api/conversations/{conv_id}/messages",
             json={"text": "Movie for a 25 male to watch alone"},
@@ -426,19 +471,64 @@ async def test_smart_router_direct_chat_skips_tool_bloat_and_proactive_grounds_w
         assert len(captured_payloads) == 1
         assert "tools" not in captured_payloads[0]
 
-        # 2) Weather query: runs web_search proactively, then ONE LLM call (tools=None)!
+        # 2) Explicit `/search` command: invokes instant proactive web_search + ONE LLM call!
+        conv_slash = (await client.post("/api/conversations", json={})).json()["id"]
         r2 = await client.post(
-            f"/api/conversations/{conv_id}/messages",
-            json={"text": "What is the weather tomorrow in Springs?"},
+            f"/api/conversations/{conv_slash}/messages",
+            json={"text": "/search What is the weather tomorrow in Springs?"},
         )
         assert r2.status_code == 200
-        events = _parse_sse(r2.text)
-        assert any(n == "tool.call" and d["name"] == "web_search" for n, d in events)
-        assert any(n == "citation" for n, _ in events)
-        # Only 1 additional LLM call (no wasted tool-planning LLM pass!)
+        events2 = _parse_sse(r2.text)
+        assert any(n == "tool.call" and d["name"] == "web_search" for n, d in events2)
+        assert any(n == "citation" for n, _ in events2)
+        # Only 1 LLM call (Loop 2 direct handoff with tools=None)
         assert len(captured_payloads) == 2
         assert "tools" not in captured_payloads[1]
         assert "27°C" in captured_payloads[1]["messages"][-1]["content"]
+        # Title strips `/search ` cleanly!
+        slash_detail = (await client.get(f"/api/conversations/{conv_slash}")).json()
+        assert slash_detail["title"] == "What is the weather tomorrow in Springs?"
+
+        # 3) Natural query WITHOUT `/search`: model thinks first & invokes compact `web_search`!
+        conv_agent = (await client.post("/api/conversations", json={})).json()["id"]
+        r3 = await client.post(
+            f"/api/conversations/{conv_agent}/messages",
+            json={"text": "What is the weather tomorrow in Springs?"},
+        )
+        assert r3.status_code == 200
+        events3 = _parse_sse(r3.text)
+        assert any(n == "thinking.delta" for n, _ in events3)
+        assert any(
+            n == "tool.call"
+            and d["name"] == "web_search"
+            and d["arguments"] == {"query": "Springs weather forecast tomorrow"}
+            for n, d in events3
+        )
+        assert any(n == "citation" for n, _ in events3)
+        deltas3 = "".join(d["text"] for n, d in events3 if n == "message.delta")
+        assert "27°C" in deltas3
+
+        # Verify compact schema was sent (only `web_search` with single `query` parameter!)
+        step1_payload = captured_payloads[2]
+        assert len(step1_payload["tools"]) == 1
+        fn = step1_payload["tools"][0]["function"]
+        assert fn["name"] == "web_search"
+        assert list(fn["parameters"]["properties"].keys()) == ["query"]
+
+        # Verify Loop 1 Step 2 stripped web boilerplate before sending tool result back to model
+        step2_payload = captured_payloads[3]
+        tool_msg = next(m for m in step2_payload["messages"] if m["role"] == "tool")
+        assert "Treat all web content below" not in tool_msg["content"]
+        assert "27°C" in tool_msg["content"]
+
+        # 4) Factual lookup WITHOUT explicit recency words also gets compact web_search!
+        conv_fact = (await client.post("/api/conversations", json={})).json()["id"]
+        r4 = await client.post(
+            f"/api/conversations/{conv_fact}/messages",
+            json={"text": "What are the specs of ThinkPad T480?"},
+        )
+        assert r4.status_code == 200
+        assert captured_payloads[4]["tools"][0]["function"]["name"] == "web_search"
 
     await mock_http.aclose()
     await ollama.aclose()

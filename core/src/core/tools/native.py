@@ -66,6 +66,8 @@ def build_tool_from_callable(
     source: ToolSource = ToolSource.NATIVE,
     enabled: bool = True,
     requires_approval: bool = False,
+    compact_description: str | None = None,
+    compact_parameters: dict[str, Any] | None = None,
 ) -> Tool:
     """Turn an async typed Python function into a validated unified Tool."""
     tool_name = name or func.__name__
@@ -125,6 +127,8 @@ def build_tool_from_callable(
         handler=_wrapped_handler,
         enabled=enabled,
         requires_approval=requires_approval,
+        compact_description=compact_description,
+        compact_parameters=compact_parameters,
     )
 
 
@@ -909,6 +913,23 @@ def register_native_tools(
             name="web_search",
             enabled=True,
             requires_approval=False,
+            compact_description=(
+                "Search the live web for current, factual, product, news, or unknown info "
+                "using a concise keyword query."
+            ),
+            compact_parameters={
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": (
+                            "Focused keyword search query (3-8 words; include year/location "
+                            "when relevant; no conversational filler)"
+                        ),
+                    }
+                },
+                "required": ["query"],
+            },
         )
     )
     registry.register(
@@ -918,6 +939,18 @@ def register_native_tools(
             name="fetch_url",
             enabled=True,
             requires_approval=False,
+            compact_description="Open a specific webpage URL and read its full content.",
+            compact_parameters={
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "Full http(s) URL to open"},
+                    "question": {
+                        "type": "string",
+                        "description": "Optional focus question for this page",
+                    },
+                },
+                "required": ["url"],
+            },
         )
     )
     registry.register(
@@ -927,6 +960,17 @@ def register_native_tools(
             name="current_time",
             enabled=True,
             requires_approval=False,
+            compact_description="Get the exact current date and time in an IANA timezone.",
+            compact_parameters={
+                "type": "object",
+                "properties": {
+                    "timezone": {
+                        "type": "string",
+                        "description": "IANA timezone, e.g. UTC or Africa/Johannesburg",
+                    }
+                },
+                "required": [],
+            },
         )
     )
     registry.register(
@@ -946,6 +990,16 @@ def register_native_tools(
                 name="memory_search",
                 enabled=True,
                 requires_approval=False,
+                compact_description=(
+                    "Search local long-term memory, past chats, and offline archived websites."
+                ),
+                compact_parameters={
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string", "description": "Topic or keywords to recall"}
+                    },
+                    "required": ["query"],
+                },
             )
         )
         registry.register(

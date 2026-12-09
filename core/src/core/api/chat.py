@@ -50,6 +50,11 @@ def _get_run_manager(request: Request) -> RunManager:
 
 def _derive_title(text: str) -> str:
     first_line = " ".join(text.strip().splitlines()).strip()
+    lower = first_line.lower()
+    if lower.startswith("/search "):
+        first_line = first_line[8:].strip()
+    elif lower.startswith("/web "):
+        first_line = first_line[5:].strip()
     if len(first_line) <= 60:
         return first_line or "New Chat"
     return first_line[:57].rstrip() + "..."
