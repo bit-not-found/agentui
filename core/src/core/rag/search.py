@@ -22,6 +22,30 @@ _LOW_VALUE_DOMAINS = {
     "mapcarta.com",
     "yellowpages.com",
 }
+# Media/audio/video players return JS shells or copyright footers instead of readable text;
+# deprioritize them below real text/article/lyrics pages before crawling!
+NON_TEXT_MEDIA_DOMAINS = frozenset(
+    {
+        "youtube.com",
+        "youtu.be",
+        "open.spotify.com",
+        "spotify.com",
+        "music.apple.com",
+        "jiosaavn.com",
+        "soundcloud.com",
+        "shazam.com",
+        "deezer.com",
+        "tidal.com",
+    }
+)
+
+
+def is_non_text_media_url(url: str) -> bool:
+    """Return True if URL belongs to a video/music streaming player with no crawlable body text."""
+    domain = normalize_domain(url)
+    return any(domain == d or domain.endswith(f".{d}") for d in NON_TEXT_MEDIA_DOMAINS)
+
+
 _LOW_VALUE_PATH_RE = re.compile(
     r"(/login|/signin|/sign-in|/signup|/sign-up|/register|/premium_login|"
     r"/account|/cart|/checkout|/privacy|/terms|/cookie|/auth/)",
@@ -80,8 +104,9 @@ def _rank_search_hits(hits: list[SearchHit], query: str) -> list[SearchHit]:
         path_matches = sum(1 for t in terms if t in path_lower)
         snippet_matches = sum(1 for t in terms if t in snippet_lower)
 
-        # Prefer specific deep pages over bare root homepages
+        # Prefer specific deep text pages over bare homepages and video/audio player shells
         homepage_penalty = -1.5 if parsed.path.strip("/") == "" else 0.0
+        media_shell_penalty = -4.5 if is_non_text_media_url(hit.url) else 0.0
         consensus_bonus = min(hit.engines_count - 1, 3) * 1.2
         position_bonus = max(0.0, 1.5 - (idx * 0.12))
 
@@ -92,6 +117,7 @@ def _rank_search_hits(hits: list[SearchHit], query: str) -> list[SearchHit]:
             + consensus_bonus
             + position_bonus
             + homepage_penalty
+            + media_shell_penalty
         )
 
     ranked = sorted(enumerate(hits), key=_score, reverse=True)
@@ -139,6 +165,7 @@ class WebSearchClient:
         query: str,
         *,
         max_results: int = 8,
+        safesearch: int | None = None,
     ) -> list[SearchHit]:
         """Run web search across configured backends and return ranked, deduplicated hits."""
         hits: list[SearchHit] = []
@@ -159,11 +186,15 @@ class WebSearchClient:
                     return
 
         if self._searxng_url:
-            searx_hits = await self._search_searxng(query, max_results=pool_limit)
+            searx_hits = await self._search_searxng(
+                query, max_results=pool_limit, safesearch=safesearch
+            )
             _add_hits(searx_hits)
 
         if len(hits) < max_results:
-            ddg_hits = await self._search_duckduckgo(query, max_results=pool_limit)
+            ddg_hits = await self._search_duckduckgo(
+                query, max_results=pool_limit, safesearch=safesearch
+            )
             _add_hits(ddg_hits)
 
         if not hits:
@@ -173,9 +204,18 @@ class WebSearchClient:
         ranked = _rank_search_hits(hits, query)
         return ranked[:max_results]
 
-    async def _search_searxng(self, query: str, *, max_results: int) -> list[SearchHit]:
+    async def _search_searxng(
+        self,
+        query: str,
+        *,
+        max_results: int,
+        safesearch: int | None = None,
+    ) -> list[SearchHit]:
         assert self._searxng_url is not None
         url = self._searxng_url.replace("<query>", quote(query))
+        if safesearch is not None and self._searxng_method != "POST" and "safesearch=" not in url:
+            sep = "&" if "?" in url else "?"
+            url = f"{url}{sep}safesearch={int(safesearch)}"
         headers = {
             "Accept": "application/json",
             "User-Agent": DEFAULT_USER_AGENT,
@@ -194,9 +234,12 @@ class WebSearchClient:
             for attempt in range(self._max_retries + 1):
                 try:
                     if self._searxng_method == "POST":
+                        post_data: dict[str, str] = {"q": query, "format": "json"}
+                        if safesearch is not None:
+                            post_data["safesearch"] = str(int(safesearch))
                         resp = await client.post(
                             url,
-                            data={"q": query, "format": "json"},
+                            data=post_data,
                             headers=headers,
                         )
                     else:
@@ -243,7 +286,13 @@ class WebSearchClient:
             )
         return results
 
-    async def _search_duckduckgo(self, query: str, *, max_results: int) -> list[SearchHit]:
+    async def _search_duckduckgo(
+        self,
+        query: str,
+        *,
+        max_results: int,
+        safesearch: int | None = None,
+    ) -> list[SearchHit]:
         owns_client = self._http_client is None
         client = self._http_client or httpx.AsyncClient(
             follow_redirects=True,
@@ -254,14 +303,19 @@ class WebSearchClient:
             },
         )
         try:
+            ddg_post_data: dict[str, str] = {"q": query, "kl": ""}
+            ddg_get_params: dict[str, str] = {"q": query}
+            if safesearch == 0:
+                ddg_post_data["kp"] = "-2"
+                ddg_get_params["kp"] = "-2"
             resp = await client.post(
                 "https://html.duckduckgo.com/html/",
-                data={"q": query, "kl": ""},
+                data=ddg_post_data,
             )
             if resp.status_code != 200 or "result" not in resp.text:
                 resp = await client.get(
                     "https://lite.duckduckgo.com/lite/",
-                    params={"q": query},
+                    params=ddg_get_params,
                 )
             resp.raise_for_status()
             html = resp.text

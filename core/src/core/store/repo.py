@@ -19,6 +19,8 @@ from core.schemas import (
     RunOptions,
     RunRecord,
     RunStatus,
+    TodoItem,
+    TodoStatus,
     UsageInfo,
 )
 from core.store.db import Database
@@ -105,23 +107,36 @@ class Repository:
         *,
         title: str | None = None,
         preset_id: str = "default",
+        incognito: bool = False,
     ) -> Conversation:
         now = _now_ms()
+        default_title = "Incognito Chat" if incognito else "New Chat"
         conv = Conversation(
             id=_new_id("conv"),
-            title=(title or "New Chat").strip() or "New Chat",
+            title=(title or default_title).strip() or default_title,
             preset_id=preset_id,
             created_at=now,
             updated_at=now,
             archived=False,
+            incognito=incognito,
         )
         async with self._db.write_lock:
             await self._db.conn.execute(
                 """
-                INSERT INTO conversations (id, title, preset_id, created_at, updated_at, archived)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO conversations (
+                    id, title, preset_id, created_at, updated_at, archived, incognito
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (conv.id, conv.title, conv.preset_id, conv.created_at, conv.updated_at, 0),
+                (
+                    conv.id,
+                    conv.title,
+                    conv.preset_id,
+                    conv.created_at,
+                    conv.updated_at,
+                    0,
+                    int(incognito),
+                ),
             )
             await self._db.conn.commit()
         return conv
@@ -143,10 +158,12 @@ class Repository:
             if fts_query:
                 sql = f"""
                     SELECT DISTINCT
-                        c.id, c.title, c.preset_id, c.created_at, c.updated_at, c.archived
+                        c.id, c.title, c.preset_id, c.created_at, c.updated_at,
+                        c.archived, c.incognito
                     FROM conversations c
                     LEFT JOIN messages_fts f ON f.conversation_id = c.id
-                    WHERE (c.title LIKE ? OR c.id IN (
+                    WHERE c.incognito = 0
+                    AND (c.title LIKE ? OR c.id IN (
                         SELECT conversation_id FROM messages_fts WHERE messages_fts MATCH ?
                     ))
                     {archived_clause}
@@ -156,18 +173,26 @@ class Repository:
                 params = [like_pattern, fts_query, limit, offset]
             else:
                 sql = f"""
-                    SELECT c.id, c.title, c.preset_id, c.created_at, c.updated_at, c.archived
+                    SELECT
+                        c.id, c.title, c.preset_id, c.created_at, c.updated_at,
+                        c.archived, c.incognito
                     FROM conversations c
-                    WHERE c.title LIKE ?
+                    WHERE c.incognito = 0 AND c.title LIKE ?
                     {archived_clause}
                     ORDER BY c.updated_at DESC
                     LIMIT ? OFFSET ?
                 """
                 params = [like_pattern, limit, offset]
         else:
-            where = "" if include_archived else "WHERE c.archived = 0"
+            where = (
+                "WHERE c.incognito = 0"
+                if include_archived
+                else "WHERE c.incognito = 0 AND c.archived = 0"
+            )
             sql = f"""
-                SELECT c.id, c.title, c.preset_id, c.created_at, c.updated_at, c.archived
+                SELECT
+                    c.id, c.title, c.preset_id, c.created_at, c.updated_at,
+                    c.archived, c.incognito
                 FROM conversations c
                 {where}
                 ORDER BY c.updated_at DESC
@@ -182,7 +207,7 @@ class Repository:
     async def get_conversation(self, conversation_id: str) -> Conversation | None:
         cursor = await self._db.conn.execute(
             """
-            SELECT id, title, preset_id, created_at, updated_at, archived
+            SELECT id, title, preset_id, created_at, updated_at, archived, incognito
             FROM conversations WHERE id = ?
             """,
             (conversation_id,),
@@ -235,7 +260,18 @@ class Repository:
             created_at=existing.created_at,
             updated_at=new_updated_at,
             archived=new_archived,
+            incognito=existing.incognito,
         )
+
+    async def purge_incognito_conversations(self) -> int:
+        """Delete all ephemeral incognito conversations and any associated rows."""
+        cursor = await self._db.conn.execute("SELECT id FROM conversations WHERE incognito = 1")
+        ids = [str(r["id"]) for r in await cursor.fetchall()]
+        purged = 0
+        for cid in ids:
+            if await self.delete_conversation(cid):
+                purged += 1
+        return purged
 
     async def delete_conversation(self, conversation_id: str) -> bool:
         """Permanently delete a conversation when manually requested by the user.
@@ -302,6 +338,12 @@ class Repository:
         plain_text = msg.plain_text()
 
         async with self._db.write_lock:
+            inc_cur = await self._db.conn.execute(
+                "SELECT incognito FROM conversations WHERE id = ?",
+                (msg.conversation_id,),
+            )
+            inc_row = await inc_cur.fetchone()
+            is_incognito = bool(inc_row["incognito"]) if inc_row is not None else False
             await self._db.conn.execute(
                 """
                 INSERT INTO messages
@@ -319,7 +361,8 @@ class Repository:
                     msg.created_at,
                 ),
             )
-            if plain_text:
+            # Never index incognito chat messages in FTS5 search!
+            if plain_text and not is_incognito:
                 await self._db.conn.execute(
                     """
                     INSERT INTO messages_fts (message_id, conversation_id, text_content)
@@ -540,6 +583,7 @@ class Repository:
             created_at=row["created_at"],
             updated_at=row["updated_at"],
             archived=bool(row["archived"]),
+            incognito=bool(row["incognito"]) if "incognito" in tuple(row.keys()) else False,
         )
 
     @staticmethod
@@ -576,3 +620,231 @@ class Repository:
                 (key, json.dumps(value)),
             )
             await self._db.conn.commit()
+
+    # ------------------------------------------------------------------
+    # Persistent per-conversation Todo List Manager
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _todo_emoji(status: TodoStatus) -> str:
+        if status == "done":
+            return "✅"
+        if status == "in_progress":
+            return "🔄"
+        return "⏳"
+
+    @staticmethod
+    def _row_to_todo(row: Any) -> TodoItem:
+        raw_status = str(row["status"] or "pending")
+        status: TodoStatus = (
+            "done"
+            if raw_status == "done" or bool(row["done"])
+            else ("in_progress" if raw_status == "in_progress" else "pending")
+        )
+        return TodoItem(
+            id=int(row["item_num"]),
+            conversation_id=str(row["conversation_id"]),
+            text=str(row["text"]),
+            status=status,
+            done=bool(row["done"]) or status == "done",
+            emoji=str(row["emoji"] or Repository._todo_emoji(status)),
+            notes=str(row["notes"] or ""),
+            source=str(row["source"] or "agent"),
+            created_at=int(row["created_at"]),
+            updated_at=int(row["updated_at"]),
+        )
+
+    async def list_todos(self, conversation_id: str) -> list[TodoItem]:
+        """Return all persisted todos for a conversation in insertion order."""
+        cursor = await self._db.conn.execute(
+            """
+            SELECT conversation_id, item_num, text, status, done, emoji,
+                   notes, source, created_at, updated_at
+            FROM conversation_todos
+            WHERE conversation_id = ?
+            ORDER BY item_num ASC
+            """,
+            (conversation_id,),
+        )
+        rows = await cursor.fetchall()
+        return [self._row_to_todo(row) for row in rows]
+
+    async def add_todos(
+        self,
+        conversation_id: str,
+        items: list[str],
+        *,
+        status: TodoStatus = "pending",
+        notes: str = "",
+        source: str = "agent",
+    ) -> list[TodoItem]:
+        """Append one or more todo items with sequential per-conversation numeric IDs."""
+        cleaned = [" ".join(str(x).split()).strip()[:500] for x in items if str(x).strip()]
+        if not cleaned:
+            return []
+        now = _now_ms()
+        done_int = 1 if status == "done" else 0
+        emoji = self._todo_emoji(status)
+        clean_notes = notes.strip()[:1000]
+        added: list[TodoItem] = []
+
+        async with self._db.write_lock:
+            cursor = await self._db.conn.execute(
+                """
+                SELECT COALESCE(MAX(item_num), 0) AS max_num
+                FROM conversation_todos
+                WHERE conversation_id = ?
+                """,
+                (conversation_id,),
+            )
+            row = await cursor.fetchone()
+            next_num = int(row["max_num"]) + 1 if row is not None else 1
+
+            for text in cleaned:
+                await self._db.conn.execute(
+                    """
+                    INSERT INTO conversation_todos (
+                        conversation_id, item_num, text, status, done, emoji,
+                        notes, source, created_at, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        conversation_id,
+                        next_num,
+                        text,
+                        status,
+                        done_int,
+                        emoji,
+                        clean_notes,
+                        source,
+                        now,
+                        now,
+                    ),
+                )
+                added.append(
+                    TodoItem(
+                        id=next_num,
+                        conversation_id=conversation_id,
+                        text=text,
+                        status=status,
+                        done=bool(done_int),
+                        emoji=emoji,
+                        notes=clean_notes,
+                        source=source,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
+                next_num += 1
+            await self._db.conn.commit()
+        return added
+
+    async def update_todos(
+        self,
+        conversation_id: str,
+        item_nums: list[int],
+        *,
+        status: TodoStatus | None = None,
+        done: bool | None = None,
+        text: str | None = None,
+        notes: str | None = None,
+    ) -> tuple[list[TodoItem], list[TodoItem], list[int]]:
+        """Update one or more todo items by per-conversation numeric ID.
+
+        Returns `(updated_items, unchanged_items, not_found_ids)`.
+        """
+        eff_status = status
+        if eff_status is None and done is not None:
+            eff_status = "done" if done else "pending"
+        now = _now_ms()
+
+        updated: list[TodoItem] = []
+        unchanged: list[TodoItem] = []
+        not_found: list[int] = []
+
+        async with self._db.write_lock:
+            for num in item_nums:
+                cursor = await self._db.conn.execute(
+                    """
+                    SELECT conversation_id, item_num, text, status, done, emoji,
+                           notes, source, created_at, updated_at
+                    FROM conversation_todos
+                    WHERE conversation_id = ? AND item_num = ?
+                    """,
+                    (conversation_id, num),
+                )
+                row = await cursor.fetchone()
+                if row is None:
+                    not_found.append(num)
+                    continue
+
+                current = self._row_to_todo(row)
+                new_status: TodoStatus = eff_status or current.status
+                new_done = new_status == "done"
+                new_emoji = self._todo_emoji(new_status)
+                new_text = (
+                    " ".join(text.split()).strip()[:500] if text is not None else current.text
+                )
+                new_notes = notes.strip()[:1000] if notes is not None else current.notes
+
+                if (
+                    new_status == current.status
+                    and new_done == current.done
+                    and new_text == current.text
+                    and new_notes == current.notes
+                ):
+                    unchanged.append(current)
+                    continue
+
+                await self._db.conn.execute(
+                    """
+                    UPDATE conversation_todos
+                    SET text = ?, status = ?, done = ?, emoji = ?, notes = ?, updated_at = ?
+                    WHERE conversation_id = ? AND item_num = ?
+                    """,
+                    (
+                        new_text,
+                        new_status,
+                        int(new_done),
+                        new_emoji,
+                        new_notes,
+                        now,
+                        conversation_id,
+                        num,
+                    ),
+                )
+                updated.append(
+                    current.model_copy(
+                        update={
+                            "text": new_text,
+                            "status": new_status,
+                            "done": new_done,
+                            "emoji": new_emoji,
+                            "notes": new_notes,
+                            "updated_at": now,
+                        }
+                    )
+                )
+            if updated:
+                await self._db.conn.commit()
+        return updated, unchanged, not_found
+
+    async def clear_todos(self, conversation_id: str, *, completed_only: bool = False) -> int:
+        """Delete completed todos (or all todos) for a conversation."""
+        async with self._db.write_lock:
+            if completed_only:
+                cursor = await self._db.conn.execute(
+                    """
+                    DELETE FROM conversation_todos
+                    WHERE conversation_id = ? AND (done = 1 OR status = 'done')
+                    """,
+                    (conversation_id,),
+                )
+            else:
+                cursor = await self._db.conn.execute(
+                    "DELETE FROM conversation_todos WHERE conversation_id = ?",
+                    (conversation_id,),
+                )
+            await self._db.conn.commit()
+            return int(cursor.rowcount or 0)

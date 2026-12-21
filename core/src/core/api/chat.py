@@ -17,13 +17,16 @@ from core.config import Settings
 from core.llm.ollama import OllamaClient, OllamaError
 from core.schemas import (
     ActiveRunInfo,
+    AddTodoRequest,
     CancelRunResponse,
     Conversation,
     ConversationDetail,
     CreateConversationRequest,
     HealthResponse,
     SendMessageRequest,
+    TodoListResponse,
     UpdateConversationRequest,
+    UpdateTodoRequest,
 )
 from core.store.repo import Repository
 
@@ -51,10 +54,10 @@ def _get_run_manager(request: Request) -> RunManager:
 def _derive_title(text: str) -> str:
     first_line = " ".join(text.strip().splitlines()).strip()
     lower = first_line.lower()
-    if lower.startswith("/search "):
-        first_line = first_line[8:].strip()
-    elif lower.startswith("/web "):
-        first_line = first_line[5:].strip()
+    for prefix in ("/search ", "/web ", "/archive ", "/memory ", "/mem ", "/media "):
+        if lower.startswith(prefix):
+            first_line = first_line[len(prefix) :].strip()
+            break
     if len(first_line) <= 60:
         return first_line or "New Chat"
     return first_line[:57].rstrip() + "..."
@@ -156,8 +159,17 @@ async def create_conversation(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Preset '{preset_id}' not found",
         )
-    conv = await repo.create_conversation(title=payload.title, preset_id=preset.id)
-    logger.info("Created conversation_id=%s preset_id=%s", conv.id, conv.preset_id)
+    conv = await repo.create_conversation(
+        title=payload.title,
+        preset_id=preset.id,
+        incognito=payload.incognito,
+    )
+    logger.info(
+        "Created conversation_id=%s preset_id=%s incognito=%s",
+        conv.id,
+        conv.preset_id,
+        conv.incognito,
+    )
     return conv
 
 
@@ -212,6 +224,111 @@ async def update_conversation(
     return updated
 
 
+@router.get("/conversations/{conversation_id}/todos", response_model=TodoListResponse)
+async def get_conversation_todos(
+    request: Request,
+    response: Response,
+    conversation_id: str,
+) -> TodoListResponse:
+    """List all persistent todo items for a conversation."""
+    response.headers["Cache-Control"] = "no-store"
+    repo = _get_repo(request)
+    conv = await repo.get_conversation(conversation_id)
+    if conv is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Conversation '{conversation_id}' not found",
+        )
+    items = await repo.list_todos(conversation_id)
+    return TodoListResponse.from_items(conversation_id, items)
+
+
+@router.post(
+    "/conversations/{conversation_id}/todos",
+    response_model=TodoListResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_conversation_todos(
+    request: Request,
+    conversation_id: str,
+    body: AddTodoRequest,
+) -> TodoListResponse:
+    """Add one or more persistent todo items to a conversation."""
+    repo = _get_repo(request)
+    conv = await repo.get_conversation(conversation_id)
+    if conv is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Conversation '{conversation_id}' not found",
+        )
+    raw_items = [body.items] if isinstance(body.items, str) else list(body.items)
+    await repo.add_todos(
+        conversation_id,
+        raw_items,
+        notes=body.notes,
+        source=body.source,
+    )
+    items = await repo.list_todos(conversation_id)
+    return TodoListResponse.from_items(conversation_id, items)
+
+
+@router.patch(
+    "/conversations/{conversation_id}/todos/{item_id}",
+    response_model=TodoListResponse,
+)
+async def update_conversation_todo(
+    request: Request,
+    conversation_id: str,
+    item_id: int,
+    body: UpdateTodoRequest,
+) -> TodoListResponse:
+    """Update status, text, or notes of a single todo item by numeric ID."""
+    repo = _get_repo(request)
+    conv = await repo.get_conversation(conversation_id)
+    if conv is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Conversation '{conversation_id}' not found",
+        )
+    _updated, _unchanged, not_found = await repo.update_todos(
+        conversation_id,
+        [item_id],
+        status=body.status,
+        done=body.done,
+        text=body.text,
+        notes=body.notes,
+    )
+    if not_found:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Todo item #{item_id} not found",
+        )
+    items = await repo.list_todos(conversation_id)
+    return TodoListResponse.from_items(conversation_id, items)
+
+
+@router.delete(
+    "/conversations/{conversation_id}/todos",
+    response_model=TodoListResponse,
+)
+async def clear_conversation_todos(
+    request: Request,
+    conversation_id: str,
+    completed_only: bool = Query(default=False),
+) -> TodoListResponse:
+    """Clear completed todos (or all todos) for a conversation."""
+    repo = _get_repo(request)
+    conv = await repo.get_conversation(conversation_id)
+    if conv is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Conversation '{conversation_id}' not found",
+        )
+    await repo.clear_todos(conversation_id, completed_only=completed_only)
+    items = await repo.list_todos(conversation_id)
+    return TodoListResponse.from_items(conversation_id, items)
+
+
 @router.delete(
     "/conversations/{conversation_id}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -228,6 +345,22 @@ async def delete_conversation(request: Request, conversation_id: str) -> None:
             detail=f"Conversation '{conversation_id}' not found",
         )
     logger.info("Deleted conversation_id=%s", conversation_id)
+
+
+@router.post(
+    "/conversations/{conversation_id}/purge",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def purge_incognito_conversation(request: Request, conversation_id: str) -> None:
+    """Beacon-friendly endpoint (`navigator.sendBeacon`) to wipe an incognito chat on close."""
+    repo = _get_repo(request)
+    run_manager = _get_run_manager(request)
+    conv = await repo.get_conversation(conversation_id)
+    if conv is None or not conv.incognito:
+        return
+    await run_manager.cancel_for_conversation(conversation_id)
+    await repo.delete_conversation(conversation_id)
+    logger.info("Purged incognito conversation_id=%s", conversation_id)
 
 
 @router.post("/conversations/{conversation_id}/messages")
@@ -277,7 +410,7 @@ async def send_message(
         parts=parts,
     )
 
-    if conv.title == "New Chat":
+    if conv.title == "New Chat" and not conv.incognito:
         plain = user_message.plain_text()
         if plain:
             await repo.update_conversation(conversation_id, title=_derive_title(plain))
@@ -290,6 +423,7 @@ async def send_message(
         system_prompt_override=body.system_prompt,
         options_override=body.options,
         think_override=body.think,
+        incognito=conv.incognito,
     )
 
     async def sse_generator() -> AsyncIterator[str]:

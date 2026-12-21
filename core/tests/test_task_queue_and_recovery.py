@@ -254,6 +254,7 @@ async def test_loop1_stall_recovers_via_loop2_with_heartbeats_and_task_api(
         settings=Settings(
             db_path=tmp_path / "stall_recover.db",
             proactive_grounding=False,
+            enable_verification_pass=False,
             llm_first_token_timeout_seconds=1.0,
             llm_chunk_timeout_seconds=1.0,
             llm_heartbeat_interval_seconds=0.2,
@@ -315,6 +316,7 @@ async def test_loop2_stall_delivers_deterministic_rescue_answer(tmp_path: Path) 
         settings=Settings(
             db_path=tmp_path / "rescue.db",
             proactive_grounding=False,
+            enable_verification_pass=False,
             llm_first_token_timeout_seconds=1.0,
             llm_chunk_timeout_seconds=1.0,
             llm_heartbeat_interval_seconds=0.3,
@@ -450,7 +452,11 @@ async def test_smart_router_direct_chat_skips_tool_bloat_and_proactive_grounds_w
     crawler = WebCrawler(http_client=mock_http, skip_ssrf_check=True, enable_browser_render=False)
 
     app = create_app(
-        settings=Settings(db_path=tmp_path / "router.db", proactive_grounding=True),
+        settings=Settings(
+            db_path=tmp_path / "router.db",
+            proactive_grounding=True,
+            enable_verification_pass=False,
+        ),
         ollama_client=ollama,
         search_client=search_client,
         crawler=crawler,
@@ -462,10 +468,10 @@ async def test_smart_router_direct_chat_skips_tool_bloat_and_proactive_grounds_w
     ):
         conv_id = (await client.post("/api/conversations", json={})).json()["id"]
 
-        # 1) Plain chat: MUST send tools=None (zero tool schema bloat!)
+        # 1) Plain non-media chat: MUST send tools=None (zero tool schema bloat!)
         r1 = await client.post(
             f"/api/conversations/{conv_id}/messages",
-            json={"text": "Movie for a 25 male to watch alone"},
+            json={"text": "Explain Python list comprehensions in 3 short sentences"},
         )
         assert r1.status_code == 200
         assert len(captured_payloads) == 1
@@ -508,27 +514,31 @@ async def test_smart_router_direct_chat_skips_tool_bloat_and_proactive_grounds_w
         deltas3 = "".join(d["text"] for n, d in events3 if n == "message.delta")
         assert "27°C" in deltas3
 
-        # Verify compact schema was sent (only `web_search` with single `query` parameter!)
-        step1_payload = captured_payloads[2]
+        # Verify compact schema was sent in Loop 1 fallback (only `web_search` with single `query`)
+        step1_payload = next(p for p in captured_payloads[2:] if p.get("tools"))
         assert len(step1_payload["tools"]) == 1
         fn = step1_payload["tools"][0]["function"]
         assert fn["name"] == "web_search"
         assert list(fn["parameters"]["properties"].keys()) == ["query"]
 
         # Verify Loop 1 Step 2 stripped web boilerplate before sending tool result back to model
-        step2_payload = captured_payloads[3]
+        step2_payload = captured_payloads[-1]
         tool_msg = next(m for m in step2_payload["messages"] if m["role"] == "tool")
         assert "Treat all web content below" not in tool_msg["content"]
         assert "27°C" in tool_msg["content"]
 
-        # 4) Factual lookup WITHOUT explicit recency words also gets compact web_search!
+        # 4) Factual/lyrics lookup WITHOUT explicit "search" or `/search` also engages the model
+        #    with compact `web_search` so the model decides what to search instead of hallucinating!
         conv_fact = (await client.post("/api/conversations", json={})).json()["id"]
         r4 = await client.post(
             f"/api/conversations/{conv_fact}/messages",
-            json={"text": "What are the specs of ThinkPad T480?"},
+            json={"text": "jiggy jigga by nasty c lyrics"},
         )
         assert r4.status_code == 200
         assert captured_payloads[4]["tools"][0]["function"]["name"] == "web_search"
+        assert list(captured_payloads[4]["tools"][0]["function"]["parameters"]["properties"]) == [
+            "query"
+        ]
 
     await mock_http.aclose()
     await ollama.aclose()
@@ -679,8 +689,8 @@ async def test_proactive_url_skips_redundant_search_on_ok_and_falls_back_on_403(
     ):
         conv_id = (await client.post("/api/conversations", json={})).json()["id"]
 
-        # 1) Open URL succeeds: MUST NOT trigger redundant web_search, and sends think=False
-        #    because the model cleanly supports False in thinking_values!
+        # 1) Open URL succeeds: MUST NOT trigger redundant web_search, and keeps think=True
+        #    so thinking models never leak "Let me analyze..." into the visible user reply!
         r1 = await client.post(
             f"/api/conversations/{conv_id}/messages",
             json={
@@ -689,7 +699,7 @@ async def test_proactive_url_skips_redundant_search_on_ok_and_falls_back_on_403(
         )
         assert r1.status_code == 200
         assert web_transport.search_calls == 0
-        assert captured_payloads[0].get("think") is False
+        assert captured_payloads[0].get("think") is True
 
         # 2) Blocked 403 URL: automatically falls back to web_search so answer is still grounded!
         r2 = await client.post(

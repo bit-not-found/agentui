@@ -37,6 +37,38 @@ def _message_char_cost(msg: Message) -> int:
     return max(total, 16)
 
 
+def _strip_prior_tool_noise(
+    history: list[Message],
+    *,
+    max_prior_assistant_chars: int = 900,
+) -> list[Message]:
+    """Keep prior user/assistant turns clean by dropping bulky tool rows from older turns.
+
+    Preserves the newest message untouched while stripping intermediate `role="tool"`
+    blobs and pure tool-call stubs from previous turns so multi-turn CPU prefill stays
+    3-5x faster and stale search outputs never pollute new queries.
+    """
+    if len(history) <= 1:
+        return list(history)
+    cleaned: list[Message] = []
+    for msg in history[:-1]:
+        if msg.role == "tool":
+            continue
+        if msg.role == "assistant":
+            text_parts = [p for p in msg.parts if isinstance(p, TextPart) and p.text.strip()]
+            if not text_parts:
+                # Skip pure tool-call-only assistant stub messages from earlier turns
+                continue
+            joined = "\n".join(p.text.strip() for p in text_parts)
+            if len(joined) > max_prior_assistant_chars:
+                joined = joined[:max_prior_assistant_chars].rstrip() + "..."
+            cleaned.append(msg.model_copy(update={"parts": [TextPart(text=joined)]}))
+            continue
+        cleaned.append(msg)
+    cleaned.append(history[-1])
+    return cleaned
+
+
 async def prepare_conversation_history(
     *,
     conversation_id: str,
@@ -45,15 +77,23 @@ async def prepare_conversation_history(
     window_messages: int = 8,
     max_chars: int = 4200,
     summary_max_chars: int = 900,
+    strip_prior_tools: bool = False,
+    max_prior_assistant_chars: int = 900,
 ) -> PreparedHistory:
     """Split a long conversation thread into a compact rolling summary + verbatim recent window."""
     if not history:
         return PreparedHistory(recent_messages=[], rolling_summary="", compacted_count=0)
 
+    working_history = (
+        _strip_prior_tool_noise(history, max_prior_assistant_chars=max_prior_assistant_chars)
+        if strip_prior_tools
+        else history
+    )
+
     # Walk backwards from the newest message (always keeping at least the newest message)
     kept_rev: list[Message] = []
     used_chars = 0
-    for msg in reversed(history):
+    for msg in reversed(working_history):
         cost = _message_char_cost(msg)
         if kept_rev and (len(kept_rev) >= window_messages or used_chars + cost > max_chars):
             break
@@ -65,8 +105,8 @@ async def prepare_conversation_history(
     while len(recent) > 1 and recent[0].role == "tool":
         recent.pop(0)
 
-    split_idx = len(history) - len(recent)
-    older = history[:split_idx]
+    split_idx = len(working_history) - len(recent)
+    older = working_history[:split_idx]
     if not older:
         return PreparedHistory(recent_messages=recent, rolling_summary="", compacted_count=0)
 

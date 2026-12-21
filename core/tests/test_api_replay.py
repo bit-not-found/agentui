@@ -327,7 +327,11 @@ async def test_chat_sse_persistence_and_no_content_in_info_logs(
         "http://127.0.0.1:11434",
         client=httpx.AsyncClient(base_url="http://127.0.0.1:11434", transport=transport),
     )
-    app = create_app(settings=Settings(db_path=db_file), ollama_client=ollama)
+    app = create_app(
+        settings=Settings(db_path=db_file),
+        ollama_client=ollama,
+        register_default_tools=False,
+    )
 
     secret_phrase = "SUPER_SECRET_USER_PROMPT_XYZ_999"
 
@@ -635,6 +639,7 @@ async def test_parallel_runs_and_detached_background_completion_with_replay(
     app = create_app(
         settings=Settings(db_path=tmp_path / "parallel.db", max_concurrent_llm_requests=2),
         ollama_client=ollama,
+        register_default_tools=False,
     )
 
     async with (
@@ -786,6 +791,7 @@ async def test_cpu_fifo_llm_queue_prevents_timeout_and_rejects_duplicate_chat_ru
             llm_first_token_timeout_seconds=1.0,
         ),
         ollama_client=ollama,
+        register_default_tools=False,
     )
 
     async with (

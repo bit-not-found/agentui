@@ -227,6 +227,8 @@ class HybridLatentEncoder:
         self._embedding_model = embedding_model.strip() if embedding_model else None
         self._fallback = HashLatentEncoder(dim=fallback_dim)
         self._ollama_failed = False
+        self.encode_calls: int = 0
+        self.texts_encoded: int = 0
 
     @property
     def active_encoder_id(self) -> str:
@@ -237,6 +239,8 @@ class HybridLatentEncoder:
     async def encode(self, texts: list[str]) -> list[EncodedVector]:
         if not texts:
             return []
+        self.encode_calls += 1
+        self.texts_encoded += len(texts)
 
         if self._ollama is not None and self._embedding_model and not self._ollama_failed:
             try:

@@ -23,6 +23,7 @@ from typing import Literal
 from core.agent.events import RunEvent
 
 TaskKind = Literal[
+    "orchestrate",
     "research_step",
     "tool_execution",
     "context_compact",

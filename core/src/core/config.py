@@ -51,6 +51,26 @@ class Settings(BaseSettings):
             "web/URL/recency queries (cuts 4B CPU latency by 4-8x)"
         ),
     )
+    enable_fast_orchestrator: bool = Field(
+        default=True,
+        description=(
+            "Run a short abstracted-thinking orchestrator pass with a compact catalog of "
+            "all enabled RAG/memory/web/media/council tools before answering complex turns"
+        ),
+    )
+    orchestrator_model: str | None = Field(
+        default=None,
+        description=(
+            "Optional fast model used exclusively for abstracted tool orchestration "
+            "(defaults to the active chat model with short hidden thinking)"
+        ),
+    )
+    orchestrator_timeout_seconds: float = Field(
+        default=40.0,
+        ge=2.0,
+        le=120.0,
+        description="Max wait for the abstracted thinking orchestrator pass before fallback",
+    )
     llm_first_token_timeout_seconds: float = Field(
         default=180.0,
         ge=1.0,
@@ -70,7 +90,7 @@ class Settings(BaseSettings):
         description="Status heartbeat interval while waiting for CPU prompt prefill",
     )
     history_tool_result_max_chars: int = Field(
-        default=1800,
+        default=2800,
         ge=400,
         le=16000,
         description="Max chars kept for latest tool result in Loop 1 context (older ones compact)",
@@ -105,20 +125,74 @@ class Settings(BaseSettings):
     vane_timeout_seconds: float = Field(default=60.0, ge=10.0, le=300.0)
     vane_system_instructions: str = Field(default="")
     synthesis_max_dossier_chars: int = Field(
-        default=2600,
+        default=4200,
         ge=800,
         le=64000,
         description=(
-            "CPU-safe char budget for Loop 2 model handoff brief (auto-tightened for >=3B "
-            "CPU models so prefill completes in ~35-55s; full pages stay stored in DB)"
+            "CPU-safe char budget for Loop 2 Chairperson unified source dossier "
+            "(keeps ALL distinct retrieved sources [1]..[N] visible with exact citation IDs)"
         ),
     )
     synthesis_disable_thinking: bool = Field(
+        default=False,
+        description=(
+            "Opt-in flag to force think=false during Loop 2 drafting. Defaults to False so "
+            "thinking-trained models keep reasoning inside the hidden thinking channel instead "
+            "of leaking 'Let me analyze...' monologue into the visible user reply."
+        ),
+    )
+    council_models: str = Field(
+        default="",
+        description=(
+            "Optional comma-separated local Ollama models for LLM Council (`consult_council`). "
+            "Leave empty to auto-select up to 3 installed local chat models sequentially."
+        ),
+    )
+    council_max_models: int = Field(default=3, ge=1, le=6)
+    council_timeout_seconds: float = Field(
+        default=180.0,
+        gt=5.0,
+        le=900.0,
+        description="Per-step / per-pass LLM timeout for deep-research Council members",
+    )
+    council_member_max_steps: int = Field(
+        default=6,
+        ge=2,
+        le=15,
+        description="Max autonomous research tool-calling steps per Council member",
+    )
+    council_member_timeout_seconds: float = Field(
+        default=420.0,
+        ge=30.0,
+        le=1800.0,
+        description="Total time budget for one Council member's deep research + academic essay",
+    )
+    council_total_timeout_seconds: float = Field(
+        default=1500.0,
+        ge=60.0,
+        le=3600.0,
+        description="End-to-end time budget for the full 3-model sequential Council meeting",
+    )
+    council_memory_dir: Path | None = Field(
+        default=None,
+        description=(
+            "Isolated base directory for per-member Council MEMORILLA DBs and private archives "
+            "(separate from normal user archive; defaults to <db_path.parent>/council_memory)"
+        ),
+    )
+    enable_verification_pass: bool = Field(
         default=True,
         description=(
-            "When the user did not explicitly set think=true, skip redundant hidden <think> "
-            "monologue during Loop 2 final drafting if the model supports think=false cleanly"
+            "Enable the 3-pass Sequential Council ('Higher-Arc Think') on web research turns: "
+            "Pass 1 initial findings (collapsible) -> Pass 2 independent fact-check & deeper "
+            "web search (collapsible) -> Pass 3 clean final answer."
         ),
+    )
+    verification_pass_timeout_seconds: float = Field(
+        default=75.0,
+        ge=5.0,
+        le=300.0,
+        description="Per-pass timeout for abstracted Pass 1 draft and Pass 2 fact-check audit",
     )
     searxng_url: str | None = Field(
         default="http://127.0.0.1:8888/search?format=json&q=<query>",
@@ -134,11 +208,11 @@ class Settings(BaseSettings):
         description="Optional self-hosted Crawl4AI base URL (e.g. http://127.0.0.1:11235)",
     )
     crawl4ai_api_token: str | None = Field(default=None)
-    web_search_max_results: int = Field(default=6, ge=1, le=20)
-    web_crawl_max_urls: int = Field(default=3, ge=1, le=12)
+    web_search_max_results: int = Field(default=8, ge=1, le=20)
+    web_crawl_max_urls: int = Field(default=4, ge=1, le=12)
     web_fetch_timeout_seconds: float = Field(default=6.0, gt=1.0, le=60.0)
     web_gather_deadline_seconds: float = Field(
-        default=9.0,
+        default=12.0,
         gt=2.0,
         le=60.0,
         description="Overall time budget for crawling web pages before handing off to the model",
@@ -155,12 +229,12 @@ class Settings(BaseSettings):
         ]
     )
     rag_max_chars: int = Field(
-        default=3200,
+        default=4000,
         ge=800,
         le=64000,
         description="Character budget for grounded RAG passages handed to the model",
     )
-    rag_top_k: int = Field(default=6, ge=1, le=20)
+    rag_top_k: int = Field(default=7, ge=1, le=20)
     rag_cache_ttl_fresh_seconds: int = Field(default=600, ge=60, le=86400)
     rag_cache_ttl_evergreen_seconds: int = Field(default=21600, ge=300, le=604800)
 
@@ -192,6 +266,21 @@ class Settings(BaseSettings):
             "(auto-tightened for >=3B CPU models to keep prefill fast)"
         ),
     )
+    memory_token_budget: int = Field(
+        default=260,
+        ge=80,
+        le=2000,
+        description=(
+            "Strict fixed token budget for MEMORILLA learned memory tokens regardless of "
+            "how large the document collection grows"
+        ),
+    )
+    memory_slot_count: int = Field(
+        default=5,
+        ge=2,
+        le=8,
+        description="Number of learned query-dependent MEMORILLA cross-attention slots",
+    )
     memory_recall_top_k: int = Field(default=5, ge=1, le=20)
     history_window_messages: int = Field(
         default=8,
@@ -211,6 +300,31 @@ class Settings(BaseSettings):
         default_factory=lambda: [REPO_ROOT / "data"],
         description="Directories the built-in read_file tool is permitted to read",
     )
+
+    # Local uploaded & exported files storage directory
+    files_dir: Path | None = Field(
+        default=None,
+        description="Directory for uploaded & exported files (defaults to <db_path.parent>/files)",
+    )
+    max_upload_mb: int = Field(
+        default=25,
+        ge=1,
+        le=250,
+        description="Maximum single uploaded file size in megabytes",
+    )
+
+    # Agent Skills discovery directories (PLAN.md section 9)
+    skills_dirs: list[Path] = Field(
+        default_factory=lambda: [REPO_ROOT / "skills"],
+        description="Directories scanned for Agent Skills folders containing SKILL.md",
+    )
+
+    # Optional local Media Curator app base URL (used by the media-curator skill tools)
+    media_curator_url: str = Field(
+        default="http://100.68.238.45:3000",
+        description="Local Media Curator base URL (movies/TV via flixhq, anime via curd, YouTube)",
+    )
+    media_curator_timeout_seconds: float = Field(default=10.0, gt=1.0, le=60.0)
 
     default_system_prompt: str | None = Field(
         default=None,
@@ -237,6 +351,24 @@ class Settings(BaseSettings):
         if self.db_path == Path(":memory:"):
             return REPO_ROOT / "data" / "knowledge"
         return self.db_path.parent / "knowledge"
+
+    @property
+    def resolved_council_memory_dir(self) -> Path:
+        """Isolated directory for per-member Council MEMORILLA DBs and private archives."""
+        if self.council_memory_dir is not None:
+            return self.council_memory_dir
+        if self.db_path == Path(":memory:"):
+            return REPO_ROOT / "data" / "council_memory"
+        return self.db_path.parent / "council_memory"
+
+    @property
+    def resolved_files_dir(self) -> Path:
+        """Directory storing uploaded user files and generated/exported documents."""
+        if self.files_dir is not None:
+            return self.files_dir
+        if self.db_path == Path(":memory:"):
+            return REPO_ROOT / "data" / "files"
+        return self.db_path.parent / "files"
 
 
 def get_settings() -> Settings:

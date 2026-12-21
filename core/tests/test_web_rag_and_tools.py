@@ -663,3 +663,65 @@ async def test_fetch_url_returns_full_untruncated_page_and_preserves_list_wrappe
 
     await http.aclose()
     await db.close()
+
+
+def test_extract_br_lyrics_div_deprioritizes_media_shells_and_rejects_stub_archives() -> None:
+    """`<br>`-separated lyric divs extract cleanly, media players rank low, stubs don't archive."""
+    from core.rag.search import SearchHit, _rank_search_hits
+    from core.tools.native import _is_archivable_page
+
+    # 1) Real-world lyrics HTML: nav <li> stubs + <br>-separated verses inside a div with nested div
+    lyrics_html = """
+    <html><head><title>Jiggy Jigga Lyrics - Example</title></head><body>
+      <ul><li>top 50 lyrics</li><li>top 50 artists</li></ul>
+      <div class="lyric">
+        I ain't no celebrity, they don't know me they know the music<br>
+        I was never a good student, look at what I do with the booth<br>
+        Came straight out of Durban with the Strings and Bling sound<br>
+        Every single verse hits harder when the beat drops down<br>
+        <div class="tiny-badge">Verified</div>
+        Hands up in the air when the chorus comes back around<br>
+      </div>
+    </body></html>
+    """
+    page = extract_html("https://lyrics.example.com/nasty-c/jiggy-jigga", lyrics_html)
+    assert "they know the music" in page.text
+    assert "Strings and Bling" in page.text
+    assert page.word_count >= 35
+    assert _is_archivable_page(page) is True
+
+    # 2) Thin YouTube / copyright stub MUST NOT be archived into Memorilla!
+    yt_stub = extract_html(
+        "https://www.youtube.com/watch?v=abc123",
+        (
+            "<html><head><title>Song [Lyrics]</title></head>"
+            "<body><p>© 2026 Google LLC</p></body></html>"
+        ),
+    )
+    assert _is_archivable_page(yt_stub) is False
+
+    # 3) Search ranking puts readable text/lyrics pages ABOVE YouTube / Spotify / Apple Music
+    hits = [
+        SearchHit(
+            url="https://www.youtube.com/watch?v=123",
+            title="Nasty C - Jiggy Jigga Lyrics",
+            snippet="Nasty C Jiggy Jigga lyrics video",
+        ),
+        SearchHit(
+            url="https://open.spotify.com/track/4aHWZO",
+            title="Jiggy Jigga - Nasty C - Spotify",
+            snippet="Listen to Jiggy Jigga on Spotify",
+        ),
+        SearchHit(
+            url="https://music.apple.com/song/jiggy-jigga/1402615130",
+            title="Jiggy Jigga - Song with Lyrics by Nasty C - Apple Music",
+            snippet="Strings and Bling",
+        ),
+        SearchHit(
+            url="https://www.lyricsify.com/lyrics/nasty-c/jiggy-jigga",
+            title="Nasty C - Jiggy Jigga Lyrics",
+            snippet="I ain't no celebrity they don't know me they know the music",
+        ),
+    ]
+    ranked = _rank_search_hits(hits, "Nasty C Jiggy Jigga lyrics")
+    assert ranked[0].url == "https://www.lyricsify.com/lyrics/nasty-c/jiggy-jigga"

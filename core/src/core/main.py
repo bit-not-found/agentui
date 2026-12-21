@@ -17,21 +17,30 @@ from core import __version__
 from core.agent.approvals import ApprovalManager
 from core.agent.loop import RunManager
 from core.api.chat import router as chat_router
+from core.api.files import router as files_router
 from core.api.memory import router as memory_router
 from core.api.models import router as models_router
+from core.api.skills import router as skills_router
 from core.api.tools import router as tools_router
 from core.config import Settings, get_settings
+from core.files.storage import FileStore
 from core.llm.models import ModelManager
 from core.llm.ollama import OllamaClient
+from core.memory.council_memory import CouncilMemberMemoryPool
 from core.memory.encoder import HybridLatentEncoder
 from core.memory.store import MemoryStore
 from core.rag.crawler import WebCrawler
 from core.rag.retriever import WebRagStore
 from core.rag.search import WebSearchClient
+from core.skills.runtime import SkillRegistry, register_skill_tools
 from core.store.db import Database
 from core.store.repo import Repository
+from core.tools.council import register_council_tool
+from core.tools.documents import register_document_tools
+from core.tools.media_curator import MediaCuratorClient, register_media_curator_tools
 from core.tools.native import register_native_tools
 from core.tools.registry import ToolRegistry
+from core.tools.todo import register_todo_tools
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -51,6 +60,7 @@ def create_app(
     ollama_client: OllamaClient | None = None,
     search_client: WebSearchClient | None = None,
     crawler: WebCrawler | None = None,
+    media_client: MediaCuratorClient | None = None,
     register_default_tools: bool = True,
 ) -> FastAPI:
     """Create and wire the FastAPI application.
@@ -71,6 +81,12 @@ def create_app(
                 "Recovered %d orphaned running run(s) from prior process",
                 orphaned,
             )
+        purged_inc = await repo.purge_incognito_conversations()
+        if purged_inc:
+            logging.getLogger(__name__).info(
+                "Purged %d ephemeral incognito conversation(s) on startup",
+                purged_inc,
+            )
         await repo.ensure_default_preset(
             default_model=cfg.default_model,
             default_num_ctx=cfg.default_num_ctx,
@@ -89,22 +105,55 @@ def create_app(
             knowledge_dir=cfg.resolved_knowledge_dir,
             encoder=latent_encoder,
         )
+        council_memory_pool = CouncilMemberMemoryPool(
+            cfg.resolved_council_memory_dir,
+            encoder=latent_encoder,
+        )
         model_manager = ModelManager(ollama)
+        active_search_client = search_client or WebSearchClient(
+            searxng_url=cfg.searxng_url,
+            timeout_seconds=cfg.web_fetch_timeout_seconds,
+        )
         web_crawler = crawler or WebCrawler(
             crawl4ai_url=cfg.crawl4ai_url,
             crawl4ai_api_token=cfg.crawl4ai_api_token,
             timeout_seconds=cfg.web_fetch_timeout_seconds,
         )
         registry = ToolRegistry()
+        file_store = FileStore(db, cfg.resolved_files_dir, max_upload_mb=cfg.max_upload_mb)
+        skills_state_path = cfg.db_path.expanduser().resolve().parent / "skills_state.json"
+        skill_registry = SkillRegistry(cfg.skills_dirs, state_path=skills_state_path)
+        active_media_client: MediaCuratorClient | None = media_client
         if register_default_tools:
             register_native_tools(
                 registry,
                 settings=cfg,
                 rag_store=rag_store,
                 memory_store=memory_store,
-                search_client=search_client,
+                search_client=active_search_client,
                 crawler=web_crawler,
             )
+            register_document_tools(registry, file_store=file_store)
+            register_todo_tools(registry, repo=repo)
+            register_council_tool(
+                registry,
+                settings=cfg,
+                ollama=ollama,
+                model_manager=model_manager,
+                search_client=active_search_client,
+                crawler=web_crawler,
+                council_memory_pool=council_memory_pool,
+            )
+            register_skill_tools(registry, skill_registry)
+            if skill_registry.get("media-curator") is not None or media_client is not None:
+                active_media_client = register_media_curator_tools(
+                    registry,
+                    settings=cfg,
+                    memory_store=memory_store,
+                    crawler=web_crawler,
+                    search_client=search_client,
+                    media_client=media_client,
+                )
         approvals = ApprovalManager()
         run_manager = RunManager(
             settings=cfg,
@@ -114,6 +163,8 @@ def create_app(
             registry=registry,
             approvals=approvals,
             memory_store=memory_store,
+            skill_registry=skill_registry,
+            file_store=file_store,
         )
 
         app.state.settings = cfg
@@ -121,10 +172,14 @@ def create_app(
         app.state.repo = repo
         app.state.rag_store = rag_store
         app.state.memory_store = memory_store
+        app.state.council_memory_pool = council_memory_pool
         app.state.crawler = web_crawler
         app.state.ollama = ollama
         app.state.model_manager = model_manager
         app.state.registry = registry
+        app.state.skill_registry = skill_registry
+        app.state.file_store = file_store
+        app.state.media_client = active_media_client
         app.state.approvals = approvals
         app.state.run_manager = run_manager
 
@@ -132,8 +187,13 @@ def create_app(
             yield
         finally:
             await run_manager.cancel_all()
+            await repo.purge_incognito_conversations()
+            await file_store.purge_incognito_files()
             if ollama_client is None:
                 await ollama.aclose()
+            if media_client is None and active_media_client is not None:
+                await active_media_client.aclose()
+            await council_memory_pool.close_all()
             await db.close()
 
     app = FastAPI(
@@ -176,6 +236,8 @@ def create_app(
     app.include_router(models_router)
     app.include_router(tools_router)
     app.include_router(memory_router)
+    app.include_router(skills_router)
+    app.include_router(files_router)
 
     @app.get("/", include_in_schema=False)
     @app.get("/spike", include_in_schema=False)

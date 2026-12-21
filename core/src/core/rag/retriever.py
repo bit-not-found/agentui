@@ -427,45 +427,62 @@ class WebRagStore:
 
         scored.sort(key=lambda triple: triple[0], reverse=True)
 
-        # Enforce domain diversity, content deduplication, and strict char budget
+        # Two-pass breadth-first domain diversity + source-level citation IDs:
+        # Pass 1 picks the single best passage from each distinct domain so one verbose
+        # article (e.g. indiewire.com) never crowds out MyAnimeList/Reddit/news sources.
+        # Pass 2 fills any remaining slots up to `max_per_domain`.
         selected: list[RetrievedPassage] = []
         domain_counts: dict[str, int] = {}
         seen_content: set[str] = set()
+        seen_ids: set[str] = set()
+        url_to_cid: dict[str, int] = {}
         used_chars = 0
 
-        for score, _matched, row in scored:
-            if len(selected) >= top_k:
-                break
-            domain = str(row["domain"])
-            if domain_counts.get(domain, 0) >= max_per_domain:
-                continue
+        def _try_select(cap_per_domain: int) -> None:
+            nonlocal used_chars
+            for score, _matched, row in scored:
+                if len(selected) >= top_k:
+                    break
+                chunk_id = str(row["id"])
+                if chunk_id in seen_ids:
+                    continue
+                domain = str(row["domain"])
+                if domain_counts.get(domain, 0) >= cap_per_domain:
+                    continue
 
-            content = str(row["content"]).strip()
-            fingerprint = content[:140].lower()
-            if fingerprint in seen_content:
-                continue
+                content = str(row["content"]).strip()
+                fingerprint = content[:140].lower()
+                if fingerprint in seen_content:
+                    continue
 
-            projected = used_chars + len(content) + len(str(row["title"])) + 120
-            if selected and projected > max_chars:
-                continue
+                projected = used_chars + len(content) + len(str(row["title"])) + 120
+                if selected and projected > max_chars:
+                    continue
 
-            seen_content.add(fingerprint)
-            domain_counts[domain] = domain_counts.get(domain, 0) + 1
-            used_chars = projected
-            selected.append(
-                RetrievedPassage(
-                    citation_id=len(selected) + 1,
-                    url=str(row["url"]),
-                    domain=domain,
-                    title=str(row["title"]),
-                    heading=str(row["heading"]),
-                    content=content,
-                    published_at=str(row["published_at"]) if row["published_at"] else None,
-                    fetched_at=int(row["fetched_at"]),
-                    score=score,
-                    is_snippet=bool(row["is_snippet"]),
+                url = str(row["url"])
+                cid = url_to_cid.setdefault(url, len(url_to_cid) + 1)
+                seen_ids.add(chunk_id)
+                seen_content.add(fingerprint)
+                domain_counts[domain] = domain_counts.get(domain, 0) + 1
+                used_chars = projected
+                selected.append(
+                    RetrievedPassage(
+                        citation_id=cid,
+                        url=url,
+                        domain=domain,
+                        title=str(row["title"]),
+                        heading=str(row["heading"]),
+                        content=content,
+                        published_at=str(row["published_at"]) if row["published_at"] else None,
+                        fetched_at=int(row["fetched_at"]),
+                        score=score,
+                        is_snippet=bool(row["is_snippet"]),
+                    )
                 )
-            )
+
+        _try_select(1)
+        if len(selected) < top_k and max_per_domain > 1:
+            _try_select(max_per_domain)
 
         return selected
 

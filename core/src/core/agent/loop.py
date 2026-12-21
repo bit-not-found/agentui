@@ -27,12 +27,29 @@ from urllib.parse import urlparse
 import httpx
 
 from core.agent.approvals import ApprovalManager
+from core.agent.council_pipeline import (
+    build_council_pass_payload,
+    build_pass1_draft_messages,
+    build_pass2_audit_messages,
+    parse_pass2_audit,
+)
 from core.agent.events import RunEvent
 from core.agent.history import prepare_conversation_history
-from core.agent.prompts import build_synthesis_system_prompt, build_system_prompt
-from core.agent.router import route_user_turn
+from core.agent.orchestrator import (
+    OrchestratorPlan,
+    build_orchestrator_messages,
+    build_orchestrator_payload,
+    parse_orchestrator_plan,
+)
+from core.agent.prompts import (
+    build_council_chairperson_prompt,
+    build_synthesis_system_prompt,
+    build_system_prompt,
+)
+from core.agent.router import ProactiveCall, route_user_turn
 from core.agent.task_queue import AgentTask, RunTaskQueue, run_heartbeat_loop
 from core.config import Settings
+from core.files.storage import FileStore, format_size_bytes
 from core.llm.adapter import (
     ParsedToolCall,
     build_chat_payload,
@@ -41,13 +58,21 @@ from core.llm.adapter import (
 )
 from core.llm.models import ModelManager
 from core.llm.ollama import OllamaClient, OllamaError
+from core.memory.slots import MemorillaReadout
 from core.memory.store import (
     MemoryStore,
-    format_memory_context,
     is_memory_overview_query,
 )
+from core.rag.query_analyzer import (
+    build_followup_search_query,
+    decompose_search_queries,
+    get_datetime_context,
+)
 from core.schemas import (
+    AgentStagePart,
     CitationPart,
+    FilePart,
+    MediaPart,
     Message,
     MessagePart,
     Preset,
@@ -58,9 +83,12 @@ from core.schemas import (
     ToolResultPart,
     UsageInfo,
 )
+from core.skills.runtime import SkillRegistry
 from core.store.repo import Repository
 from core.tools.base import ToolContext, ToolResult
+from core.tools.media_curator import extract_recommended_entries_from_prose
 from core.tools.registry import ToolRegistry
+from core.tools.todo import format_todo_list
 
 logger = logging.getLogger(__name__)
 
@@ -82,12 +110,113 @@ class _StreamedStepResult:
     usage: UsageInfo | None
 
 
+_UNFULFILLED_SEARCH_TEXT_RE = re.compile(
+    r"\b("
+    r"(?:i'?ll|i\s+will|let\s+me|going\s+to)\s+"
+    r"(?:search|look\s+up|check\s+online|fetch|gather|find|query|start\s+with\s+the\s+search)"
+    r"|searching\s+(?:the\s+web|online|for\s+the\s+latest)"
+    r"|let\s+me\s+start\s+with\s+(?:the\s+)?search"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_UNFULFILLED_SEARCH_THINK_RE = re.compile(
+    r"\b("
+    r"let\s+me\s+start\s+with\s+the\s+search"
+    r"|perform\s+a\s+(?:comprehensive\s+)?(?:live\s+)?web\s+search"
+    r"|call\s+(?:the\s+)?`?web_search`?"
+    r"|use\s+(?:the\s+)?`?web_search`?\s+tool"
+    r"|i'?ll\s+search\s+for"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _is_unfulfilled_search_stub(text: str, thinking: str = "") -> bool:
+    """Detect when Stage 1 announces a search without emitting a tool call."""
+    cleaned = " ".join(text.split()).strip()
+    if len(cleaned) > 450:
+        return False
+    if cleaned and _UNFULFILLED_SEARCH_TEXT_RE.search(cleaned):
+        return True
+    return bool(
+        len(cleaned) <= 220
+        and thinking
+        and _UNFULFILLED_SEARCH_THINK_RE.search(thinking)
+        and (not cleaned or len(cleaned.split()) <= 28)
+    )
+
+
+class _ThinkTagSplitter:
+    """Route literal `<think>...</think>` tags inside `content` into the thinking channel.
+
+    Some local thinking GGUFs emit inline `<think>...</think>` inside `message.content`.
+    This streaming state machine strips those tags from visible output and routes their body
+    to `thinking.delta` so reasoning NEVER leaks into the user's answer.
+    """
+
+    _OPEN = "<think>"
+    _CLOSE = "</think>"
+
+    def __init__(self) -> None:
+        self._in_think = False
+        self._buf = ""
+
+    def feed(self, chunk: str) -> tuple[str, str]:
+        """Consume a text delta and return `(visible_text, thinking_text)`."""
+        self._buf += chunk
+        vis: list[str] = []
+        thk: list[str] = []
+        while self._buf:
+            if self._in_think:
+                idx = self._buf.find(self._CLOSE)
+                if idx != -1:
+                    thk.append(self._buf[:idx])
+                    self._buf = self._buf[idx + len(self._CLOSE) :]
+                    self._in_think = False
+                else:
+                    keep = len(self._CLOSE) - 1
+                    if len(self._buf) > keep:
+                        thk.append(self._buf[:-keep])
+                        self._buf = self._buf[-keep:]
+                    break
+            else:
+                idx = self._buf.find(self._OPEN)
+                if idx != -1:
+                    vis.append(self._buf[:idx])
+                    self._buf = self._buf[idx + len(self._OPEN) :]
+                    self._in_think = True
+                else:
+                    # Only buffer trailing chars if they could be a partial `<think>` prefix!
+                    lt_idx = self._buf.rfind("<")
+                    if lt_idx != -1 and self._OPEN.startswith(self._buf[lt_idx:]):
+                        if lt_idx > 0:
+                            vis.append(self._buf[:lt_idx])
+                            self._buf = self._buf[lt_idx:]
+                    else:
+                        vis.append(self._buf)
+                        self._buf = ""
+                    break
+        return "".join(vis), "".join(thk)
+
+    def flush(self) -> tuple[str, str]:
+        rem = self._buf
+        self._buf = ""
+        if not rem:
+            return "", ""
+        return ("", rem) if self._in_think else (rem, "")
+
+
 @dataclass
 class ActiveRun:
     """In-flight background run state with multi-subscriber SSE replay and clean cancellation."""
 
     run_id: str
     conversation_id: str
+    incognito: bool = False
+    model: str = ""
+    num_ctx: int = 4096
+    think_override: bool | None = None
     cancel_event: asyncio.Event = field(default_factory=asyncio.Event)
     task: asyncio.Task[None] | None = None
     upstream_response: httpx.Response | None = None
@@ -158,6 +287,8 @@ class RunManager:
         registry: ToolRegistry,
         approvals: ApprovalManager,
         memory_store: MemoryStore | None = None,
+        skill_registry: SkillRegistry | None = None,
+        file_store: FileStore | None = None,
     ) -> None:
         self._settings = settings
         self._repo = repo
@@ -166,6 +297,8 @@ class RunManager:
         self._registry = registry
         self._approvals = approvals
         self._memory_store = memory_store
+        self._skill_registry = skill_registry
+        self._file_store = file_store
         self._max_llm_slots = max(1, settings.max_concurrent_llm_requests)
         self._llm_active_runs: set[str] = set()
         self._llm_waiters: list[tuple[ActiveRun, asyncio.Event]] = []
@@ -181,8 +314,12 @@ class RunManager:
                 return run
         return None
 
-    def list_active_runs(self) -> list[ActiveRun]:
-        return [r for r in self._active_runs.values() if not r.finished]
+    def list_active_runs(self, *, include_incognito: bool = False) -> list[ActiveRun]:
+        return [
+            r
+            for r in self._active_runs.values()
+            if not r.finished and (include_incognito or not r.incognito)
+        ]
 
     def get_run_tasks(self, run_id: str) -> list[dict[str, object]] | None:
         """Return live or recently completed tasks for a run."""
@@ -270,10 +407,15 @@ class RunManager:
         system_prompt_override: str | None = None,
         options_override: RunOptions | None = None,
         think_override: bool | None = None,
+        incognito: bool = False,
     ) -> tuple[str, AsyncIterator[RunEvent]]:
         """Spawn a detached background run task and return `(run_id, event_stream)`."""
         run_id = f"run_{uuid.uuid4().hex[:16]}"
-        active = ActiveRun(run_id=run_id, conversation_id=conversation_id)
+        active = ActiveRun(
+            run_id=run_id,
+            conversation_id=conversation_id,
+            incognito=incognito,
+        )
         self._active_runs[run_id] = active
         stream = self._make_subscriber_stream(active)
 
@@ -415,6 +557,7 @@ class RunManager:
         chunk_timeout: float | None = None,
         text_sink: list[str],
         thinking_sink: list[str],
+        contain_in_stage1: bool = False,
     ) -> _StreamedStepResult:
         """Stream one Ollama chat step with FIFO queueing, prefill heartbeat, and watchdogs."""
         ft_timeout = first_token_timeout or self._settings.llm_first_token_timeout_seconds
@@ -441,6 +584,7 @@ class RunManager:
         collected_calls: list[ParsedToolCall] = []
         final_usage: UsageInfo | None = None
         received_any = False
+        tag_splitter = _ThinkTagSplitter()
 
         def _on_response_open(resp: httpx.Response) -> None:
             active.upstream_response = resp
@@ -480,8 +624,23 @@ class RunManager:
                     await emit(RunEvent.thinking_delta(parsed.thinking_delta))
 
                 if parsed.text_delta:
-                    text_sink.append(parsed.text_delta)
-                    await emit(RunEvent.message_delta(parsed.text_delta))
+                    vis_delta, inline_think = tag_splitter.feed(parsed.text_delta)
+                    if inline_think:
+                        thinking_sink.append(inline_think)
+                        await emit(RunEvent.thinking_delta(inline_think))
+                    if vis_delta:
+                        text_sink.append(vis_delta)
+                        if contain_in_stage1:
+                            await emit(
+                                RunEvent.agent_stage(
+                                    stage="research",
+                                    title="Stage 1 · Research Agent",
+                                    text=vis_delta,
+                                    done=False,
+                                )
+                            )
+                        else:
+                            await emit(RunEvent.message_delta(vis_delta))
 
                 if parsed.tool_calls:
                     for call in parsed.tool_calls:
@@ -494,9 +653,45 @@ class RunManager:
                             )
                         )
 
-                if parsed.done and parsed.usage is not None:
-                    final_usage = parsed.usage
-                    await emit(RunEvent.usage(final_usage))
+                if parsed.done:
+                    tail_vis, tail_think = tag_splitter.flush()
+                    if tail_think:
+                        thinking_sink.append(tail_think)
+                        await emit(RunEvent.thinking_delta(tail_think))
+                    if tail_vis:
+                        text_sink.append(tail_vis)
+                        if contain_in_stage1:
+                            await emit(
+                                RunEvent.agent_stage(
+                                    stage="research",
+                                    title="Stage 1 · Research Agent",
+                                    text=tail_vis,
+                                    done=False,
+                                )
+                            )
+                        else:
+                            await emit(RunEvent.message_delta(tail_vis))
+                    if parsed.usage is not None:
+                        final_usage = parsed.usage
+                        await emit(RunEvent.usage(final_usage))
+
+            tail_vis, tail_think = tag_splitter.flush()
+            if tail_think:
+                thinking_sink.append(tail_think)
+                await emit(RunEvent.thinking_delta(tail_think))
+            if tail_vis:
+                text_sink.append(tail_vis)
+                if contain_in_stage1:
+                    await emit(
+                        RunEvent.agent_stage(
+                            stage="research",
+                            title="Stage 1 · Research Agent",
+                            text=tail_vis,
+                            done=False,
+                        )
+                    )
+                else:
+                    await emit(RunEvent.message_delta(tail_vis))
         finally:
             first_chunk_event.set()
             heartbeat_task.cancel()
@@ -511,6 +706,214 @@ class RunManager:
             tool_calls=collected_calls,
             usage=final_usage,
         )
+
+    async def _run_orchestrator_pass(
+        self,
+        *,
+        active: ActiveRun,
+        model: str,
+        effective_num_ctx: int,
+        think_override: bool | None,
+        user_question: str,
+        all_tools: list[Any],
+        memory_context: str,
+        recent_turn_hint: str,
+        emit: Callable[[RunEvent], Any],
+        task_queue: RunTaskQueue,
+    ) -> tuple[OrchestratorPlan | None, int, str]:
+        """Run a short abstracted-thinking orchestrator pass before the Chairperson agent."""
+        t0 = time.monotonic()
+        orch_model = self._settings.orchestrator_model or model
+        orch_caps = await self._model_manager.get_capabilities(orch_model)
+        orch_messages = build_orchestrator_messages(
+            user_question=user_question,
+            all_tools=all_tools,
+            memory_context="" if active.incognito else memory_context,
+            recent_turn_hint=recent_turn_hint,
+            timezone_name=self._settings.timezone,
+            incognito=active.incognito,
+        )
+        orch_payload = build_orchestrator_payload(
+            model=orch_model,
+            messages=orch_messages,
+            caps=orch_caps,
+            default_num_ctx=effective_num_ctx,
+            default_keep_alive=self._settings.default_keep_alive,
+            think_override=think_override,
+        )
+
+        orch_task = task_queue.enqueue(
+            kind="orchestrate",
+            title=f"Plan & orchestrate ({len(all_tools)} tools)",
+        )
+        await task_queue.start(orch_task, detail="Thinking briefly & choosing tools")
+
+        slot_acquired = await self._acquire_llm_slot(active)
+        if not slot_acquired or active.cancel_event.is_set():
+            raise asyncio.CancelledError()
+
+        chunks_buf: list[str] = []
+        think_buf: list[str] = []
+        tag_splitter = _ThinkTagSplitter()
+
+        def _on_response_open(resp: httpx.Response) -> None:
+            active.upstream_response = resp
+
+        stream_gen = self._ollama.chat_stream(
+            orch_payload,
+            on_response_open=_on_response_open,
+        )
+        timeout = self._settings.orchestrator_timeout_seconds
+        try:
+            async with asyncio.timeout(timeout):
+                async for raw_chunk in stream_gen:
+                    if active.cancel_event.is_set():
+                        await active.close_upstream()
+                        raise asyncio.CancelledError()
+                    parsed = parse_chat_chunk(raw_chunk)
+                    if parsed.error:
+                        raise OllamaError(parsed.error, status_code=400, code="ollama_error")
+                    if parsed.thinking_delta:
+                        think_buf.append(parsed.thinking_delta)
+                    if parsed.text_delta:
+                        vis, in_thk = tag_splitter.feed(parsed.text_delta)
+                        if in_thk:
+                            think_buf.append(in_thk)
+                        if vis:
+                            chunks_buf.append(vis)
+            tail_vis, tail_thk = tag_splitter.flush()
+            if tail_thk:
+                think_buf.append(tail_thk)
+            if tail_vis:
+                chunks_buf.append(tail_vis)
+        except TimeoutError:
+            dur_ms = int((time.monotonic() - t0) * 1000)
+            await task_queue.finish(
+                orch_task, status="timed_out", detail=f"Fallback after {dur_ms}ms"
+            )
+            return None, dur_ms, ""
+        except (OllamaError, httpx.HTTPError) as exc:
+            dur_ms = int((time.monotonic() - t0) * 1000)
+            await task_queue.finish(orch_task, status="failed", detail=type(exc).__name__)
+            return None, dur_ms, ""
+        finally:
+            await active.close_upstream()
+            await stream_gen.aclose()
+            self._release_llm_slot(active)
+
+        dur_ms = int((time.monotonic() - t0) * 1000)
+        raw_out = "".join(chunks_buf).strip()
+        raw_think = " ".join("".join(think_buf).split()).strip()
+        # Keep the abstracted thinking brief short & high-signal for the final Chairperson agent
+        planner_brief = raw_think[:260].rstrip() if raw_think else ""
+        allowed_map = {t.name: t for t in all_tools}
+        plan = parse_orchestrator_plan(raw_out, allowed_tools=allowed_map, max_calls=3)
+        if plan is None:
+            await task_queue.finish(
+                orch_task, status="done", detail=f"Fallback to standard loop ({dur_ms}ms)"
+            )
+            return None, dur_ms, planner_brief
+
+        if not planner_brief and plan.reason:
+            planner_brief = plan.reason[:200]
+
+        summary = (
+            f"Direct answer ({dur_ms}ms)"
+            if plan.action == "direct"
+            else (f"Dispatch {', '.join(c.tool_name for c in plan.calls)} ({dur_ms}ms)")
+        )
+        await task_queue.finish(orch_task, status="done", detail=summary)
+        return plan, dur_ms, planner_brief
+
+    async def _run_contained_model_pass(
+        self,
+        *,
+        active: ActiveRun,
+        payload: dict[str, Any],
+        emit: Callable[[RunEvent], Any],
+        task_queue: RunTaskQueue,
+        task_title: str,
+        task_detail: str,
+        stage_key: str,
+        stage_title: str,
+        stream_to_stage: bool,
+        timeout_seconds: float,
+    ) -> tuple[str, str, int]:
+        """Execute one abstracted council pass; output stays strictly inside its stage drawer."""
+        t0 = time.monotonic()
+        pass_task = task_queue.enqueue(kind="research_step", title=task_title)
+        await task_queue.start(pass_task, detail=task_detail)
+
+        slot_acquired = await self._acquire_llm_slot(active)
+        if not slot_acquired or active.cancel_event.is_set():
+            raise asyncio.CancelledError()
+
+        chunks_buf: list[str] = []
+        think_buf: list[str] = []
+        tag_splitter = _ThinkTagSplitter()
+
+        def _on_response_open(resp: httpx.Response) -> None:
+            active.upstream_response = resp
+
+        stream_gen = self._ollama.chat_stream(payload, on_response_open=_on_response_open)
+        try:
+            async with asyncio.timeout(timeout_seconds):
+                async for raw_chunk in stream_gen:
+                    if active.cancel_event.is_set():
+                        await active.close_upstream()
+                        raise asyncio.CancelledError()
+                    parsed = parse_chat_chunk(raw_chunk)
+                    if parsed.error:
+                        raise OllamaError(parsed.error, status_code=400, code="ollama_error")
+                    if parsed.thinking_delta:
+                        think_buf.append(parsed.thinking_delta)
+                    if parsed.text_delta:
+                        vis, in_thk = tag_splitter.feed(parsed.text_delta)
+                        if in_thk:
+                            think_buf.append(in_thk)
+                        if vis:
+                            chunks_buf.append(vis)
+                            if stream_to_stage:
+                                await emit(
+                                    RunEvent.agent_stage(
+                                        stage=stage_key,
+                                        title=stage_title,
+                                        text=vis,
+                                        done=False,
+                                    )
+                                )
+            tail_vis, tail_thk = tag_splitter.flush()
+            if tail_thk:
+                think_buf.append(tail_thk)
+            if tail_vis:
+                chunks_buf.append(tail_vis)
+                if stream_to_stage:
+                    await emit(
+                        RunEvent.agent_stage(
+                            stage=stage_key,
+                            title=stage_title,
+                            text=tail_vis,
+                            done=False,
+                        )
+                    )
+        except TimeoutError:
+            dur_ms = int((time.monotonic() - t0) * 1000)
+            await task_queue.finish(
+                pass_task, status="timed_out", detail=f"Skipped after {dur_ms}ms"
+            )
+            return "".join(chunks_buf).strip(), "".join(think_buf).strip(), dur_ms
+        except (OllamaError, httpx.HTTPError) as exc:
+            dur_ms = int((time.monotonic() - t0) * 1000)
+            await task_queue.finish(pass_task, status="failed", detail=type(exc).__name__)
+            return "".join(chunks_buf).strip(), "".join(think_buf).strip(), dur_ms
+        finally:
+            await active.close_upstream()
+            await stream_gen.aclose()
+            self._release_llm_slot(active)
+
+        dur_ms = int((time.monotonic() - t0) * 1000)
+        await task_queue.finish(pass_task, status="done", detail=f"Complete ({dur_ms}ms)")
+        return "".join(chunks_buf).strip(), "".join(think_buf).strip(), dur_ms
 
     async def _execute_run(
         self,
@@ -540,6 +943,9 @@ class RunManager:
         )
 
         collected_citations: list[CitationPart] = []
+        collected_media: list[MediaPart] = []
+        collected_files: list[FilePart] = []
+        collected_tool_stages: OrderedDict[str, tuple[str, list[str], bool]] = OrderedDict()
 
         async def emit(event: RunEvent) -> None:
             if event.event == "citation":
@@ -550,6 +956,37 @@ class RunManager:
                         snippet=str(event.data.get("snippet") or ""),
                     )
                 )
+            elif event.event == "media":
+                try:
+                    collected_media.append(
+                        MediaPart.model_validate({"type": "media", **event.data})
+                    )
+                except Exception:
+                    logger.debug("Ignored invalid media event payload in run_id=%s", run_id)
+            elif event.event == "file":
+                try:
+                    collected_files.append(FilePart.model_validate({"type": "file", **event.data}))
+                except Exception:
+                    logger.debug("Ignored invalid file event payload in run_id=%s", run_id)
+            elif event.event == "agent.stage":
+                sk = str(event.data.get("stage") or "")
+                if sk.startswith("council_"):
+                    st_title = str(event.data.get("title") or sk)
+                    st_text = str(event.data.get("text") or "")
+                    st_done = bool(event.data.get("done"))
+                    prev_entry = collected_tool_stages.get(sk)
+                    if prev_entry is None:
+                        buf = [st_text] if st_text else []
+                        collected_tool_stages[sk] = (st_title, buf, st_done)
+                    else:
+                        prev_title, prev_buf, prev_done = prev_entry
+                        if st_text:
+                            prev_buf.append(st_text)
+                        collected_tool_stages[sk] = (
+                            st_title or prev_title,
+                            prev_buf,
+                            st_done or prev_done,
+                        )
             active.publish(event)
 
         task_queue = RunTaskQueue(run_id=run_id, emit=emit)
@@ -584,30 +1021,133 @@ class RunManager:
             if active.cancel_event.is_set():
                 raise asyncio.CancelledError()
 
-            caps = await self._model_manager.get_capabilities(model)
-            full_history = await self._repo.load_thread(conversation_id, user_message.id)
+            # Parallel pre-turn bootstrap: fetch model capabilities + thread history concurrently
+            caps, full_history = await asyncio.gather(
+                self._model_manager.get_capabilities(model),
+                self._repo.load_thread(conversation_id, user_message.id),
+            )
             user_plain_text = user_message.plain_text()
+            user_file_parts = [p for p in user_message.parts if isinstance(p, FilePart)]
+            attached_files_context = ""
+            attached_images_b64: list[str] = []
+            if user_file_parts and self._file_store is not None:
+                att_blocks: list[str] = []
+                is_big = caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0
+                per_file_cap = 2200 if is_big else 4200
+                total_att_cap = 4800 if is_big else 8500
+                used_att = 0
+                loaded_names: list[str] = []
+                for fp in user_file_parts[:6]:
+                    fid = fp.file_id or (
+                        fp.ref.split("/api/files/")[1].split("/")[0]
+                        if "/api/files/" in fp.ref
+                        else ""
+                    )
+                    rec = await self._file_store.get(fid) if fid else None
+                    if rec is None:
+                        continue
+                    loaded_names.append(rec.filename)
+                    if rec.file_format == "image" and "vision" in caps.capabilities:
+                        b64 = self._file_store.read_image_base64(rec)
+                        if b64:
+                            attached_images_b64.append(b64)
+                    snippet = (rec.extracted_text or "").strip()[:per_file_cap]
+                    block = (
+                        f"### Attached File: {rec.filename} "
+                        f"({rec.file_format.upper()}, {format_size_bytes(rec.size_bytes)}"
+                        + (f", {rec.summary}" if rec.summary else "")
+                        + f")\n{snippet}"
+                    )
+                    if used_att + len(block) > total_att_cap and att_blocks:
+                        break
+                    att_blocks.append(block)
+                    used_att += len(block)
+                if att_blocks:
+                    attached_files_context = (
+                        "The user attached the following local file(s). Answer directly using "
+                        "their extracted contents below:\n\n" + "\n\n".join(att_blocks)
+                    )
+                    base_system_prompt = (
+                        f"{base_system_prompt}\n\n{attached_files_context}"
+                        if base_system_prompt
+                        else attached_files_context
+                    )
+                    if not user_plain_text.strip():
+                        user_plain_text = (
+                            f"Analyze and summarize the attached file(s): "
+                            f"{', '.join(loaded_names)}."
+                        )
+                    await emit(
+                        RunEvent.tool_status(
+                            id="files:attached",
+                            description=f"Loaded {len(loaded_names)} attached file(s)",
+                            done=True,
+                        )
+                    )
+            effective_num_ctx = merged_options.num_ctx or self._settings.default_num_ctx
+            active.model = model
+            active.num_ctx = effective_num_ctx
+            active.think_override = think_override
+            # In Auto mode, enable the model's native hidden thinking channel when supported
+            # so thinking-trained models (e.g. Qwen3/Qwen3.5-Opus) NEVER leak raw
+            # "Let me analyze..." monologue into the visible user reply!
+            if effective_think is None and caps.supports_thinking:
+                effective_think = True
+
+            is_large_cpu_model = caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0
 
             # Rolling conversation history compaction (keeps recent turns verbatim,
-            # summarizes older turns in SQLite so long chats never overflow num_ctx)
+            # strips bulky old tool payloads, and tightens budgets for >=3B CPU models
+            # so prompt prefill stays fast instead of stalling 70-120s on old context!)
+            eff_window_msgs = (
+                min(self._settings.history_window_messages, 4)
+                if is_large_cpu_model
+                else min(self._settings.history_window_messages, 6)
+            )
+            eff_history_chars = (
+                min(self._settings.history_max_chars, 1600)
+                if is_large_cpu_model
+                else min(self._settings.history_max_chars, 2800)
+            )
             prepared_history = await prepare_conversation_history(
                 conversation_id=conversation_id,
                 history=full_history,
-                memory_store=self._memory_store if self._settings.memory_enabled else None,
-                window_messages=self._settings.history_window_messages,
-                max_chars=self._settings.history_max_chars,
+                memory_store=(
+                    self._memory_store
+                    if (self._settings.memory_enabled and not active.incognito)
+                    else None
+                ),
+                window_messages=eff_window_msgs,
+                max_chars=eff_history_chars,
+                summary_max_chars=450 if is_large_cpu_model else 750,
+                strip_prior_tools=True,
+                max_prior_assistant_chars=550 if is_large_cpu_model else 900,
             )
             history = list(prepared_history.recent_messages)
-            rolling_history_summary = prepared_history.rolling_summary
+            rolling_history_summary = "" if active.incognito else prepared_history.rolling_summary
 
-            # Query-dependent Latent Semantic Memory recall (Memorilla fixed-budget read path)
+            # Collection-wide MEMORILLA Learned Memory Slot readout (skipped in Incognito)
             memory_context = ""
-            if self._memory_store is not None and self._settings.memory_enabled:
+            memorilla_readout: MemorillaReadout | None = None
+            recalled_archive_hits: list[Any] = []
+            has_strong_archive_context = False
+            slot_token_budget = (
+                min(self._settings.memory_token_budget, 180)
+                if is_large_cpu_model
+                else self._settings.memory_token_budget
+            )
+            if (
+                not active.incognito
+                and self._memory_store is not None
+                and self._settings.memory_enabled
+            ):
                 is_overview = is_memory_overview_query(user_plain_text)
                 mem_budget = (
-                    min(self._settings.memory_recall_max_chars, 900 if is_overview else 650)
-                    if (caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0)
-                    else (1100 if is_overview else self._settings.memory_recall_max_chars)
+                    min(self._settings.memory_recall_max_chars, 800 if is_overview else 580)
+                    if is_large_cpu_model
+                    else (
+                        1100 if is_overview else max(self._settings.memory_recall_max_chars, 1100)
+                    )
                 )
                 try:
                     mem_sections: list[str] = []
@@ -624,29 +1164,42 @@ class RunManager:
                                 len(overview),
                             )
                     else:
-                        recalled_hits = await self._memory_store.recall(
+                        memorilla_readout = await self._memory_store.read_memory_slots(
                             user_plain_text,
                             exclude_conversation_id=conversation_id,
-                            top_k=self._settings.memory_recall_top_k,
-                            max_chars=mem_budget,
-                            min_score=0.22,
+                            max_tokens=slot_token_budget,
+                            slot_count=self._settings.memory_slot_count,
                         )
-                        if recalled_hits:
-                            recalled_block = format_memory_context(
-                                recalled_hits, max_chars=mem_budget
-                            )
-                            if recalled_block:
-                                mem_sections.append(recalled_block)
+                        recalled_archive_hits = [
+                            s
+                            for s in memorilla_readout.archive_slots
+                            if len(s.content.strip()) >= 80
+                        ]
+                        total_archive_chars = sum(
+                            len(s.content.strip()) for s in recalled_archive_hits
+                        )
+                        has_strong_archive_context = total_archive_chars >= 140 and any(
+                            s.score >= 0.36 for s in recalled_archive_hits
+                        )
+                        if memorilla_readout.formatted_block:
+                            mem_sections.append(memorilla_readout.formatted_block)
                             logger.info(
-                                "Recalled latent memory run_id=%s hits=%d chars=%d",
+                                "Recalled MEMORILLA slots run_id=%s slots=%d/%d "
+                                "scanned_docs=%d scanned_chunks=%d est_tokens=%d/%d "
+                                "strong_archive=%s",
                                 run_id,
-                                len(recalled_hits),
-                                len(recalled_block),
+                                len(memorilla_readout.slots),
+                                memorilla_readout.slot_count_total,
+                                memorilla_readout.collection_docs_scanned,
+                                memorilla_readout.collection_chunks_scanned,
+                                memorilla_readout.estimated_tokens,
+                                memorilla_readout.max_tokens,
+                                has_strong_archive_context,
                             )
-                        has_fact_hit = any(h.kind == "fact" for h in recalled_hits)
+                        has_fact_hit = any(s.kind == "fact" for s in memorilla_readout.slots)
                         if not has_fact_hit:
                             facts_brief = await self._memory_store.format_durable_facts_brief(
-                                limit=3, max_chars=240
+                                limit=3, max_chars=220
                             )
                             if facts_brief:
                                 mem_sections.append(facts_brief)
@@ -661,18 +1214,296 @@ class RunManager:
             all_enabled_tools = (
                 self._registry.enabled_for(preset.config) if caps.supports_tools else []
             )
+            if active.incognito:
+                all_enabled_tools = [t for t in all_enabled_tools if t.name != "memory_search"]
+
+            # Detect whether this conversation is actively researching a live topic so
+            # follow-up questions (e.g. "what are the hardcore fans saying") ALWAYS stay grounded!
+            prior_thread = [m for m in full_history if m.id != user_message.id]
+            has_recent_web_research = any(
+                isinstance(p, CitationPart)
+                or (isinstance(p, ToolCallPart) and p.name in ("web_search", "fetch_url"))
+                for m in prior_thread[-6:]
+                for p in m.parts
+            )
+            # Resolve generic `/<skill-name>` or custom skill slash command before routing
+            # (keeps built-in /search, /council, /media, /archive, /memory, /todo intact).
+            _core_slash_cmds = {
+                "/search",
+                "/council",
+                "/media",
+                "/archive",
+                "/memory",
+                "/todo",
+                "/todos",
+            }
+            explicit_slash_skill = None
+            routing_input_text = user_plain_text
+            if self._skill_registry is not None and user_plain_text.strip().startswith("/"):
+                slash_parts = user_plain_text.strip().split(None, 1)
+                first_tok = slash_parts[0].lower()
+                if first_tok not in _core_slash_cmds:
+                    slash_spec = self._skill_registry.get_by_slash(
+                        first_tok, include_disabled=False
+                    )
+                    if slash_spec is not None:
+                        explicit_slash_skill = slash_spec
+                        routing_input_text = (
+                            slash_parts[1].strip()
+                            if len(slash_parts) > 1 and slash_parts[1].strip()
+                            else f"Help me using the {slash_spec.name} skill."
+                        )
+
             route = route_user_turn(
-                user_plain_text,
+                routing_input_text,
                 all_enabled_tools,
                 enable_proactive_grounding=self._settings.proactive_grounding,
+                has_strong_archive_context=has_strong_archive_context,
+                has_recent_web_research=has_recent_web_research,
             )
             logger.info(
-                "Routed run_id=%s mode=%s reason=%s tools=%d",
+                "Routed run_id=%s mode=%s reason=%s tools=%d orchestrate=%s",
                 run_id,
                 route.mode,
                 route.reason,
                 len(route.selected_tools),
+                route.orchestrate,
             )
+
+            # Abstracted Short-Thinking Orchestrator Pass:
+            # Sees MEMORILLA collection-wide memory slots + compact catalog of ALL enabled
+            # tools (web_search, fetch_url, memory_search, media, consult_council, etc.),
+            # thinks briefly inside its hidden thinking channel, and passes a short Planner
+            # Brief + executed tool results to the final Chairperson agent!
+            planned_calls: list[ProactiveCall] = list(route.proactive_calls)
+            active_skill_name = (
+                explicit_slash_skill.name
+                if explicit_slash_skill is not None
+                else route.active_skill_name
+            )
+            if (
+                active_skill_name is None
+                and self._skill_registry is not None
+                and route.reason not in ("slash_search_command", "slash_council_command")
+            ):
+                matched_skills = self._skill_registry.match_skills_for_prompt(
+                    route.effective_user_text or routing_input_text,
+                    max_matches=1,
+                )
+                if matched_skills:
+                    active_skill_name = matched_skills[0].name
+
+            # When an enabled skill declares `allowed_tools` (e.g. `skill-creator` needs
+            # `create_skill`, `docx`/`xlsx`/`pptx`/`pdf` need document generator tools),
+            # ensure those enabled tools are attached to the model!
+            is_skill_authoring_turn = active_skill_name == "skill-creator"
+            is_doc_skill_turn = active_skill_name in ("docx", "xlsx", "pptx", "pdf")
+            has_attached_files = bool(attached_files_context)
+            if active_skill_name and self._skill_registry is not None:
+                matched_spec = self._skill_registry.get(active_skill_name, include_disabled=False)
+                next_tools = list(route.selected_tools)
+                next_mode = route.mode
+                next_eff_text = route.effective_user_text
+                if matched_spec is not None and matched_spec.allowed_tools and all_enabled_tools:
+                    by_tool_name = {t.name: t for t in all_enabled_tools}
+                    extra_skill_tools = [
+                        by_tool_name[tn]
+                        for tn in matched_spec.allowed_tools
+                        if tn in by_tool_name
+                        and all(existing.name != tn for existing in next_tools)
+                    ]
+                    if extra_skill_tools:
+                        next_tools.extend(extra_skill_tools)
+                    if (
+                        (is_skill_authoring_turn or is_doc_skill_turn)
+                        and next_mode == "direct"
+                        and next_tools
+                    ):
+                        next_mode = "tool_loop"
+                if explicit_slash_skill is not None and not next_eff_text:
+                    next_eff_text = routing_input_text
+                if (
+                    next_tools != route.selected_tools
+                    or next_mode != route.mode
+                    or next_eff_text != route.effective_user_text
+                ):
+                    from dataclasses import replace as dc_replace
+
+                    route = dc_replace(
+                        route,
+                        mode=next_mode,
+                        selected_tools=next_tools,
+                        effective_user_text=next_eff_text,
+                    )
+
+            use_proactive_exec = route.mode == "proactive_ground" and bool(planned_calls)
+            orchestrator_chose_direct = False
+            planner_brief = ""
+
+            # Track whether this turn requires live web grounding (used by both Orchestrator
+            # Search-First Floor and Loop 1 ungrounded-answer recovery guard).
+            requires_live_search = (
+                route.mode == "tool_loop"
+                and any(
+                    t.name == "web_search" and not t.requires_approval for t in route.selected_tools
+                )
+                and active_skill_name != "media-curator"
+                and not is_skill_authoring_turn
+                and not is_doc_skill_turn
+                and not has_attached_files
+                and not route.reason.startswith(("slash_todo", "todo_", "file_access"))
+            )
+
+            if route.orchestrate and self._settings.enable_fast_orchestrator and all_enabled_tools:
+                prior_msgs = [m for m in history if m.id != user_message.id][-2:]
+                recent_hint = " | ".join(
+                    f"{m.role}: {m.plain_text()[:120]}"
+                    for m in prior_msgs
+                    if m.plain_text().strip()
+                )
+                existing_todos = await self._repo.list_todos(conversation_id)
+                pending_todos = [t for t in existing_todos if not t.done]
+                if pending_todos:
+                    todo_hint = "; ".join(f"#{t.id} {t.text[:60]}" for t in pending_todos[:4])
+                    recent_hint = (
+                        f"{recent_hint} | Pending Todos: {todo_hint}"
+                        if recent_hint
+                        else f"Pending Todos: {todo_hint}"
+                    )
+                orch_plan, orch_ms, planner_brief = await self._run_orchestrator_pass(
+                    active=active,
+                    model=model,
+                    effective_num_ctx=effective_num_ctx,
+                    think_override=think_override,
+                    user_question=route.effective_user_text or user_plain_text,
+                    all_tools=all_enabled_tools,
+                    memory_context=memory_context,
+                    recent_turn_hint=recent_hint,
+                    emit=emit,
+                    task_queue=task_queue,
+                )
+                if orch_plan is not None:
+                    logger.info(
+                        "Orchestrator decided run_id=%s action=%s calls=%d duration_ms=%d",
+                        run_id,
+                        orch_plan.action,
+                        len(orch_plan.calls),
+                        orch_ms,
+                    )
+                    if orch_plan.action == "direct":
+                        orchestrator_chose_direct = True
+                    elif orch_plan.action == "tools" and orch_plan.calls:
+                        planned_calls = [
+                            ProactiveCall(tool_name=c.tool_name, arguments=c.arguments)
+                            for c in orch_plan.calls
+                        ]
+                        use_proactive_exec = True
+                        if any(c.tool_name.startswith("media_") for c in orch_plan.calls):
+                            active_skill_name = active_skill_name or "media-curator"
+
+                    # Search-First Grounded Harness Floor:
+                    # Local models are outdated and Memorilla memory slots are supplemental — NEVER
+                    # let an orchestrator `direct` response (or non-search plan) skip live web
+                    # search on a real-world/factual turn where `web_search` is required!
+                    has_grounding_call = any(
+                        c.tool_name in ("web_search", "fetch_url", "consult_council")
+                        for c in planned_calls
+                    )
+                    if requires_live_search and not has_grounding_call:
+                        orchestrator_chose_direct = False
+                        eff_q = route.effective_user_text or user_plain_text
+                        sub_queries = decompose_search_queries(
+                            eff_q,
+                            dt=get_datetime_context(self._settings.timezone),
+                            max_queries=3,
+                        )
+                        search_calls = [
+                            ProactiveCall(
+                                tool_name="web_search",
+                                arguments={"query": sq, "deep": True},
+                            )
+                            for sq in sub_queries
+                        ]
+                        planned_calls = [*planned_calls, *search_calls]
+                        use_proactive_exec = True
+                        logger.info(
+                            "Enforced search-first grounded floor run_id=%s queries=%d",
+                            run_id,
+                            len(search_calls),
+                        )
+
+            # Progressive Disclosure Skill Injection:
+            # 1) When a specific enabled skill is activated (via `/<skill>` or intent match),
+            #    inject its focused SKILL.md guidance (plus resource pointers) and emit a live
+            #    UI status chip so the user sees the active skill immediately.
+            # 2) Otherwise on tool turns, include only the compact 1-line enabled skills list
+            #    (~40 tok) so the model can progressively call `load_skill(name)` on demand.
+            if self._skill_registry is not None:
+                if active_skill_name:
+                    active_skill = self._skill_registry.get(
+                        active_skill_name, include_disabled=False
+                    )
+                    if active_skill is not None and active_skill.body:
+                        skill_cap = (
+                            1050
+                            if (caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0)
+                            else 1400
+                        )
+                        skill_excerpt = active_skill.body[:skill_cap].strip()
+                        if active_skill.resources:
+                            res_str = ", ".join(active_skill.resources[:4])
+                            skill_excerpt += (
+                                f"\n\nBundled resources (`read_skill_resource`): {res_str}"
+                            )
+                        base_system_prompt = (
+                            f"{base_system_prompt}\n\n[Active Skill: {active_skill.name}]\n"
+                            f"{skill_excerpt}"
+                            if base_system_prompt
+                            else f"[Active Skill: {active_skill.name}]\n{skill_excerpt}"
+                        )
+                        await emit(
+                            RunEvent.tool_status(
+                                id=f"skill:{active_skill.name}",
+                                description=f"Active Skill · {active_skill.name}",
+                                done=True,
+                            )
+                        )
+                elif route.mode == "tool_loop" and any(
+                    t.name == "load_skill" for t in route.selected_tools
+                ):
+                    compact_skills_line = self._skill_registry.format_compact_enabled_names()
+                    if compact_skills_line:
+                        base_system_prompt = (
+                            f"{base_system_prompt}\n\n{compact_skills_line}"
+                            if base_system_prompt
+                            else compact_skills_line
+                        )
+
+            # Surface clickable archive source cards immediately when answering directly from
+            # Memorilla archived context (so clicking [1] opens the Local Markdown Reader!)
+            if (route.mode == "direct" or orchestrator_chose_direct) and recalled_archive_hits:
+                seen_arch_urls: set[str] = set()
+                for ahit in recalled_archive_hits:
+                    if ahit.source_ref in seen_arch_urls:
+                        continue
+                    seen_arch_urls.add(ahit.source_ref)
+                    await emit(
+                        RunEvent.citation(
+                            title=ahit.title,
+                            source=ahit.source_ref,
+                            snippet=ahit.content[:240],
+                        )
+                    )
+                await emit(
+                    RunEvent.tool_status(
+                        id="memory:archive",
+                        description=(
+                            f"Loaded context from {len(seen_arch_urls)} archived page(s) "
+                            "via Memorilla."
+                        ),
+                        done=True,
+                    )
+                )
 
             # ------------------------------------------------------------------
             # LOOP 1: Direct Chat / Proactive Grounding / Staged Tool Loop
@@ -682,14 +1513,37 @@ class RunManager:
             final_assistant_text = ""
             final_assistant_msg_id: str | None = None
             final_citations: list[CitationPart] = []
-            research_notes: list[str] = []
+            research_notes: list[str] = [planner_brief] if planner_brief else []
+            stage1_notes: list[str] = []
+            if planner_brief:
+                plan_line = f"Plan: {planner_brief}"
+                if use_proactive_exec and planned_calls:
+                    dispatch_items = []
+                    for pc in planned_calls:
+                        arg_v = (
+                            pc.arguments.get("query")
+                            or pc.arguments.get("topic")
+                            or pc.arguments.get("url")
+                            or ""
+                        )
+                        dispatch_items.append(f"{pc.tool_name}({arg_v})")
+                    plan_line += "\nDispatching: " + ", ".join(dispatch_items)
+                stage1_notes.append(plan_line)
+                await emit(
+                    RunEvent.agent_stage(
+                        stage="research",
+                        title="Stage 1 · Research Agent",
+                        text=plan_line + "\n",
+                        done=False,
+                    )
+                )
             tool_observations: list[tuple[str, dict[str, Any], bool, str]] = []
             seen_call_keys: set[str] = set()
 
-            # Fast CPU path: for clear URL / live-web / recency queries, run the exact
-            # retrieval tool(s) immediately (~2-4s) before calling the model, then hand
-            # the compact grounded evidence directly to Loop 2 (ONE single LLM call!).
-            if route.mode == "proactive_ground" and route.proactive_calls:
+            # Fast CPU path: for explicit slash commands, URLs, or fast no-think orchestrator
+            # tool plans, run all chosen RAG/memory/media tools concurrently (~2-4s), then hand
+            # unified grounded evidence + MEMORILLA memory slots directly to Loop 2!
+            if use_proactive_exec and planned_calls:
                 used_tools = True
                 proactive_parsed = [
                     ParsedToolCall(
@@ -697,7 +1551,7 @@ class RunManager:
                         name=pc.tool_name,
                         arguments=pc.arguments,
                     )
-                    for pc in route.proactive_calls
+                    for pc in planned_calls
                 ]
                 tc_parts: dict[str, ToolCallPart] = {}
                 msg_parts: list[MessagePart] = []
@@ -740,6 +1594,32 @@ class RunManager:
                     for call in proactive_parsed
                 ]
 
+                # Long-running multi-query research todo tracking:
+                # When 2+ targeted web_search queries are dispatched, track each angle as a
+                # persistent conversation todo item (in_progress -> done) so the user & Pass 2
+                # see exact coverage across all planned research subtopics!
+                proactive_search_calls = [c for c in proactive_parsed if c.name == "web_search"]
+                proactive_todo_by_call: dict[str, int] = {}
+                if len(proactive_search_calls) >= 2:
+                    added_p_todos = await self._repo.add_todos(
+                        conversation_id,
+                        [
+                            f"Search: {str(c.arguments.get('query') or '')[:90]}"
+                            for c in proactive_search_calls
+                        ],
+                        status="in_progress",
+                        notes="Agent 1 targeted search",
+                        source="agent",
+                    )
+                    for sc, td in zip(proactive_search_calls, added_p_todos, strict=False):
+                        proactive_todo_by_call[sc.id] = td.id
+                    await emit(
+                        RunEvent.todo_updated(
+                            conversation_id=conversation_id,
+                            items=await self._repo.list_todos(conversation_id),
+                        )
+                    )
+
                 async def _exec_proactive_item(
                     call: ParsedToolCall, tool_task: AgentTask
                 ) -> tuple[ParsedToolCall, AgentTask, ToolResult, str, str, int]:
@@ -757,18 +1637,51 @@ class RunManager:
                         status="done" if res.ok else "failed",
                         detail=f"{dur_ms}ms ({len(res.content)} chars)",
                     )
+                    todo_num = proactive_todo_by_call.get(call.id)
+                    if todo_num is not None:
+                        await self._repo.update_todos(
+                            conversation_id,
+                            [todo_num],
+                            status="done" if res.ok else "pending",
+                            notes=(
+                                f"Gathered {len(res.content)} chars ({dur_ms}ms)"
+                                if res.ok
+                                else "Search failed"
+                            ),
+                        )
+                        await emit(
+                            RunEvent.todo_updated(
+                                conversation_id=conversation_id,
+                                items=await self._repo.list_todos(conversation_id),
+                            )
+                        )
                     return call, tool_task, res, src, appr, dur_ms
 
-                if len(queued_proactive) > 1:
-                    proactive_results = list(
+                # Run read-only non-approval tools concurrently; approval tools sequentially
+                enabled_by_name = {t.name: t for t in all_enabled_tools}
+                parallel_items: list[tuple[ParsedToolCall, AgentTask]] = []
+                serial_items: list[tuple[ParsedToolCall, AgentTask]] = []
+                for c, t in queued_proactive:
+                    tool_obj = enabled_by_name.get(c.name)
+                    if tool_obj is not None and tool_obj.requires_approval:
+                        serial_items.append((c, t))
+                    else:
+                        parallel_items.append((c, t))
+
+                proactive_results: list[
+                    tuple[ParsedToolCall, AgentTask, ToolResult, str, str, int]
+                ] = []
+                if len(parallel_items) > 1:
+                    proactive_results.extend(
                         await asyncio.gather(
-                            *(_exec_proactive_item(c, t) for c, t in queued_proactive)
+                            *(_exec_proactive_item(c, t) for c, t in parallel_items)
                         )
                     )
                 else:
-                    proactive_results = [
-                        await _exec_proactive_item(c, t) for c, t in queued_proactive
-                    ]
+                    for c, t in parallel_items:
+                        proactive_results.append(await _exec_proactive_item(c, t))
+                for c, t in serial_items:
+                    proactive_results.append(await _exec_proactive_item(c, t))
 
                 any_proactive_ok = False
                 for (
@@ -783,18 +1696,19 @@ class RunManager:
                         any_proactive_ok = True
                     tool_observations.append((call.name, call.arguments, result.ok, result.content))
                     tc_parts[call.id].status = "done" if result.ok else "error"
-                    await self._repo.record_tool_call(
-                        call_id=call.id,
-                        run_id=run_id,
-                        message_id=proactive_msg.id,
-                        name=call.name,
-                        source=source_name,
-                        arguments=call.arguments,
-                        result=result.content,
-                        ok=result.ok,
-                        approved_by=approved_by,
-                        duration_ms=duration_ms,
-                    )
+                    if not active.incognito:
+                        await self._repo.record_tool_call(
+                            call_id=call.id,
+                            run_id=run_id,
+                            message_id=proactive_msg.id,
+                            name=call.name,
+                            source=source_name,
+                            arguments=call.arguments,
+                            result=result.content,
+                            ok=result.ok,
+                            approved_by=approved_by,
+                            duration_ms=duration_ms,
+                        )
                     tool_msg = await self._repo.add_message(
                         conversation_id=conversation_id,
                         parent_id=last_parent_id,
@@ -863,18 +1777,19 @@ class RunManager:
                         (fb_call.name, fb_call.arguments, fb_res.ok, fb_res.content)
                     )
                     fb_tc_part.status = "done" if fb_res.ok else "error"
-                    await self._repo.record_tool_call(
-                        call_id=fb_call.id,
-                        run_id=run_id,
-                        message_id=fb_msg.id,
-                        name=fb_call.name,
-                        source=fb_src,
-                        arguments=fb_call.arguments,
-                        result=fb_res.content,
-                        ok=fb_res.ok,
-                        approved_by=fb_appr,
-                        duration_ms=fb_dur,
-                    )
+                    if not active.incognito:
+                        await self._repo.record_tool_call(
+                            call_id=fb_call.id,
+                            run_id=run_id,
+                            message_id=fb_msg.id,
+                            name=fb_call.name,
+                            source=fb_src,
+                            arguments=fb_call.arguments,
+                            result=fb_res.content,
+                            ok=fb_res.ok,
+                            approved_by=fb_appr,
+                            duration_ms=fb_dur,
+                        )
                     fb_tool_msg = await self._repo.add_message(
                         conversation_id=conversation_id,
                         parent_id=last_parent_id,
@@ -899,10 +1814,112 @@ class RunManager:
                     )
                     await self._repo.update_message_parts(fb_msg.id, fb_msg.parts)
 
+                # Iterative sufficiency check for proactive/orchestrator web searches:
+                # If only 1 web_search ran and yielded < 3 unique sources, automatically fire ONE
+                # complementary follow-up web_search so Loop 2 has rich, multi-source research!
+                proactive_ws_calls = [
+                    (n, a) for (n, a, _ok, _c) in tool_observations if n == "web_search"
+                ]
+                unique_cit_urls = {c.source for c in collected_citations if c.source}
+                if (
+                    len(proactive_ws_calls) == 1
+                    and len(unique_cit_urls) < 3
+                    and any(t.name == "web_search" for t in all_enabled_tools)
+                    and not active.cancel_event.is_set()
+                ):
+                    orig_q = str(
+                        proactive_ws_calls[0][1].get("query")
+                        or route.effective_user_text
+                        or user_plain_text
+                    )
+                    eff_dt = get_datetime_context(self._settings.timezone)
+                    refined_q = build_followup_search_query(orig_q, dt=eff_dt)
+                    if refined_q.lower() != orig_q.lower():
+                        r2_call = ParsedToolCall(
+                            id=f"call_{uuid.uuid4().hex[:10]}",
+                            name="web_search",
+                            arguments={"query": refined_q, "deep": True},
+                        )
+                        r2_tc_part = ToolCallPart(
+                            id=r2_call.id,
+                            name=r2_call.name,
+                            arguments=r2_call.arguments,
+                            status="running",
+                        )
+                        await emit(
+                            RunEvent.tool_call(
+                                id=r2_call.id,
+                                name=r2_call.name,
+                                arguments=r2_call.arguments,
+                            )
+                        )
+                        r2_msg = await self._repo.add_message(
+                            conversation_id=conversation_id,
+                            parent_id=last_parent_id,
+                            role="assistant",
+                            parts=[r2_tc_part],
+                            model=model,
+                        )
+                        last_parent_id = r2_msg.id
+                        history.append(r2_msg)
+                        await emit(RunEvent.message_done(message_id=r2_msg.id))
+
+                        r2_task = task_queue.enqueue(
+                            kind="tool_execution",
+                            title="Follow-up web_search",
+                        )
+                        _, _, r2_res, r2_src, r2_appr, r2_dur = await _exec_proactive_item(
+                            r2_call, r2_task
+                        )
+                        tool_observations.append(
+                            (r2_call.name, r2_call.arguments, r2_res.ok, r2_res.content)
+                        )
+                        r2_tc_part.status = "done" if r2_res.ok else "error"
+                        if not active.incognito:
+                            await self._repo.record_tool_call(
+                                call_id=r2_call.id,
+                                run_id=run_id,
+                                message_id=r2_msg.id,
+                                name=r2_call.name,
+                                source=r2_src,
+                                arguments=r2_call.arguments,
+                                result=r2_res.content,
+                                ok=r2_res.ok,
+                                approved_by=r2_appr,
+                                duration_ms=r2_dur,
+                            )
+                        r2_tool_msg = await self._repo.add_message(
+                            conversation_id=conversation_id,
+                            parent_id=last_parent_id,
+                            role="tool",
+                            parts=[
+                                ToolResultPart(
+                                    call_id=r2_call.id,
+                                    ok=r2_res.ok,
+                                    content=r2_res.content,
+                                )
+                            ],
+                            model=model,
+                        )
+                        last_parent_id = r2_tool_msg.id
+                        history.append(r2_tool_msg)
+                        await emit(
+                            RunEvent.tool_result(
+                                id=r2_call.id,
+                                ok=r2_res.ok,
+                                content=r2_res.content,
+                            )
+                        )
+                        await self._repo.update_message_parts(r2_msg.id, r2_msg.parts)
+
                 # Skip Loop 1 LLM tool-planning and go straight to Loop 2 grounded drafting!
                 enabled_tools: list[Any] = []
                 tool_schemas = None
                 loop1_steps = 0
+            elif orchestrator_chose_direct:
+                enabled_tools = []
+                tool_schemas = None
+                loop1_steps = 1
             else:
                 enabled_tools = route.selected_tools if route.mode == "tool_loop" else []
                 tool_schemas = (
@@ -912,12 +1929,70 @@ class RunManager:
 
             effective_user_question = route.effective_user_text or user_plain_text
 
+            async def _ensure_media_cards_for_answer(answer_text: str) -> None:
+                """Guarantee media card list output & hydrate descriptions for any media turn."""
+                if active_skill_name != "media-curator" or not answer_text.strip():
+                    return
+                entries = extract_recommended_entries_from_prose(answer_text, max_titles=8)
+                if not entries:
+                    return
+
+                # 1. If Stage 1 already emitted cards, hydrate their descriptions from model prose
+                if collected_media:
+                    desc_map = {re.sub(r"[^a-z0-9]+", "", t.lower()): d for t, _, d in entries if d}
+                    if desc_map:
+                        for shelf in collected_media:
+                            for idx_i, item in enumerate(shelf.items):
+                                if item.description:
+                                    continue
+                                key = re.sub(r"[^a-z0-9]+", "", item.title.lower())
+                                if key in desc_map:
+                                    shelf.items[idx_i] = item.model_copy(
+                                        update={"description": desc_map[key]}
+                                    )
+                    return
+
+                # 2. No media cards emitted yet (e.g. model used web_search RAG or prose picks):
+                #    materialize cards for EVERY model-recommended title via local Media Curator!
+                media_tool = next(
+                    (
+                        t
+                        for t in all_enabled_tools
+                        if t.name == "media_curate" and not t.requires_approval
+                    ),
+                    None,
+                )
+                if media_tool is None:
+                    return
+                title_args = [f"{t} ({y})" if y else t for t, y, _ in entries]
+                desc_args = {t: d for t, _, d in entries if d}
+                try:
+                    enrich_call = ParsedToolCall(
+                        id=f"call_{uuid.uuid4().hex[:10]}",
+                        name="media_curate",
+                        arguments={
+                            "query": effective_user_question,
+                            "media_type": "auto",
+                            "titles": title_args,
+                            "descriptions": desc_args,
+                        },
+                    )
+                    await self._run_tool_call(
+                        active=active,
+                        call=enrich_call,
+                        history=history,
+                        emit=emit,
+                    )
+                except Exception:
+                    pass
+
             system_prompt = build_system_prompt(
                 base_system_prompt,
                 enabled_tools=enabled_tools,
                 timezone_name=self._settings.timezone,
                 history_summary=rolling_history_summary or None,
                 memory_context=memory_context or None,
+                incognito=active.incognito,
             )
 
             for step_idx in range(loop1_steps):
@@ -939,7 +2014,7 @@ class RunManager:
                 await task_queue.start(step_task, detail="Sending context to model")
 
                 latest_tool_budget = (
-                    min(self._settings.history_tool_result_max_chars, 1600)
+                    min(self._settings.history_tool_result_max_chars, 2400)
                     if (caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0)
                     else self._settings.history_tool_result_max_chars
                 )
@@ -952,6 +2027,11 @@ class RunManager:
                     system_prompt=system_prompt,
                     include_thinking=include_thinking,
                 )
+                if attached_images_b64:
+                    for om in reversed(ollama_messages):
+                        if om.get("role") == "user":
+                            om["images"] = attached_images_b64
+                            break
                 payload = build_chat_payload(
                     model=model,
                     messages=ollama_messages,
@@ -964,6 +2044,7 @@ class RunManager:
                     stream=True,
                 )
 
+                contain_step = bool(enabled_tools)
                 try:
                     step_res = await self._stream_llm_step(
                         active=active,
@@ -974,6 +2055,7 @@ class RunManager:
                         heartbeat_label="Model reading context on CPU",
                         text_sink=text_chunks,
                         thinking_sink=thinking_chunks,
+                        contain_in_stage1=contain_step,
                     )
                 except _StepStallTimeout as stall:
                     await task_queue.finish(step_task, status="timed_out", detail=str(stall))
@@ -1017,6 +2099,80 @@ class RunManager:
                                 )
                             )
 
+                # Promise-to-Search Recovery Guard:
+                # If Stage 1 announced "I'll search for..." / "Let me start with the searches"
+                # WITHOUT emitting a tool call, NEVER terminate with that stub! Contain the stub
+                # inside Stage 1, execute `web_search(deep=True)` automatically, and pass all
+                # Stage 1 thinking + search findings to Stage 2 (Final Chairperson Agent)!
+                recovered_stub_search = False
+                ws_tool = next(
+                    (
+                        t
+                        for t in all_enabled_tools
+                        if t.name == "web_search" and not t.requires_approval
+                    ),
+                    None,
+                )
+                if (
+                    not collected_calls
+                    and not used_tools
+                    and ws_tool is not None
+                    and (
+                        _is_unfulfilled_search_stub(assistant_text, step_res.thinking)
+                        or (requires_live_search and contain_step)
+                    )
+                ):
+                    recovered_stub_search = True
+                    auto_queries = decompose_search_queries(
+                        effective_user_question,
+                        dt=get_datetime_context(self._settings.timezone),
+                        max_queries=3,
+                    )
+                    collected_calls = [
+                        ParsedToolCall(
+                            id=f"call_{uuid.uuid4().hex[:10]}",
+                            name="web_search",
+                            arguments={"query": aq, "deep": True},
+                        )
+                        for aq in auto_queries
+                    ]
+                    if assistant_text.strip():
+                        stage1_notes.append(assistant_text.strip())
+                        research_notes.append(assistant_text.strip())
+                        if not contain_step:
+                            await emit(
+                                RunEvent.agent_stage(
+                                    stage="research",
+                                    title="Stage 1 · Research Agent",
+                                    text=assistant_text.strip() + "\n",
+                                    done=False,
+                                )
+                            )
+                    await emit(
+                        RunEvent.agent_stage(
+                            stage="research",
+                            title="Stage 1 · Research Agent",
+                            text=(
+                                "\nAuto-executing grounded web_search -> "
+                                f"{', '.join(auto_queries)}...\n"
+                            ),
+                            done=False,
+                        )
+                    )
+                    for auto_call in collected_calls:
+                        await emit(
+                            RunEvent.tool_call(
+                                id=auto_call.id,
+                                name=auto_call.name,
+                                arguments=auto_call.arguments,
+                            )
+                        )
+                    logger.info(
+                        "Enforced Stage 1 grounded web_search run_id=%s queries=%d",
+                        run_id,
+                        len(collected_calls),
+                    )
+
                 await task_queue.finish(
                     step_task,
                     status="done",
@@ -1044,10 +2200,48 @@ class RunManager:
                     tool_call_parts_by_id[call.id] = tc_part
                     parts.append(tc_part)
 
-                if assistant_text or not parts:
-                    parts.append(TextPart(text=assistant_text))
-
                 has_real_final_answer = (not collected_calls) and bool(assistant_text.strip())
+                if collected_calls:
+                    # Keep any Stage 1 preamble cleanly inside AgentStagePart (NOT visible TextPart)
+                    if assistant_text.strip():
+                        if not recovered_stub_search:
+                            stage1_notes.append(assistant_text.strip())
+                            research_notes.append(assistant_text.strip())
+                        parts.append(
+                            AgentStagePart(
+                                stage="research",
+                                title="Stage 1 · Research Agent",
+                                text=assistant_text.strip(),
+                                done=False,
+                            )
+                        )
+                else:
+                    if contain_step and assistant_text.strip():
+                        # Stage 1 answered cleanly without another tool -> promote to visible!
+                        await emit(
+                            RunEvent.agent_stage(
+                                stage="research",
+                                title="Stage 1 · Research Agent",
+                                text="",
+                                done=True,
+                            )
+                        )
+                        await emit(RunEvent.message_delta(assistant_text))
+                    if stage1_notes:
+                        parts.append(
+                            AgentStagePart(
+                                stage="research",
+                                title="Stage 1 · Research Agent",
+                                text="\n\n".join(stage1_notes),
+                                done=True,
+                            )
+                        )
+                    if assistant_text or not parts:
+                        parts.append(TextPart(text=assistant_text))
+
+                if has_real_final_answer:
+                    await _ensure_media_cards_for_answer(assistant_text)
+
                 if has_real_final_answer and collected_citations:
                     seen_sources: set[str] = set()
                     for cit in collected_citations:
@@ -1056,6 +2250,12 @@ class RunManager:
                             parts.append(cit)
                             final_citations.append(cit)
                     collected_citations.clear()
+                if has_real_final_answer and collected_media:
+                    parts.extend(collected_media)
+                    collected_media.clear()
+                if has_real_final_answer and collected_files:
+                    parts.extend(collected_files)
+                    collected_files.clear()
 
                 assistant_msg = await self._repo.add_message(
                     conversation_id=conversation_id,
@@ -1139,18 +2339,19 @@ class RunManager:
                         else:
                             tc_part.status = "error"
 
-                    await self._repo.record_tool_call(
-                        call_id=call.id,
-                        run_id=run_id,
-                        message_id=assistant_msg.id,
-                        name=call.name,
-                        source=source_name,
-                        arguments=call.arguments,
-                        result=result.content,
-                        ok=result.ok,
-                        approved_by=approved_by,
-                        duration_ms=duration_ms,
-                    )
+                    if not active.incognito:
+                        await self._repo.record_tool_call(
+                            call_id=call.id,
+                            run_id=run_id,
+                            message_id=assistant_msg.id,
+                            name=call.name,
+                            source=source_name,
+                            arguments=call.arguments,
+                            result=result.content,
+                            ok=result.ok,
+                            approved_by=approved_by,
+                            duration_ms=duration_ms,
+                        )
                     logger.info(
                         "Executed tool run_id=%s tool=%s source=%s ok=%s "
                         "approved_by=%s duration_ms=%d result_chars=%d",
@@ -1188,15 +2389,481 @@ class RunManager:
 
                 await self._repo.update_message_parts(assistant_msg.id, assistant_msg.parts)
 
+                # If Stage 1 recovered an unfulfilled search stub, hand straight off to Stage 2
+                # Chairperson with all Stage 1 thinking + freshly retrieved web evidence!
+                if recovered_stub_search:
+                    break
+
+                # Efficiency cap: allow up to 5 web_search calls in Loop 1 so the model can
+                # issue targeted per-subtopic queries & adjust queries when needed.
+                web_search_count = sum(1 for n, _, _, _ in tool_observations if n == "web_search")
+                if web_search_count >= 5:
+                    logger.info(
+                        "Reached 5 web_search calls in Loop 1 run_id=%s; handing off to Loop 2",
+                        run_id,
+                    )
+                    break
+
             # ------------------------------------------------------------------
-            # LOOP 2: Fast Model Handoff (tools=None) + Compact Retry + Rescue
-            # Immediately points the model at dense, boilerplate-stripped web
-            # evidence within a CPU-safe token budget so prefill is fast and
-            # answers always come from the model (not a 180s timeout fallback).
+            # LOOP 2: 3-Pass Sequential Council ("Higher-Arc Think") + Final Answer
+            # Pass 1 (Collapsible): Initial analyst findings from Round 1 sources.
+            # Pass 2 (Collapsible): Independent fact-check & blind-spot investigator
+            #   that runs 1-2 NEW verification web searches to close gaps & fix errors.
+            # Pass 3 (Visible Answer): Full final model run receiving Pass 1 findings,
+            #   Pass 2 corrections, and ALL unified sources [1]..[M] to deliver ONE
+            #   clean, authoritative answer.
             # ------------------------------------------------------------------
             if not final_text_emitted and used_tools:
                 if active.cancel_event.is_set():
                     raise asyncio.CancelledError()
+
+                persisted_stages: list[AgentStagePart] = []
+                stage1_closed = False
+
+                # Model-size-aware CPU handoff budget (unified globally-numbered source pack
+                # keeps ALL retrieved sources [1]..[N] visible with 1:1 citation alignment!):
+                #   <=2.5B (e.g. 1.7B): up to 4000 chars
+                #   >=3.0B (e.g. 4.2B): up to 3400 chars
+                # Full gathered pages remain 100% untruncated in SQLite & tool.result.
+                used_council = any(
+                    n == "consult_council" and ok for n, _, ok, _ in tool_observations
+                )
+                model_cap = (
+                    1200
+                    if active_skill_name == "media-curator"
+                    else (
+                        (
+                            4200
+                            if (caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0)
+                            else 5600
+                        )
+                        if used_council
+                        else (
+                            3400
+                            if (caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0)
+                            else min(self._settings.synthesis_max_dossier_chars, 4000)
+                        )
+                    )
+                )
+                dossier_budget = (
+                    min(model_cap, max(3200, int(effective_num_ctx * 2.0)))
+                    if used_council
+                    else min(
+                        self._settings.synthesis_max_dossier_chars,
+                        model_cap,
+                        max(1400, int(effective_num_ctx * 2.2)),
+                    )
+                )
+
+                pass1_findings = ""
+                pass2_audit_summary = ""
+                has_web_search = any(n == "web_search" and ok for n, _, ok, _ in tool_observations)
+                run_3pass_council = (
+                    self._settings.enable_verification_pass
+                    and has_web_search
+                    and active_skill_name != "media-curator"
+                    and any(
+                        t.name == "web_search" and not t.requires_approval
+                        for t in all_enabled_tools
+                    )
+                    and not active.cancel_event.is_set()
+                )
+
+                if run_3pass_council:
+                    # Close Stage 1 drawer cleanly before Pass 1 starts
+                    if stage1_notes:
+                        await emit(
+                            RunEvent.agent_stage(
+                                stage="research",
+                                title="Stage 1 · Research Agent",
+                                text="",
+                                done=True,
+                            )
+                        )
+                        persisted_stages.append(
+                            AgentStagePart(
+                                stage="research",
+                                title="Stage 1 · Research Agent",
+                                text="\n\n".join(stage1_notes),
+                                done=True,
+                            )
+                        )
+                        stage1_closed = True
+
+                    # --- PASS 1: Initial Research & Findings (Contained Collapsible Pass) ---
+                    pass1_dossier = self._build_research_dossier(
+                        user_question=effective_user_question,
+                        research_notes=research_notes,
+                        tool_observations=tool_observations,
+                        collected_citations=collected_citations,
+                        max_chars=min(dossier_budget, 2800),
+                    )
+                    pass1_messages = build_pass1_draft_messages(
+                        user_question=effective_user_question,
+                        pass1_dossier=pass1_dossier,
+                        timezone_name=self._settings.timezone,
+                        incognito=active.incognito,
+                    )
+                    pass1_payload = build_council_pass_payload(
+                        model=model,
+                        messages=pass1_messages,
+                        caps=caps,
+                        default_num_ctx=effective_num_ctx,
+                        default_keep_alive=self._settings.default_keep_alive,
+                        max_tokens=340,
+                        temperature=0.15,
+                        think_override=think_override,
+                    )
+                    pass1_title = "Pass 1 · Initial Research & Findings"
+                    pass1_text, _pass1_think, pass1_ms = await self._run_contained_model_pass(
+                        active=active,
+                        payload=pass1_payload,
+                        emit=emit,
+                        task_queue=task_queue,
+                        task_title=pass1_title,
+                        task_detail="Synthesizing Round 1 verified findings",
+                        stage_key="pass1",
+                        stage_title=pass1_title,
+                        stream_to_stage=True,
+                        timeout_seconds=self._settings.verification_pass_timeout_seconds,
+                    )
+                    if pass1_text:
+                        pass1_findings = pass1_text
+                        await emit(
+                            RunEvent.agent_stage(
+                                stage="pass1",
+                                title=pass1_title,
+                                text="",
+                                done=True,
+                            )
+                        )
+                        persisted_stages.append(
+                            AgentStagePart(
+                                stage="pass1",
+                                title=pass1_title,
+                                text=pass1_text,
+                                done=True,
+                            )
+                        )
+                    logger.info(
+                        "Completed Council Pass 1 run_id=%s chars=%d duration_ms=%d",
+                        run_id,
+                        len(pass1_findings),
+                        pass1_ms,
+                    )
+
+                    # --- PASS 2: Independent Fact-Check & Blind-Spot Search (Collapsible) ---
+                    if not active.cancel_event.is_set():
+                        prior_queries = [
+                            str(a.get("query") or "").strip()
+                            for n, a, _, _ in tool_observations
+                            if n == "web_search" and a.get("query")
+                        ]
+                        src_index_lines: list[str] = []
+                        seen_idx_urls: set[str] = set()
+                        for cit in collected_citations:
+                            if cit.source and cit.source not in seen_idx_urls:
+                                seen_idx_urls.add(cit.source)
+                                cid = len(seen_idx_urls)
+                                dom = (urlparse(cit.source).hostname or cit.source).removeprefix(
+                                    "www."
+                                )
+                                snip = " ".join(cit.snippet.split())[:140]
+                                src_index_lines.append(
+                                    f"[{cid}] {cit.title or dom} ({dom}): {snip}"
+                                )
+                        source_index_summary = "\n".join(src_index_lines[:14])
+
+                        cur_todos_before_p2 = await self._repo.list_todos(conversation_id)
+                        todo_brief_p2 = (
+                            format_todo_list(cur_todos_before_p2, compact=True)
+                            if cur_todos_before_p2
+                            else ""
+                        )
+                        pass2_messages = build_pass2_audit_messages(
+                            user_question=effective_user_question,
+                            pass1_findings=pass1_findings or pass1_dossier[:1200],
+                            source_index_summary=source_index_summary,
+                            prior_queries=prior_queries,
+                            todo_summary=todo_brief_p2,
+                            timezone_name=self._settings.timezone,
+                            incognito=active.incognito,
+                        )
+                        pass2_payload = build_council_pass_payload(
+                            model=model,
+                            messages=pass2_messages,
+                            caps=caps,
+                            default_num_ctx=effective_num_ctx,
+                            default_keep_alive=self._settings.default_keep_alive,
+                            max_tokens=340,
+                            temperature=0.0,
+                            think_override=think_override,
+                        )
+                        pass2_title = "Pass 2 · Fact-Check & Independent Search"
+                        pass2_raw, _pass2_think, pass2_ms = await self._run_contained_model_pass(
+                            active=active,
+                            payload=pass2_payload,
+                            emit=emit,
+                            task_queue=task_queue,
+                            task_title=pass2_title,
+                            task_detail="Auditing Pass 1 claims & checking blind spots",
+                            stage_key="pass2",
+                            stage_title=pass2_title,
+                            stream_to_stage=False,
+                            timeout_seconds=self._settings.verification_pass_timeout_seconds,
+                        )
+                        audit = parse_pass2_audit(
+                            pass2_raw, prior_queries=prior_queries, max_queries=3
+                        )
+                        if audit is not None:
+                            pass2_drawer_text = audit.format_for_stage_drawer()
+                            await emit(
+                                RunEvent.agent_stage(
+                                    stage="pass2",
+                                    title=pass2_title,
+                                    text=pass2_drawer_text,
+                                    done=False,
+                                )
+                            )
+
+                            # Execute Pass 2's independent verification web_search queries!
+                            if audit.verify_queries and not active.cancel_event.is_set():
+                                verify_calls = [
+                                    ParsedToolCall(
+                                        id=f"verify_{uuid.uuid4().hex[:8]}",
+                                        name="web_search",
+                                        arguments={"query": q, "deep": True},
+                                    )
+                                    for q in audit.verify_queries
+                                ]
+                                # Track Agent 2's missed-area searches in persistent Todos!
+                                added_v_todos = await self._repo.add_todos(
+                                    conversation_id,
+                                    [
+                                        f"Verify (Agent 2): {vc.arguments['query'][:90]}"
+                                        for vc in verify_calls
+                                    ],
+                                    status="in_progress",
+                                    notes="Independent Pass 2 verification",
+                                    source="agent",
+                                )
+                                verify_todo_by_call = {
+                                    vc.id: td.id
+                                    for vc, td in zip(verify_calls, added_v_todos, strict=False)
+                                }
+                                await emit(
+                                    RunEvent.todo_updated(
+                                        conversation_id=conversation_id,
+                                        items=await self._repo.list_todos(conversation_id),
+                                    )
+                                )
+                                verify_tc_parts: dict[str, ToolCallPart] = {}
+                                verify_parts_list: list[MessagePart] = []
+                                for vc in verify_calls:
+                                    vpart = ToolCallPart(
+                                        id=vc.id,
+                                        name=vc.name,
+                                        arguments=vc.arguments,
+                                        status="pending",
+                                    )
+                                    verify_tc_parts[vc.id] = vpart
+                                    verify_parts_list.append(vpart)
+
+                                verify_assistant_msg = await self._repo.add_message(
+                                    conversation_id=conversation_id,
+                                    parent_id=last_parent_id,
+                                    role="assistant",
+                                    parts=verify_parts_list,
+                                    model=model,
+                                )
+                                last_parent_id = verify_assistant_msg.id
+                                history.append(verify_assistant_msg)
+
+                                queued_verify: list[tuple[ParsedToolCall, AgentTask]] = []
+                                for vc in verify_calls:
+                                    await emit(
+                                        RunEvent.tool_call(
+                                            id=vc.id, name=vc.name, arguments=vc.arguments
+                                        )
+                                    )
+                                    vtask = task_queue.enqueue(
+                                        kind="tool_execution",
+                                        title=f"Verify: {vc.arguments['query'][:48]}",
+                                    )
+                                    queued_verify.append((vc, vtask))
+
+                                async def _exec_verify_item(
+                                    vcall: ParsedToolCall, vtask: AgentTask
+                                ) -> tuple[ParsedToolCall, AgentTask, ToolResult, str, str, int]:
+                                    await task_queue.start(vtask)
+                                    vt0 = time.monotonic()
+                                    vres, vsrc, vappr = await self._run_tool_call(
+                                        active=active,
+                                        call=vcall,
+                                        history=history,
+                                        emit=emit,
+                                    )
+                                    vdur = int((time.monotonic() - vt0) * 1000)
+                                    await task_queue.finish(
+                                        vtask,
+                                        status="done" if vres.ok else "failed",
+                                        detail=f"{vdur}ms ({len(vres.content)} chars)",
+                                    )
+                                    v_todo_num = verify_todo_by_call.get(vcall.id)
+                                    if v_todo_num is not None:
+                                        await self._repo.update_todos(
+                                            conversation_id,
+                                            [v_todo_num],
+                                            status="done" if vres.ok else "pending",
+                                            notes=(
+                                                f"Verified {len(vres.content)} chars ({vdur}ms)"
+                                                if vres.ok
+                                                else "Verification failed"
+                                            ),
+                                        )
+                                        await emit(
+                                            RunEvent.todo_updated(
+                                                conversation_id=conversation_id,
+                                                items=await self._repo.list_todos(conversation_id),
+                                            )
+                                        )
+                                    return vcall, vtask, vres, vsrc, vappr, vdur
+
+                                if len(queued_verify) > 1:
+                                    verify_results = list(
+                                        await asyncio.gather(
+                                            *(_exec_verify_item(vc, vt) for vc, vt in queued_verify)
+                                        )
+                                    )
+                                else:
+                                    verify_results = [
+                                        await _exec_verify_item(vc, vt) for vc, vt in queued_verify
+                                    ]
+
+                                for (
+                                    vcall,
+                                    _vtask,
+                                    vres,
+                                    vsrc,
+                                    vappr,
+                                    vdur,
+                                ) in verify_results:
+                                    tool_observations.append(
+                                        (vcall.name, vcall.arguments, vres.ok, vres.content)
+                                    )
+                                    verify_tc_parts[vcall.id].status = (
+                                        "done" if vres.ok else "error"
+                                    )
+                                    if not active.incognito:
+                                        await self._repo.record_tool_call(
+                                            call_id=vcall.id,
+                                            run_id=run_id,
+                                            message_id=verify_assistant_msg.id,
+                                            name=vcall.name,
+                                            source=vsrc,
+                                            arguments=vcall.arguments,
+                                            result=vres.content,
+                                            ok=vres.ok,
+                                            approved_by=vappr,
+                                            duration_ms=vdur,
+                                        )
+                                    vtool_msg = await self._repo.add_message(
+                                        conversation_id=conversation_id,
+                                        parent_id=last_parent_id,
+                                        role="tool",
+                                        parts=[
+                                            ToolResultPart(
+                                                call_id=vcall.id,
+                                                ok=vres.ok,
+                                                content=vres.content,
+                                            )
+                                        ],
+                                        model=model,
+                                    )
+                                    last_parent_id = vtool_msg.id
+                                    history.append(vtool_msg)
+                                    await emit(
+                                        RunEvent.tool_result(
+                                            id=vcall.id,
+                                            ok=vres.ok,
+                                            content=vres.content,
+                                        )
+                                    )
+
+                                await self._repo.update_message_parts(
+                                    verify_assistant_msg.id, verify_assistant_msg.parts
+                                )
+                                total_unique = len(
+                                    {c.source for c in collected_citations if c.source}
+                                )
+                                verify_note = (
+                                    f"\n\nVerified with {len(verify_calls)} independent "
+                                    f"search(es); total unified sources: {total_unique}."
+                                )
+                                pass2_drawer_text = f"{pass2_drawer_text}{verify_note}"
+                                await emit(
+                                    RunEvent.agent_stage(
+                                        stage="pass2",
+                                        title=pass2_title,
+                                        text=verify_note,
+                                        done=False,
+                                    )
+                                )
+
+                            await emit(
+                                RunEvent.agent_stage(
+                                    stage="pass2",
+                                    title=pass2_title,
+                                    text="",
+                                    done=True,
+                                )
+                            )
+                            persisted_stages.append(
+                                AgentStagePart(
+                                    stage="pass2",
+                                    title=pass2_title,
+                                    text=pass2_drawer_text,
+                                    done=True,
+                                )
+                            )
+                            pass2_audit_summary = audit.format_for_pass3_dossier(max_chars=650)
+
+                        logger.info(
+                            "Completed Council Pass 2 run_id=%s verify_queries=%d duration_ms=%d",
+                            run_id,
+                            len(audit.verify_queries) if audit is not None else 0,
+                            pass2_ms,
+                        )
+
+                if active.cancel_event.is_set():
+                    raise asyncio.CancelledError()
+
+                # Post-RAG MEMORILLA Collection Re-Read (<2ms):
+                # Runs after Pass 2 independent searches too so newly archived pages are recalled.
+                may_have_archived_new = any(
+                    name in ("web_search", "fetch_url")
+                    or (name == "media_curate" and not args.get("titles"))
+                    for name, args, ok, _ in tool_observations
+                    if ok
+                )
+                if (
+                    not active.incognito
+                    and may_have_archived_new
+                    and self._memory_store is not None
+                    and self._settings.memory_enabled
+                ):
+                    try:
+                        post_readout = await self._memory_store.read_memory_slots(
+                            effective_user_question,
+                            exclude_conversation_id=conversation_id,
+                            max_tokens=min(slot_token_budget, 200),
+                            slot_count=self._settings.memory_slot_count,
+                        )
+                        if post_readout.formatted_block:
+                            memorilla_readout = post_readout
+                            memory_context = post_readout.formatted_block
+                    except Exception:
+                        pass
 
                 steps_completed += 1
                 text_chunks = []
@@ -1205,32 +2872,41 @@ class RunManager:
                 synth_text = ""
                 synth_thinking = ""
 
-                synth_system = build_synthesis_system_prompt(
-                    base_system_prompt,
-                    timezone_name=self._settings.timezone,
-                    memory_context=memory_context or None,
+                if used_council:
+                    synth_system = build_council_chairperson_prompt(
+                        base_system_prompt,
+                        timezone_name=self._settings.timezone,
+                        incognito=active.incognito,
+                    )
+                else:
+                    synth_system = build_synthesis_system_prompt(
+                        base_system_prompt,
+                        timezone_name=self._settings.timezone,
+                        memory_context=memory_context or None,
+                        incognito=active.incognito,
+                    )
+                final_todos = await self._repo.list_todos(conversation_id)
+                todo_summary_for_p3 = (
+                    format_todo_list(final_todos[-8:], compact=True) if final_todos else ""
                 )
-                effective_num_ctx = merged_options.num_ctx or self._settings.default_num_ctx
-                # Model-size-aware CPU handoff budget:
-                #   <=2.5B (e.g. 1.7B @ ~30 tok/s prefill): up to 2600 chars (~25s prefill)
-                #   >=3.0B (e.g. 4.2B @ ~10 tok/s prefill): up to 1800 chars (~42-50s prefill)
-                # Full gathered pages remain 100% untruncated in SQLite & tool.result.
-                model_cap = (
-                    1800
-                    if (caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0)
-                    else self._settings.synthesis_max_dossier_chars
-                )
-                dossier_budget = min(
-                    self._settings.synthesis_max_dossier_chars,
-                    model_cap,
-                    max(1200, int(effective_num_ctx * 2.2)),
-                )
-                dossier = self._build_research_dossier(
-                    user_question=effective_user_question,
-                    research_notes=research_notes,
-                    tool_observations=tool_observations,
-                    max_chars=dossier_budget,
-                )
+                if used_council:
+                    council_obs_text = "\n\n".join(
+                        content
+                        for n, _, ok, content in tool_observations
+                        if n == "consult_council" and ok
+                    )
+                    dossier = council_obs_text[:dossier_budget]
+                else:
+                    dossier = self._build_research_dossier(
+                        user_question=effective_user_question,
+                        research_notes=research_notes,
+                        tool_observations=tool_observations,
+                        collected_citations=collected_citations,
+                        pass1_findings=pass1_findings,
+                        pass2_audit_summary=pass2_audit_summary,
+                        todo_summary=todo_summary_for_p3,
+                        max_chars=dossier_budget,
+                    )
                 synth_messages = self._build_synthesis_messages(
                     history=history,
                     user_message_id=user_message.id,
@@ -1286,11 +2962,18 @@ class RunManager:
                     synth_think,
                 )
 
+                synth_options = (
+                    merged_options.model_copy(
+                        update={"num_predict": max(merged_options.num_predict or 0, 1300)}
+                    )
+                    if used_council
+                    else merged_options
+                )
                 synth_payload = build_chat_payload(
                     model=model,
                     messages=synth_messages,
                     tools=None,
-                    options=merged_options,
+                    options=synth_options,
                     default_num_ctx=self._settings.default_num_ctx,
                     default_keep_alive=self._settings.default_keep_alive,
                     think=synth_think,
@@ -1298,7 +2981,7 @@ class RunManager:
                     stream=True,
                 )
 
-                can_compact_retry = len(dossier) > 1800
+                can_compact_retry = len(dossier) > 1500
 
                 draft_failed_reason: str | None = None
                 stalled_on_attempt1 = False
@@ -1353,6 +3036,9 @@ class RunManager:
                         user_question=effective_user_question,
                         research_notes=[],
                         tool_observations=tool_observations,
+                        collected_citations=collected_citations,
+                        pass1_findings=pass1_findings[:360],
+                        pass2_audit_summary=pass2_audit_summary[:360],
                         max_chars=1400,
                     )
                     compact_messages = self._build_synthesis_messages(
@@ -1440,6 +3126,8 @@ class RunManager:
                         detail="Delivered verified research findings",
                     )
 
+                await _ensure_media_cards_for_answer(synth_text)
+
                 await emit(
                     RunEvent.tool_status(
                         id="synthesis",
@@ -1448,7 +3136,40 @@ class RunManager:
                     )
                 )
 
+                if stage1_notes and not stage1_closed:
+                    await emit(
+                        RunEvent.agent_stage(
+                            stage="research",
+                            title="Stage 1 · Research Agent",
+                            text="",
+                            done=True,
+                        )
+                    )
+                    persisted_stages.insert(
+                        0,
+                        AgentStagePart(
+                            stage="research",
+                            title="Stage 1 · Research Agent",
+                            text="\n\n".join(stage1_notes),
+                            done=True,
+                        ),
+                    )
+
                 synth_parts: list[MessagePart] = []
+                # Persist Council member & peer-review collapsible drawers on final_msg!
+                for sk, (st_title, st_buf, st_done) in collected_tool_stages.items():
+                    full_st_text = "".join(st_buf).strip()
+                    if full_st_text:
+                        synth_parts.append(
+                            AgentStagePart(
+                                stage=sk,
+                                title=st_title,
+                                text=full_st_text,
+                                done=st_done or True,
+                            )
+                        )
+                if persisted_stages:
+                    synth_parts.extend(persisted_stages)
                 if synth_thinking:
                     synth_parts.append(ThinkingPart(text=synth_thinking))
                 synth_parts.append(TextPart(text=synth_text))
@@ -1461,6 +3182,12 @@ class RunManager:
                             synth_parts.append(cit)
                             final_citations.append(cit)
                     collected_citations.clear()
+                if collected_media:
+                    synth_parts.extend(collected_media)
+                    collected_media.clear()
+                if collected_files:
+                    synth_parts.extend(collected_files)
+                    collected_files.clear()
 
                 final_msg = await self._repo.add_message(
                     conversation_id=conversation_id,
@@ -1478,8 +3205,10 @@ class RunManager:
                 await emit(RunEvent.message_done(message_id=final_msg.id))
 
             # Persist extracted user facts + turn episode into latent semantic memory (<5ms)
+            # Completely skipped for Incognito chats so zero traces enter memory!
             if (
-                self._memory_store is not None
+                not active.incognito
+                and self._memory_store is not None
                 and self._settings.memory_enabled
                 and final_assistant_msg_id is not None
                 and final_assistant_text.strip()
@@ -1492,11 +3221,18 @@ class RunManager:
                         assistant_text=final_assistant_text,
                         citations=final_citations,
                     )
+                    learned_slots = 0
+                    if memorilla_readout is not None and memorilla_readout.slots:
+                        learned_slots = await self._memory_store.learn_from_readout(
+                            memorilla_readout,
+                            assistant_text=final_assistant_text,
+                        )
                     logger.info(
-                        "Persisted turn memory run_id=%s facts=%d episodes=%d",
+                        "Persisted turn memory run_id=%s facts=%d episodes=%d learned_slots=%d",
                         run_id,
                         ingested["facts_saved"],
                         ingested["episodes_saved"],
+                        learned_slots,
                     )
                 except Exception as exc:
                     logger.warning(
@@ -1786,7 +3522,42 @@ class RunManager:
                 )
             return f"{head_part}\n[Full page cached; outline above lists all sections]"
 
-        # Clean line-boundary trim for regular RAG passages
+        # Passage-aware balanced packing for citation-numbered Web RAG evidence:
+        # Never let a single verbose [1] passage push [2], [3], [4], [5] off the budget!
+        # Split into `[N] Title...` blocks and allocate a fair share to every distinct source.
+        passage_blocks = re.split(r"(?m)(?=^\[\d{1,2}\]\s+)", cleaned)
+        numbered_blocks = [
+            blk.strip() for blk in passage_blocks if re.match(r"^\[\d{1,2}\]\s+", blk.strip())
+        ]
+        if len(numbered_blocks) >= 2:
+            # Deduplicate by citation id if repeated, keeping the richest block per source first
+            max_blocks = min(len(numbered_blocks), 6)
+            chosen_blocks = numbered_blocks[:max_blocks]
+            overhead = 2 * len(chosen_blocks)
+            per_block_cap = max(180, (budget - overhead) // len(chosen_blocks))
+            packed_blocks: list[str] = []
+            # Pass 1: give short blocks their exact size and redistribute leftover slack!
+            short_total = sum(len(b) for b in chosen_blocks if len(b) <= per_block_cap)
+            long_count = sum(1 for b in chosen_blocks if len(b) > per_block_cap)
+            fair_long_cap = (
+                max(180, (budget - overhead - short_total) // long_count)
+                if long_count
+                else per_block_cap
+            )
+            for blk in chosen_blocks:
+                if len(blk) <= fair_long_cap:
+                    packed_blocks.append(blk)
+                else:
+                    cut_blk = blk[: fair_long_cap - 1].rstrip()
+                    last_space = cut_blk.rfind(" ")
+                    if last_space > fair_long_cap // 2:
+                        cut_blk = cut_blk[:last_space].rstrip()
+                    packed_blocks.append(cut_blk + "…")
+            balanced = "\n\n".join(packed_blocks).strip()
+            if len(balanced) <= budget + 40:
+                return balanced
+
+        # Clean line-boundary trim for regular non-numbered outputs
         cut = cleaned[:budget]
         nl = cut.rfind("\n")
         if nl > budget // 2:
@@ -1794,59 +3565,246 @@ class RunManager:
         return cut.rstrip() + "\n...[trimmed for fast model prefill]"
 
     @staticmethod
+    def _extract_web_blocks_by_url(content: str) -> list[tuple[str, str, str]]:
+        """Parse `(url, title, body)` entries from a `web_search` or `fetch_url` tool output."""
+        raw = content.strip()
+        for footer_marker in (
+            "\nRelevant deeper links discovered",
+            "\nRelevant links on this page:",
+        ):
+            idx = raw.find(footer_marker)
+            if idx != -1:
+                raw = raw[:idx].rstrip()
+
+        blocks = re.split(r"(?m)(?=^\[\d{1,2}\]\s+)", raw)
+        extracted: list[tuple[str, str, str]] = []
+        for blk in blocks:
+            s = blk.strip()
+            if not re.match(r"^\[\d{1,2}\]\s+", s):
+                continue
+            lines = s.splitlines()
+            title = re.sub(r"^\[\d{1,2}\]\s+", "", lines[0]).strip()
+            url = ""
+            body_lines: list[str] = []
+            for ln in lines[1:]:
+                st = ln.strip()
+                if not url and st.startswith("Source: http"):
+                    url = st.split(" | ", 1)[0].removeprefix("Source:").strip()
+                    continue
+                if st.startswith(("Site access notes", "- http")):
+                    break
+                body_lines.append(ln)
+            body = "\n".join(body_lines).strip()
+            if url:
+                extracted.append((url, title, body))
+        return extracted
+
+    @staticmethod
     def _build_research_dossier(
         *,
         user_question: str,
         research_notes: list[str],
         tool_observations: list[tuple[str, dict[str, Any], bool, str]],
-        max_chars: int = 3400,
+        collected_citations: list[CitationPart] | None = None,
+        pass1_findings: str = "",
+        pass2_audit_summary: str = "",
+        todo_summary: str = "",
+        max_chars: int = 4000,
     ) -> str:
-        """Compile Loop 1 thinking notes and tool outputs into a fast, zero-fluff model handoff."""
+        """Compile Stage 1 plan + Pass 1/Pass 2 audit + ALL tool outputs into a unified dossier.
+
+        Key guarantees:
+        - Every web source is numbered with its EXACT global `[N]` citation ID matching the UI
+          source cards (eliminating `[2]` vs `[6]` citation drift across multi-search runs!).
+        - Chronological multi-angle coverage ensures Search #1 (e.g. Critic Reviews) AND
+          Pass 2's newest independent verification searches are BOTH preserved for Pass 3!
+        """
         sections: list[str] = [f"User Request:\n{user_question}"]
 
         if research_notes:
-            notes_budget = min(450, max_chars // 6)
+            notes_budget = min(
+                520 if (pass1_findings or pass2_audit_summary) else 650, max_chars // 5
+            )
             combined_notes = "\n---\n".join(note.strip() for note in research_notes if note.strip())
             if len(combined_notes) > notes_budget:
-                combined_notes = "..." + combined_notes[-notes_budget:]
-            sections.append(f"Research Thinking Notes (from Phase 1):\n{combined_notes}")
+                # Preserve the START of the plan (where numbered angles live) + recent tail
+                head_len = int(notes_budget * 0.65)
+                tail_len = max(80, notes_budget - head_len - 5)
+                combined_notes = (
+                    combined_notes[:head_len].rstrip()
+                    + "\n...\n"
+                    + combined_notes[-tail_len:].lstrip()
+                )
+            sections.append(f"Stage 1 Research Plan & Research Thinking Notes:\n{combined_notes}")
 
-        if tool_observations:
-            # Prefer successful tool outputs first, most recent first, within strict CPU budget
-            ordered = sorted(
-                enumerate(tool_observations, 1),
-                key=lambda item: (item[1][2], item[0]),
-                reverse=True,
+        if pass1_findings.strip():
+            p1_clean = pass1_findings.strip()
+            p1_cap = min(620, max_chars // 5)
+            if len(p1_clean) > p1_cap:
+                p1_clean = p1_clean[: p1_cap - 1].rstrip() + "…"
+            sections.append(f"Pass 1 Initial Findings (Draft Brief):\n{p1_clean}")
+
+        if pass2_audit_summary.strip():
+            p2_clean = pass2_audit_summary.strip()
+            p2_cap = min(650, max_chars // 4)
+            if len(p2_clean) > p2_cap:
+                p2_clean = p2_clean[: p2_cap - 1].rstrip() + "…"
+            sections.append(
+                "Pass 2 Independent Fact-Check & Corrections "
+                "(MUST apply every correction and cover every newly researched angle below):\n"
+                f"{p2_clean}"
             )
+
+        if todo_summary.strip():
+            td_clean = todo_summary.strip()
+            if len(td_clean) > 420:
+                td_clean = td_clean[:419].rstrip() + "…"
+            sections.append(
+                f"Research & Task Todo Checklist (cover all completed items cleanly):\n{td_clean}"
+            )
+
+        # Build exact global URL -> [1..N] citation map matching emitted UI citation cards
+        global_url_to_cid: dict[str, int] = {}
+        global_citations: list[tuple[int, CitationPart]] = []
+        for cit in collected_citations or []:
+            if cit.source and cit.source not in global_url_to_cid:
+                cid = len(global_url_to_cid) + 1
+                global_url_to_cid[cit.source] = cid
+                global_citations.append((cid, cit))
+
+        # Separate web-search evidence (unified globally) vs non-web tools (council/media/etc.)
+        web_evidence_by_cid: dict[int, tuple[str, str, str]] = {}  # cid -> (domain, title, body)
+        non_web_obs: list[tuple[int, str, dict[str, Any], bool, str]] = []
+        web_queries_run: list[str] = []
+
+        for idx, (tool_name, args, ok, content) in enumerate(tool_observations, 1):
+            if tool_name == "web_search" and ok:
+                q = str(args.get("query") or "").strip()
+                if q:
+                    web_queries_run.append(q)
+                parsed_blocks = RunManager._extract_web_blocks_by_url(content)
+                if parsed_blocks:
+                    for url, title, body in parsed_blocks:
+                        cid = global_url_to_cid.get(url)
+                        if cid is None:
+                            cid = len(global_url_to_cid) + 1
+                            global_url_to_cid[url] = cid
+                        domain = (urlparse(url).hostname or url).removeprefix("www.")
+                        prev = web_evidence_by_cid.get(cid)
+                        # Keep the richest passage body for each unique source URL
+                        if prev is None or len(body) > len(prev[2]):
+                            web_evidence_by_cid[cid] = (domain, title, body)
+                    continue
+            # Full fetched URLs with outlines OR non-web tools (council, media, memory, time, error)
+            non_web_obs.append((idx, tool_name, args, ok, content))
+
+        # Backfill any emitted citation whose passage wasn't in a parsed block
+        for cid, cit in global_citations:
+            if cid not in web_evidence_by_cid and cit.snippet.strip():
+                domain = (urlparse(cit.source).hostname or cit.source).removeprefix("www.")
+                web_evidence_by_cid[cid] = (domain, cit.title or domain, cit.snippet.strip())
+
+        obs_budget = max(900, max_chars - sum(len(s) for s in sections) - 260)
+
+        # 1. Pack non-web tool outputs (e.g., fetch_url full outline, consult_council, media_curate)
+        if non_web_obs:
+            # Share budget fairly if both unified web sources and non-web tools are present
+            non_web_budget = int(obs_budget * 0.45) if web_evidence_by_cid else obs_budget
             obs_blocks: list[str] = []
-            obs_budget = max(700, max_chars - sum(len(s) for s in sections) - 180)
-            ok_count = sum(1 for _, (_, _, ok, _) in ordered if ok)
-            divisor = max(min(ok_count or len(ordered), 2), 1)
-            per_obs_cap = max(600, obs_budget // divisor)
-            used = 0
-            for idx, (tool_name, args, ok, content) in ordered:
+            ok_non_web = sum(1 for _, _, _, ok, _ in non_web_obs if ok)
+            divisor = max(min(ok_non_web or len(non_web_obs), 3), 1)
+            per_obs_cap = max(450, non_web_budget // divisor)
+            used_nw = 0
+            for idx, tool_name, args, ok, content in non_web_obs:
                 status = "OK" if ok else "ERROR"
-                # Compact pointer label (avoid dumping long JSON argument dicts)
-                short_arg = str(args.get("url") or args.get("query") or args.get("path") or "")
+                short_arg = str(
+                    args.get("url")
+                    or args.get("topic")
+                    or args.get("query")
+                    or args.get("path")
+                    or ""
+                )
                 if len(short_arg) > 90:
                     short_arg = short_arg[:87] + "..."
-                remaining_budget = max(350, min(per_obs_cap, obs_budget - used))
-                snippet = RunManager._compact_evidence_for_model(content, remaining_budget)
+                rem = max(300, min(per_obs_cap, non_web_budget - used_nw))
+                snippet = RunManager._compact_evidence_for_model(content, rem)
                 header = (
-                    f"### Source {idx} ({tool_name}: {short_arg}) [{status}]"
+                    f"### Tool {idx} ({tool_name}: {short_arg}) [{status}]"
                     if short_arg
-                    else f"### Source {idx} ({tool_name}) [{status}]"
+                    else f"### Tool {idx} ({tool_name}) [{status}]"
                 )
                 block = f"{header}\n{snippet}"
-                if used + len(block) > obs_budget and obs_blocks:
+                if used_nw + len(block) > non_web_budget and obs_blocks:
                     break
                 obs_blocks.append(block)
-                used += len(block)
-            sections.append("Gathered Tool Evidence:\n" + "\n\n".join(obs_blocks))
+                used_nw += len(block)
+            if obs_blocks:
+                sections.append("Tool Findings:\n" + "\n\n".join(obs_blocks))
+                obs_budget = max(500, obs_budget - used_nw)
+
+        # 2. Pack Unified Globally-Numbered Web Sources (ALL distinct searches represented evenly!)
+        if web_evidence_by_cid:
+            ordered_cids = sorted(web_evidence_by_cid.keys())
+            max_sources = min(len(ordered_cids), 18 if pass2_audit_summary.strip() else 14)
+            if len(ordered_cids) <= max_sources:
+                selected_cids = ordered_cids
+            elif pass2_audit_summary.strip():
+                # Guarantee both Round 1 sources AND Pass 2's newest verification sources!
+                tail_keep = min(5, max_sources // 3)
+                head_keep = max_sources - tail_keep
+                selected_cids = ordered_cids[:head_keep] + ordered_cids[-tail_keep:]
+            else:
+                selected_cids = ordered_cids[:max_sources]
+            overhead = 4 * len(selected_cids)
+            base_cap = max(140, (obs_budget - overhead) // len(selected_cids))
+
+            # Build raw formatted entries, then redistribute slack from short ones to rich ones!
+            raw_entries: list[tuple[int, str, str]] = []
+            for cid in selected_cids:
+                domain, title, body = web_evidence_by_cid[cid]
+                clean_body = " ".join(body.split())
+                head = f"[{cid}] {title} ({domain}): "
+                raw_entries.append((cid, head, clean_body))
+
+            short_total = sum(
+                len(h) + len(b) for _, h, b in raw_entries if len(h) + len(b) <= base_cap
+            )
+            long_count = sum(1 for _, h, b in raw_entries if len(h) + len(b) > base_cap)
+            fair_cap = (
+                max(140, (obs_budget - overhead - short_total) // long_count)
+                if long_count
+                else base_cap
+            )
+
+            source_lines: list[str] = []
+            for _cid, head, clean_body in raw_entries:
+                avail = max(80, fair_cap - len(head))
+                if len(clean_body) <= avail:
+                    source_lines.append(f"{head}{clean_body}")
+                else:
+                    cut = clean_body[: avail - 1].rstrip()
+                    sp = cut.rfind(" ")
+                    if sp > avail // 2:
+                        cut = cut[:sp].rstrip()
+                    source_lines.append(f"{head}{cut}…")
+
+            q_note = (
+                f" (from {len(web_queries_run)} searches: {'; '.join(web_queries_run[:6])})"
+                if web_queries_run
+                else ""
+            )
+            sections.append(
+                f"Gathered Tool Evidence — Unified Grounded Web Sources{q_note} "
+                "(cite using these EXACT [N] numbers):\n" + "\n".join(source_lines)
+            )
 
         sections.append(
-            "Answer the user's request directly using the gathered sources above, "
-            "with [1], [2] citations."
+            "Final Answer Rules (internal — NEVER echo these headings or 'Step 1/2/3' in output):\n"
+            "1. Apply EVERY Pass 2 fact-check correction and integrate EVERY newly researched "
+            "angle alongside Round 1 evidence.\n"
+            "2. Cite factual claims inline using ONLY the EXACT [N] numbers above.\n"
+            "3. Write ONE clean, direct, cohesive Markdown response — NO 'Step 1:', "
+            "'Final Answer', or 'LLM Council Consensus' scaffolding."
         )
         return "\n\n".join(sections)
 
@@ -1959,22 +3917,33 @@ class RunManager:
             user={"id": "local", "name": "local", "valves": {}},
             conversation_id=active.conversation_id,
             history=list(history),
-            valves={"_call_id": call.id},
+            valves={
+                "_call_id": call.id,
+                "_incognito": active.incognito,
+                "_model": active.model,
+                "_num_ctx": active.num_ctx,
+                "_think": active.think_override,
+            },
         )
 
+        effective_timeout = (
+            max(
+                self._settings.tool_timeout_seconds,
+                self._settings.council_total_timeout_seconds,
+            )
+            if tool.name == "consult_council"
+            else self._settings.tool_timeout_seconds
+        )
         try:
             result = await asyncio.wait_for(
                 tool.run(call.arguments, ctx),
-                timeout=self._settings.tool_timeout_seconds,
+                timeout=effective_timeout,
             )
         except TimeoutError:
             return (
                 ToolResult(
                     ok=False,
-                    content=(
-                        f"Tool '{tool.name}' timed out after "
-                        f"{self._settings.tool_timeout_seconds:.1f}s."
-                    ),
+                    content=f"Tool '{tool.name}' timed out after {effective_timeout:.1f}s.",
                     error="timeout",
                 ),
                 tool.source.value,

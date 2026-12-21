@@ -22,6 +22,7 @@ from core.memory.encoder import (
 )
 from core.memory.store import MemoryStore
 from core.rag.crawler import WebCrawler
+from core.rag.extractor import ExtractedPage, ExtractedSection
 from core.rag.search import WebSearchClient
 from core.schemas import Message, TextPart
 from core.store.db import Database
@@ -503,4 +504,127 @@ async def test_meta_history_overview_injects_past_chats_facts_and_archive(tmp_pa
         assert "Qwen 4 Official Release Notes" in sys_prompt
         assert "local AI assistant" in sys_prompt
 
+    await ollama.aclose()
+
+
+async def test_agent_fast_archive_access_via_memorilla_direct_reader_ask_and_slash(
+    tmp_path: Path,
+) -> None:
+    """Agent accesses archived pages instantaneously via Memorilla (direct, Ask URL, /archive)."""
+    network_calls = {"count": 0}
+
+    class _OfflineWeb(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            network_calls["count"] += 1
+            raise httpx.ConnectError("Offline — must use local Memorilla archive!", request=request)
+
+    ollama_transport = _RecordingOllama(
+        reply_text="The ThinkPad T480 supports Power Bridge dual batteries and up to 64GB RAM [1]."
+    )
+    ollama = OllamaClient(
+        "http://127.0.0.1:11434",
+        client=httpx.AsyncClient(base_url="http://127.0.0.1:11434", transport=ollama_transport),
+    )
+    web_http = httpx.AsyncClient(transport=_OfflineWeb())
+    app = create_app(
+        settings=Settings(
+            db_path=tmp_path / "fast_archive.db",
+            proactive_grounding=True,
+            enable_verification_pass=False,
+        ),
+        ollama_client=ollama,
+        search_client=WebSearchClient(
+            searxng_url="http://searxng.test/search?format=json&q=<query>",
+            http_client=web_http,
+        ),
+        crawler=WebCrawler(http_client=web_http, skip_ssrf_check=True, enable_browser_render=False),
+    )
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        # Seed one archived webpage via archive_web_page (writes .md + float32 Memorilla vectors)
+        page = ExtractedPage(
+            url="https://specs.example.com/t480",
+            title="ThinkPad T480 Specs & Upgrades",
+            domain="specs.example.com",
+            published_at=None,
+            text=(
+                "The Lenovo ThinkPad T480 features Intel 7th/8th gen CPUs (including i5-7300U), "
+                "dual SO-DIMM slots supporting up to 64GB DDR4 RAM, and the Power Bridge "
+                "hot-swappable dual battery system (24Wh internal + up to 72Wh external)."
+            ),
+            sections=[
+                ExtractedSection(
+                    heading="Memory & CPU",
+                    text=(
+                        "ThinkPad T480 supports up to 64GB DDR4-2400 RAM across two SO-DIMM slots "
+                        "and runs Arch Linux cleanly on Intel Core i5-7300U."
+                    ),
+                ),
+                ExtractedSection(
+                    heading="Power Bridge Battery System",
+                    text=(
+                        "Power Bridge pairs a 24Wh internal battery with a hot-swappable "
+                        "external 24Wh, 48Wh, or 72Wh battery pack for all-day runtime."
+                    ),
+                ),
+            ],
+            outline=["Memory & CPU", "Power Bridge Battery System"],
+            word_count=75,
+        )
+        await app.state.memory_store.archive_web_page(page)
+
+        # 1) Natural factual query -> attempts live search FIRST (search-first grounding!),
+        #    and when offline seamlessly falls back to local Memorilla archive + emits citation!
+        conv1 = (await client.post("/api/conversations", json={})).json()["id"]
+        r1 = await client.post(
+            f"/api/conversations/{conv1}/messages",
+            json={"text": "What are the specs of ThinkPad T480?"},
+        )
+        assert r1.status_code == 200
+        assert network_calls["count"] >= 1
+        payload1 = ollama_transport.payloads[-1]
+        assert "tools" not in payload1
+        combined1 = payload1["messages"][0]["content"] + "\n" + payload1["messages"][-1]["content"]
+        assert "ThinkPad T480 Specs & Upgrades" in combined1
+        assert "64GB DDR4" in combined1
+        assert "event: citation" in r1.text
+        assert "https://specs.example.com/t480" in r1.text
+
+        # Reset counter to verify explicit archive routes STILL use 0 network calls!
+        network_calls["count"] = 0
+
+        # 2) Reader "Ask" button prompt (`Based on the archived page "..." (<url>), ...`)
+        #    -> fetch_url serves instantaneously from local Memorilla archive (0 network calls!)
+        conv2 = (await client.post("/api/conversations", json={})).json()["id"]
+        r2 = await client.post(
+            f"/api/conversations/{conv2}/messages",
+            json={
+                "text": (
+                    'Based on the archived page "ThinkPad T480 Specs & Upgrades" '
+                    "(https://specs.example.com/t480), explain the Power Bridge battery system."
+                )
+            },
+        )
+        assert r2.status_code == 200
+        assert network_calls["count"] == 0
+        assert "Instant Local Memorilla Archive" in r2.text
+        assert "Power Bridge" in ollama_transport.payloads[-1]["messages"][-1]["content"]
+
+        # 3) Explicit `/archive <query>` slash command -> instant Memorilla archive recall
+        #    + clean stripped title!
+        conv3 = (await client.post("/api/conversations", json={})).json()["id"]
+        r3 = await client.post(
+            f"/api/conversations/{conv3}/messages",
+            json={"text": "/archive ThinkPad T480 battery"},
+        )
+        assert r3.status_code == 200
+        assert network_calls["count"] == 0
+        assert "Power Bridge" in ollama_transport.payloads[-1]["messages"][-1]["content"]
+        detail3 = (await client.get(f"/api/conversations/{conv3}")).json()
+        assert detail3["title"] == "ThinkPad T480 battery"
+
+    await web_http.aclose()
     await ollama.aclose()

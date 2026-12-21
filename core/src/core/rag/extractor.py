@@ -340,13 +340,27 @@ def _is_boilerplate(tag: Tag) -> bool:
 
 
 def _format_table(table: Tag) -> str:
-    rows: list[str] = []
+    parsed_rows: list[list[str]] = []
     for tr in table.find_all("tr"):
-        cells = [_clean_text(cell.get_text(" ", strip=True)) for cell in tr.find_all(["th", "td"])]
-        cells = [c for c in cells if c]
-        if cells:
-            rows.append(" | ".join(cells))
-    return "\n".join(rows)
+        cells = [
+            _clean_text(cell.get_text(" ", strip=True)).replace("|", "\\|")
+            for cell in tr.find_all(["th", "td"])
+        ]
+        if any(cells):
+            parsed_rows.append(cells)
+    if not parsed_rows:
+        return ""
+    width = max(len(r) for r in parsed_rows)
+    if width == 1:
+        return "\n".join(r[0] for r in parsed_rows if r[0])
+    padded = [r + [""] * (width - len(r)) for r in parsed_rows]
+    lines = [
+        "| " + " | ".join(padded[0]) + " |",
+        "| " + " | ".join(["---"] * width) + " |",
+    ]
+    for row in padded[1:]:
+        lines.append("| " + " | ".join(row) + " |")
+    return "\n".join(lines)
 
 
 def _format_definition_list(dl: Tag) -> str:
@@ -388,6 +402,140 @@ def _detect_anti_bot(title: str, text: str, word_count: int) -> str | None:
     if match:
         return f"anti_bot_or_access_denied ({match.group(0).lower()})"
     return None
+
+
+_LOW_VALUE_IMG_RE = re.compile(
+    r"(?:sprite|icon|logo|avatar|badge|pixel|tracker|spacer|blank\.gif|1x1|gravatar|emoji)",
+    re.IGNORECASE,
+)
+
+
+def _inline_to_markdown(tag: Tag, page_url: str, *, depth: int = 0) -> str:
+    """Convert inline HTML (`strong`, `em`, `code`, `a`, `br`) into clean Markdown."""
+    from bs4 import NavigableString
+
+    if depth > 6:
+        return _clean_text(tag.get_text(" ", strip=True))
+    parts: list[str] = []
+    for child in tag.children:
+        if isinstance(child, NavigableString):
+            parts.append(str(child))
+            continue
+        if not isinstance(child, Tag):
+            continue
+        name = child.name.lower()
+        if name == "br":
+            parts.append("\n")
+        elif name in ("strong", "b"):
+            inner = _clean_text(_inline_to_markdown(child, page_url, depth=depth + 1))
+            if inner and not inner.startswith("**"):
+                parts.append(f" **{inner}** ")
+        elif name in ("em", "i"):
+            inner = _clean_text(_inline_to_markdown(child, page_url, depth=depth + 1))
+            if inner and not inner.startswith("*"):
+                parts.append(f" *{inner}* ")
+        elif name == "code":
+            inner = child.get_text("", strip=True).replace("`", "'")
+            if inner:
+                parts.append(f" `{inner}` ")
+        elif name == "a" and child.get("href"):
+            raw_href = str(child.get("href") or "").strip()
+            label = _clean_text(child.get_text(" ", strip=True))
+            if not label:
+                continue
+            resolved = urljoin(page_url, raw_href).split("#", 1)[0].strip()
+            parsed = urlparse(resolved)
+            if (
+                parsed.scheme in ("http", "https")
+                and parsed.netloc
+                and not _LOW_VALUE_LINK_PATH_RE.search(parsed.path)
+                and len(label) <= 120
+            ):
+                safe_lbl = label.replace("[", "(").replace("]", ")")
+                parts.append(f" [{safe_lbl}]({resolved}) ")
+            else:
+                parts.append(f" {label} ")
+        else:
+            parts.append(_inline_to_markdown(child, page_url, depth=depth + 1))
+
+    raw = "".join(parts)
+    # Collapse excess spaces around punctuation cleanly while keeping intentional newlines
+    raw = re.sub(r"[ \t]+", " ", raw)
+    raw = re.sub(r"\s+([,.;:!?])", r"\1", raw)
+    raw = re.sub(r"\(\s+", "(", raw)
+    raw = re.sub(r"\s+\)", ")", raw)
+    return _clean_text(raw)
+
+
+def _format_code_block(pre: Tag) -> str:
+    code_el = pre.find("code")
+    lang = ""
+    if isinstance(code_el, Tag):
+        classes = code_el.get("class") or []
+        if isinstance(classes, list):
+            for cls in classes:
+                m = re.match(r"^(?:language|lang)-([a-zA-Z0-9_+-]+)$", str(cls))
+                if m:
+                    lang = m.group(1).lower()
+                    break
+        body = code_el.get_text("", strip=False).strip("\n")
+    else:
+        body = pre.get_text("", strip=False).strip("\n")
+    if not body.strip():
+        return ""
+    body = body.replace("```", "` ` `")[:4000]
+    return f"```{lang}\n{body}\n```"
+
+
+def _extract_image_markdown(elem: Tag, page_url: str) -> str:
+    img = elem if elem.name == "img" else elem.find("img")
+    if not isinstance(img, Tag):
+        return ""
+    src = str(img.get("src") or img.get("data-src") or img.get("data-original") or "").strip()
+    if not src or src.startswith("data:"):
+        return ""
+    resolved = urljoin(page_url, src).strip()
+    parsed = urlparse(resolved)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return ""
+    if _LOW_VALUE_IMG_RE.search(resolved):
+        return ""
+    # Skip tiny icons if width/height attributes explicitly declare < 80px
+    for dim_attr in ("width", "height"):
+        raw_dim = str(img.get(dim_attr) or "").strip().removesuffix("px")
+        if raw_dim.isdigit() and int(raw_dim) < 80:
+            return ""
+    alt = _clean_text(str(img.get("alt") or ""))
+    if elem.name == "figure":
+        figcap = elem.find("figcaption")
+        if isinstance(figcap, Tag):
+            cap_txt = _clean_text(figcap.get_text(" ", strip=True))
+            if cap_txt:
+                alt = cap_txt
+    if _LOW_VALUE_IMG_RE.search(alt):
+        return ""
+    safe_alt = (alt or "Image").replace("[", "(").replace("]", ")")[:140]
+    return f"![{safe_alt}]({resolved})"
+
+
+def _join_markdown_blocks(blocks: list[str]) -> str:
+    """Join blocks with clean Markdown spacing (single newline for list runs, blank line else)."""
+    if not blocks:
+        return ""
+    out: list[str] = [blocks[0]]
+    for blk in blocks[1:]:
+        prev = out[-1]
+        both_bullets = prev.startswith("- ") and blk.startswith("- ")
+        out.append(("\n" if both_bullets else "\n\n") + blk)
+    return "".join(out)
+
+
+def _text_preserving_br(tag: Tag) -> str:
+    """Extract text from a tag while turning `<br>` elements into clean newlines."""
+    if tag.find("br") is not None:
+        raw = tag.get_text("\n", strip=True)
+        return _clean_text(raw)
+    return _clean_text(tag.get_text(" ", strip=True))
 
 
 def extract_html(url: str, html: str) -> ExtractedPage:
@@ -433,24 +581,53 @@ def extract_html(url: str, html: str) -> ExtractedPage:
             sections.append(
                 ExtractedSection(
                     heading=current_heading,
-                    text="\n".join(current_blocks),
+                    text=_join_markdown_blocks(current_blocks),
                 )
             )
             current_blocks = []
 
-    block_tags = ("h1", "h2", "h3", "h4", "p", "li", "blockquote", "pre", "table", "dl", "div")
+    image_count = 0
+    block_tags = (
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "p",
+        "li",
+        "blockquote",
+        "pre",
+        "table",
+        "dl",
+        "figure",
+        "img",
+        "div",
+    )
     for elem in root.find_all(block_tags):
         if elem.name != "table" and elem.find_parent("table") is not None:
             continue
         if elem.name != "dl" and elem.find_parent("dl") is not None:
             continue
-        if elem.name in ("p", "div") and elem.find_parent("li") is not None:
+        if elem.name == "img" and elem.find_parent("figure") is not None:
+            continue
+        if (
+            elem.name in ("p", "div")
+            and elem.find_parent(("li", "blockquote", "figure")) is not None
+        ):
             continue
         if elem.name == "div":
-            # Only capture leaf divs (no nested block children) so card metrics like
-            # "27° Hi", "RealFeel 33°", "Max UV Index 14.0" are extracted without duplication.
-            if elem.find(_BLOCK_CHILD_TAGS) is not None:
-                continue
+            # Allow divs containing `<br>`-separated verses/lyrics/prose (e.g. lyrics sites)
+            # even if they wrap an inline ad/badge child, while still skipping giant layout
+            # wrappers that hold multiple block sections.
+            br_count = len(elem.find_all("br"))
+            has_block_children = elem.find(_BLOCK_CHILD_TAGS) is not None
+            if has_block_children:
+                if br_count < 4 or elem.find(["h1", "h2", "h3", "article", "main", "table"]):
+                    continue
+                direct_len = sum(
+                    len(s.strip()) for s in elem.find_all(string=True, recursive=False)
+                )
+                if direct_len < 80:
+                    continue
             # Skip divs inside a <p> or heading already captured
             if elem.find_parent(("p", "h1", "h2", "h3", "h4", "blockquote", "pre")) is not None:
                 continue
@@ -462,15 +639,32 @@ def extract_html(url: str, html: str) -> ExtractedPage:
                 current_heading = heading_text
             continue
 
+        if elem.name in ("figure", "img"):
+            if image_count >= 12:
+                continue
+            img_md = _extract_image_markdown(elem, url)
+            if img_md and img_md not in seen_blocks:
+                seen_blocks.add(img_md)
+                current_blocks.append(img_md)
+                image_count += 1
+            continue
+
         if elem.name == "table":
             block_text = _format_table(elem)
         elif elem.name == "dl":
             block_text = _format_definition_list(elem)
+        elif elem.name == "pre":
+            block_text = _format_code_block(elem)
+        elif elem.name == "blockquote":
+            raw_q = _inline_to_markdown(elem, url)
+            block_text = "\n".join(f"> {ln}" for ln in raw_q.splitlines() if ln.strip())
         elif elem.name == "li":
-            raw = _clean_text(elem.get_text(" ", strip=True))
+            raw = _inline_to_markdown(elem, url)
             block_text = f"- {raw}" if raw else ""
+        elif elem.name == "p":
+            block_text = _inline_to_markdown(elem, url)
         else:
-            block_text = _clean_text(elem.get_text(" ", strip=True))
+            block_text = _text_preserving_br(elem)
 
         if not block_text:
             continue
@@ -478,7 +672,9 @@ def extract_html(url: str, html: str) -> ExtractedPage:
             # Keep leaf divs that look like real sentences, dates, metrics, or label/value pairs
             if len(block_text) < 12 and not _HIGH_SIGNAL_SHORT_RE.search(block_text):
                 continue
-        elif len(block_text) < 15 and not _HIGH_SIGNAL_SHORT_RE.search(block_text):
+        elif elem.name not in ("pre", "blockquote", "table") and (
+            len(block_text) < 15 and not _HIGH_SIGNAL_SHORT_RE.search(block_text)
+        ):
             continue
         if block_text in seen_blocks:
             continue
@@ -487,9 +683,9 @@ def extract_html(url: str, html: str) -> ExtractedPage:
 
     _flush()
 
-    # Only fall back to raw container text if structured extraction produced almost nothing
+    # Fall back to clean full-body text if structured extraction only grabbed nav/list stubs
     extracted_words = sum(len(s.text.split()) for s in sections)
-    if extracted_words < 15 and not sections:
+    if extracted_words < 35:
         fallback_lines: list[str] = []
         seen_fallback: set[str] = set()
         for raw_line in root.get_text("\n", strip=True).splitlines():
@@ -500,8 +696,10 @@ def extract_html(url: str, html: str) -> ExtractedPage:
                 continue
             seen_fallback.add(line)
             fallback_lines.append(line)
-        if fallback_lines:
-            sections = [ExtractedSection(heading=title, text="\n".join(fallback_lines[:200]))]
+        fallback_text = "\n".join(fallback_lines[:240])
+        if len(fallback_text.split()) > extracted_words + 15:
+            sections = [ExtractedSection(heading=title, text=fallback_text)]
+            extracted_words = len(fallback_text.split())
 
     # Append structured JSON-LD / meta description facts only when they add real substance
     # (avoid generic SEO blurbs outranking actual extracted page content).

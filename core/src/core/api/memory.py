@@ -20,6 +20,41 @@ router = APIRouter(prefix="/api/memory", tags=["memory"])
 
 _FRONTMATTER_RE = re.compile(r"^---\s*\n([\s\S]*?)\n---\s*\n?", re.MULTILINE)
 _MD_HEADING_RE = re.compile(r"^(#{2,3})\s+(.+)$", re.MULTILINE)
+_MD_LINK_RE = re.compile(r"(?<!!)\[([^\]\n]{1,140})\]\((https?://[^\s)]+)\)")
+_TOKEN_RE = re.compile(r"[a-z0-9]{4,}")
+_TOPIC_STOPWORDS = frozenset(
+    {
+        "this",
+        "that",
+        "with",
+        "from",
+        "have",
+        "will",
+        "your",
+        "about",
+        "into",
+        "more",
+        "what",
+        "when",
+        "where",
+        "which",
+        "their",
+        "there",
+        "these",
+        "those",
+        "http",
+        "https",
+        "html",
+        "page",
+        "article",
+        "news",
+        "guide",
+        "list",
+        "best",
+        "review",
+        "reviews",
+    }
+)
 
 
 class MemoryDocumentResponse(BaseModel):
@@ -52,6 +87,35 @@ class MemoryHitResponse(BaseModel):
     updated_at: int
 
 
+class ActivatedSlotResponse(BaseModel):
+    slot_name: str
+    label: str
+    chunk_id: str
+    document_id: str
+    kind: str
+    title: str
+    heading: str
+    source_ref: str
+    markdown_path: str | None = None
+    content: str
+    score: float
+    latent_sim: float
+    attention_weight: float
+    contributing_docs: int
+    updated_at: int
+
+
+class MemorillaReadoutResponse(BaseModel):
+    query: str
+    slots: list[ActivatedSlotResponse]
+    formatted_block: str
+    estimated_tokens: int
+    max_tokens: int
+    collection_docs_scanned: int
+    collection_chunks_scanned: int
+    slot_count_total: int
+
+
 class CreateMemoryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -68,6 +132,20 @@ class RefreshPageRequest(BaseModel):
     url: str = Field(min_length=4, max_length=2048)
 
 
+class PageLinkItem(BaseModel):
+    label: str
+    url: str
+
+
+class RelatedPageSummary(BaseModel):
+    id: str
+    title: str
+    url: str
+    domain: str
+    relation: str
+    word_count: int = 0
+
+
 class ArchivedPageDetailResponse(BaseModel):
     """Rich payload for the native in-app local Markdown reader."""
 
@@ -77,11 +155,14 @@ class ArchivedPageDetailResponse(BaseModel):
     title: str
     published_at: str | None = None
     word_count: int = 0
+    reading_time_minutes: int = 1
     markdown_path: str
     frontmatter: dict[str, Any] = Field(default_factory=dict)
     markdown: str
     body_markdown: str
     outline: list[str] = Field(default_factory=list)
+    outgoing_links: list[PageLinkItem] = Field(default_factory=list)
+    related_pages: list[RelatedPageSummary] = Field(default_factory=list)
     updated_at: int
     from_cache: bool = True
 
@@ -120,16 +201,119 @@ def _split_frontmatter_and_outline(raw_md: str) -> tuple[dict[str, Any], str, li
     return frontmatter, body, outline
 
 
+def _norm_url_key(url: str) -> str:
+    return url.strip().rstrip("/").lower()
+
+
+def _extract_outgoing_links(
+    body_md: str,
+    page_url: str,
+    *,
+    max_links: int = 24,
+) -> list[PageLinkItem]:
+    self_key = _norm_url_key(page_url)
+    seen: set[str] = set()
+    links: list[PageLinkItem] = []
+    for m in _MD_LINK_RE.finditer(body_md):
+        label = re.sub(r"\s+", " ", m.group(1)).strip()
+        href = m.group(2).strip().rstrip(".,;:")
+        key = _norm_url_key(href)
+        if not label or not href or key == self_key or key in seen:
+            continue
+        seen.add(key)
+        links.append(PageLinkItem(label=label, url=href))
+        if len(links) >= max_links:
+            break
+    return links
+
+
+def _topic_tokens(text: str) -> set[str]:
+    return {t for t in _TOKEN_RE.findall(text.lower()) if t not in _TOPIC_STOPWORDS}
+
+
+async def _find_related_pages(
+    store: MemoryStore,
+    doc: MemoryDocument,
+    domain: str,
+    outgoing_links: list[PageLinkItem],
+    *,
+    max_items: int = 8,
+) -> list[RelatedPageSummary]:
+    try:
+        candidates = await store.list_documents(kind="web_page", limit=120)
+    except Exception:
+        return []
+
+    outgoing_keys = {_norm_url_key(item.url) for item in outgoing_links}
+    self_tokens = _topic_tokens(f"{doc.title} {doc.summary}")
+    self_domain = domain.lower().strip()
+
+    scored: list[tuple[int, int, RelatedPageSummary]] = []
+    for cand in candidates:
+        if cand.id == doc.id:
+            continue
+        cand_url = cand.source_ref or ""
+        cand_key = _norm_url_key(cand_url)
+        cand_domain = str(cand.metadata.get("domain") or "").lower().strip()
+        cand_words = int(cand.metadata.get("word_count") or 0)
+
+        relation = ""
+        rank = 0
+        if cand_key and cand_key in outgoing_keys:
+            relation = "linked"
+            rank = 300
+        else:
+            cand_tokens = _topic_tokens(f"{cand.title} {cand.summary}")
+            overlap = len(self_tokens & cand_tokens)
+            if self_domain and cand_domain == self_domain:
+                relation = "same_domain"
+                rank = 200 + min(overlap * 10, 50)
+            elif overlap >= 2:
+                relation = "related_topic"
+                rank = 100 + min(overlap * 15, 80)
+
+        if not relation:
+            continue
+
+        scored.append(
+            (
+                rank,
+                cand.updated_at,
+                RelatedPageSummary(
+                    id=cand.id,
+                    title=cand.title or cand_domain or cand_url,
+                    url=cand_url,
+                    domain=cand_domain,
+                    relation=relation,
+                    word_count=cand_words,
+                ),
+            )
+        )
+
+    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [item[2] for item in scored[:max_items]]
+
+
 def _build_page_detail(
     doc: MemoryDocument,
     raw_md: str,
     *,
     from_cache: bool,
+    outgoing_links: list[PageLinkItem] | None = None,
+    related_pages: list[RelatedPageSummary] | None = None,
 ) -> ArchivedPageDetailResponse:
     frontmatter, body_md, outline = _split_frontmatter_and_outline(raw_md)
     domain = str(doc.metadata.get("domain") or frontmatter.get("domain") or "")
     published_at = doc.metadata.get("published_at") or frontmatter.get("published_at")
     word_count = int(doc.metadata.get("word_count") or frontmatter.get("word_count") or 0)
+    if word_count <= 0 and body_md:
+        word_count = len(body_md.split())
+    reading_time = max(1, round(word_count / 220)) if word_count > 0 else 1
+    links = (
+        outgoing_links
+        if outgoing_links is not None
+        else _extract_outgoing_links(body_md, doc.source_ref)
+    )
     return ArchivedPageDetailResponse(
         id=doc.id,
         url=doc.source_ref,
@@ -137,13 +321,36 @@ def _build_page_detail(
         title=doc.title,
         published_at=str(published_at) if published_at else None,
         word_count=word_count,
+        reading_time_minutes=reading_time,
         markdown_path=doc.markdown_path or "",
         frontmatter=frontmatter,
         markdown=raw_md,
         body_markdown=body_md,
         outline=outline,
+        outgoing_links=links,
+        related_pages=related_pages or [],
         updated_at=doc.updated_at,
         from_cache=from_cache,
+    )
+
+
+async def _build_page_detail_enriched(
+    store: MemoryStore,
+    doc: MemoryDocument,
+    raw_md: str,
+    *,
+    from_cache: bool,
+) -> ArchivedPageDetailResponse:
+    frontmatter, body_md, _ = _split_frontmatter_and_outline(raw_md)
+    domain = str(doc.metadata.get("domain") or frontmatter.get("domain") or "")
+    outgoing_links = _extract_outgoing_links(body_md, doc.source_ref)
+    related_pages = await _find_related_pages(store, doc, domain, outgoing_links)
+    return _build_page_detail(
+        doc,
+        raw_md,
+        from_cache=from_cache,
+        outgoing_links=outgoing_links,
+        related_pages=related_pages,
     )
 
 
@@ -221,6 +428,53 @@ async def search_memories(
     return [_hit_to_response(h) for h in hits]
 
 
+@router.get("/slots", response_model=MemorillaReadoutResponse)
+async def read_memorilla_slots(
+    request: Request,
+    q: str = Query(min_length=1, max_length=500),
+    kind: MemoryKind | None = Query(default=None),
+    max_tokens: int = Query(default=260, ge=80, le=2000),
+    slot_count: int = Query(default=5, ge=2, le=8),
+) -> MemorillaReadoutResponse:
+    """Query MEMORILLA collection-wide learned memory slots within a strict fixed token budget."""
+    store = _get_memory_store(request)
+    readout = await store.read_memory_slots(
+        q,
+        kinds=[kind] if kind else None,
+        max_tokens=max_tokens,
+        slot_count=slot_count,
+    )
+    return MemorillaReadoutResponse(
+        query=readout.query,
+        slots=[
+            ActivatedSlotResponse(
+                slot_name=s.slot_name,
+                label=s.label,
+                chunk_id=s.chunk_id,
+                document_id=s.document_id,
+                kind=s.kind,
+                title=s.title,
+                heading=s.heading,
+                source_ref=s.source_ref,
+                markdown_path=s.markdown_path,
+                content=s.content,
+                score=s.score,
+                latent_sim=s.latent_sim,
+                attention_weight=s.attention_weight,
+                contributing_docs=s.contributing_docs,
+                updated_at=s.updated_at,
+            )
+            for s in readout.slots
+        ],
+        formatted_block=readout.formatted_block,
+        estimated_tokens=readout.estimated_tokens,
+        max_tokens=readout.max_tokens,
+        collection_docs_scanned=readout.collection_docs_scanned,
+        collection_chunks_scanned=readout.collection_chunks_scanned,
+        slot_count_total=readout.slot_count_total,
+    )
+
+
 @router.post("", response_model=MemoryDocumentResponse, status_code=status.HTTP_201_CREATED)
 async def create_memory(
     request: Request,
@@ -277,7 +531,7 @@ async def get_or_archive_page_by_url(
     existing = await store.get_offline_web_page(cleaned_url)
     if existing is not None:
         doc, md_text = existing
-        return _build_page_detail(doc, md_text, from_cache=True)
+        return await _build_page_detail_enriched(store, doc, md_text, from_cache=True)
 
     if not fetch_if_missing:
         raise HTTPException(
@@ -296,7 +550,7 @@ async def get_or_archive_page_by_url(
         )
 
     doc, archived = await store.archive_web_page(primary.page)
-    return _build_page_detail(doc, archived.markdown_text, from_cache=False)
+    return await _build_page_detail_enriched(store, doc, archived.markdown_text, from_cache=False)
 
 
 @router.post("/pages/refresh", response_model=ArchivedPageDetailResponse)
@@ -324,7 +578,7 @@ async def refresh_archived_page(
         )
 
     doc, archived = await store.archive_web_page(primary.page)
-    return _build_page_detail(doc, archived.markdown_text, from_cache=False)
+    return await _build_page_detail_enriched(store, doc, archived.markdown_text, from_cache=False)
 
 
 @router.get("/pages/{doc_id}", response_model=ArchivedPageDetailResponse)
@@ -346,7 +600,7 @@ async def get_archived_page_detail(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Archived Markdown file missing on disk for '{doc_id}'",
         )
-    return _build_page_detail(doc, md_text, from_cache=True)
+    return await _build_page_detail_enriched(store, doc, md_text, from_cache=True)
 
 
 @router.get("/pages/{doc_id}/markdown", response_class=PlainTextResponse)

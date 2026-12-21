@@ -19,13 +19,63 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from core.memory.store import is_memory_overview_query
-from core.rag.query_analyzer import analyze_query
+from core.rag.query_analyzer import analyze_query, decompose_search_queries
 from core.tools.base import Tool, ToolSource
 
 RouteMode = Literal["direct", "proactive_ground", "tool_loop"]
 
 _SLASH_SEARCH_RE = re.compile(r"^/(?:search|web)(?:\s+(.*))?$", re.IGNORECASE | re.DOTALL)
+_SLASH_ARCHIVE_RE = re.compile(r"^/(?:archive|memory|mem)(?:\s+(.*))?$", re.IGNORECASE | re.DOTALL)
+_SLASH_MEDIA_RE = re.compile(r"^/media(?:\s+(.*))?$", re.IGNORECASE | re.DOTALL)
+_SLASH_COUNCIL_RE = re.compile(r"^/cou?ncil(?:\s+(.*))?$", re.IGNORECASE | re.DOTALL)
+_SLASH_TODO_RE = re.compile(r"^/todos?(?:\s+(.*))?$", re.IGNORECASE | re.DOTALL)
+_TODO_INTENT_RE = re.compile(
+    r"\b(to-?do\s+list|my\s+to-?dos?|add\s+.{1,80}\s+to\s+(?:my\s+|the\s+)?to-?do|"
+    r"mark\s+(?:todo|item|task)\s*#?\d+|check\s+off\s+(?:todo|item|task)|"
+    r"clear\s+(?:my\s+|the\s+)?to-?do|show\s+(?:my\s+|the\s+)?to-?dos?|"
+    r"todo_add|todo_list|todo_update|todo_clear)\b",
+    re.IGNORECASE,
+)
+_COUNCIL_INTENT_RE = re.compile(
+    r"\b((?:consult|convene|ask|run|start|summon|use|have|let)\s+(?:the\s+)?cou?ncil|"
+    r"llm\s+cou?ncil|cou?ncil\s+(?:meeting|opinion|review|debate|verdict|research|report|essay)|"
+    r"multi[- ]model\s+(?:review|debate|cou?ncil|research))\b",
+    re.IGNORECASE,
+)
 _URL_RE = re.compile(r"https?://[^\s<>\"'\)\]]+", re.IGNORECASE)
+_MEDIA_EDITORIAL_URL_RE = re.compile(
+    r"https?://(?:editorial\.rottentomatoes\.com|www\.rottentomatoes\.com/guide|"
+    r"letterboxd\.com/[^/\s]+/list|myanimelist\.net/topanime)",
+    re.IGNORECASE,
+)
+_MEDIA_DIRECT_CURATOR_RE = re.compile(
+    r"\b("
+    r"continue\s+watching|watch\s+history|what\s+have\s+i\s+watched|recently\s+watched"
+    r"|my\s+list|watchlist|add\s+.{1,60}\s+to\s+my\s+list|remove\s+.{1,60}\s+from\s+my\s+list"
+    r"|youtube\s+(?:feed|videos?|channels?)|my\s+youtube|subscribed\s+channels?"
+    r")\b",
+    re.IGNORECASE,
+)
+_MEDIA_RECOMMENDATION_RE = re.compile(
+    r"\b("
+    r"(?:recommend|suggest|give\s+me|find\s+me|list)\s+(?:me\s+)?(?:some\s+|good\s+|great\s+|top\s+|best\s+|a\s+|\d+\s+)?"
+    r"(?:[a-z0-9-]+\s+){0,3}(?:movies?|films?|shows?|tv\s+shows?|series|anime)"
+    r"|what\s+(?:movie|film|show|series|anime)\s+should\s+i\s+watch"
+    r"|(?:movies?|films?|shows?|tv\s+shows?|series|anime)\s+(?:like|similar\s+to)\s+[A-Za-z0-9]"
+    r"|(?:movies?|films?|shows?|tv\s+shows?|series|anime)\s+(?:for|to\s+watch|to\s+binge)\b"
+    r"|(?:best|top|good|great|essential|must-see)\s+(?:[a-z0-9-]+\s+){0,2}"
+    r"(?:movies?|films?|shows?|tv\s+shows?|series|anime)\b"
+    r")\b",
+    re.IGNORECASE,
+)
+_ARCHIVE_REF_RE = re.compile(
+    r"\b(archived\s+(?:page|pages|article|articles|website|websites|site|content|copy|markdown)|"
+    r"(?:from|in|check|use|search)\s+(?:my\s+|the\s+)?(?:local\s+|offline\s+)?archive|"
+    r"saved\s+(?:page|pages|article|articles|website|websites)|"
+    r"offline\s+(?:archive|copy|markdown|page|pages)|"
+    r"cached\s+(?:page|article|copy))\b",
+    re.IGNORECASE,
+)
 _EXPLICIT_SEARCH_RE = re.compile(
     r"\b(search(?:\s+the\s+web|\s+online|\s+for)?|google|look\s+up|find\s+online|"
     r"check\s+online|browse|fetch_url|web_search|accuweather|weather\.com|"
@@ -53,21 +103,61 @@ _PERSONAL_SELF_RE = re.compile(
     r"\b(am\s+i|do\s+i|did\s+i|my\s+name|my\s+laptop|my\s+setup|about\s+me|who\s+am\s+i)\b",
     re.IGNORECASE,
 )
+_CASUAL_DIRECT_RE = re.compile(
+    r"^\s*(?:hi|hello|hey|yo|sup|good\s+(?:morning|afternoon|evening|night)|"
+    r"how\s+are\s+you(?:\s+doing)?|how'?s\s+it\s+going|what'?s\s+up|"
+    r"thanks?|thank\s+you|thx|ok(?:ay)?|cool|nice|got\s+it|great|awesome|"
+    r"bye|goodbye|see\s+ya|cheers|say\s+hi|say\s+hello)[\s!?.]*$",
+    re.IGNORECASE,
+)
+_SELF_CONTAINED_TASK_RE = re.compile(
+    r"^\s*(?:"
+    r"explain\s+(?:python|javascript|typescript|rust|go|java|c\+\+|sql|html|css|regex|git|"
+    r"recursion|closures?|decorators?|list\s+comprehensions?|async|promises?|big\s+o|"
+    r"object[- ]oriented|functional\s+programming)\b"
+    r"|(?:write|draft|compose|create|generate)\s+(?:a\s+|an\s+|me\s+a\s+)?(?:short\s+)?"
+    r"(?:poem|haiku|story|email|letter|joke|riddle|essay|script|regex|sql\s+query|"
+    r"python|javascript|typescript|bash|function|class|unit\s+test|code)\b"
+    r"|(?:rewrite|rephrase|proofread|paraphrase|shorten|polish|format|translate|"
+    r"refactor|debug|fix\s+this\s+code|convert\s+this)\b"
+    r"|(?:solve|calculate|compute|simplify|evaluate)\s+[\d\s+\-*/^()=xXyY.]+"
+    r"|summarize\s+(?:that|this|the\s+above)\b"
+    r"|make\s+(?:it|that|this)\s+(?:shorter|longer|simpler|clearer|formal|casual)\b"
+    r")",
+    re.IGNORECASE,
+)
 _FACTUAL_OR_LOOKUP_RE = re.compile(
     r"\b("
-    r"who\s+(?:is|was|are|founded|created|invented|owns|runs|won)\b"
+    r"who\s+(?:is|was|are|founded|created|invented|owns|runs|won|sang|wrote|directed|stars?)\b"
     r"|when\s+(?:did|was|will|is)\b"
-    r"|where\s+(?:is|are|can\s+i\s+(?:buy|find|get|visit))\b"
-    r"|what\s+(?:is|are)\s+(?:the\s+)?(?:specs?|specifications?|price|cost|population|"
-    r"capital|release|version|difference|best|top|biggest|largest|fastest|review|reviews)\b"
+    r"|where\s+(?:is|are|can\s+i\s+(?:buy|find|get|visit|watch|stream))\b"
+    r"|how(?:'?s|\s+is|\s+are|\s+was|\s+were)\s+(?!you\b|it\s+going\b|your\b)[a-z0-9]"
+    r"|what(?:'?s|\s+is|\s+are)\s+(?:the\s+)?(?:specs?|specifications?|price|cost|population|"
+    r"capital|release|version|difference|best|top|biggest|largest|fastest|review|reviews|"
+    r"lyrics|meaning|cast|plot|summary|score|weather|news|net\s+worth|height|age|"
+    r"reception|reaction|reactions|sentiment|verdict|consensus|ratings?|sales|box\s+office|"
+    r"deal\s+with|happening\s+with|going\s+on\s+with|status\s+of)\b"
+    r"|what\s+(?:are|do)\s+(?:(?:the|most|some|many|hardcore|long-?time|veteran|casual|diehard|"
+    r"actual|real)\s+){0,3}(?:people|fans|critics|gamers|players|users|reviewers|audiences?|veterans)\s+"
+    r"(?:saying|think|thinking|feeling|complaining|liking|hating)\b"
+    r"|how\s+(?:are|is)\s+(?:(?:the|most|some|many|hardcore|long-?time|veteran)\s+){0,2}"
+    r"(?:people|fans|critics|gamers|players|users|everyone|audiences?)\s+"
+    r"(?:receiving|reacting|responding|feeling|liking|rating|reviewing)\b"
+    r"|how\s+(?:is|was|are)\s+.{2,45}\s+(?:received|doing|performing|selling|rated|reviewed)\b"
+    r"|is\s+.{2,40}\s+(?:good|bad|worth|out\s+yet|released\s+yet|worth\s+(?:it|buying|playing|watching))\b"
     r"|how\s+(?:does|do)\s+[a-z0-9][a-z0-9._-]{2,}\s+(?:work|compare|perform)\b"
     r"|how\s+much\s+(?:does|is|cost)\b"
     r"|(?:compare|comparison|versus|\bvs\.?\b)\b"
+    r"|(?:lyrics|lyric|chords|tabs|tracklist|discography|album|song\s+by|quotes?\s+from|"
+    r"cast\s+of|soundtrack|recipe\s+for|ingredients\s+for)\b"
     r"|(?:specs?|specifications?|benchmark|benchmarks|review|reviews|pricing|release\s+date|"
-    r"changelog|documentation|docs\s+for|github\s+repo)\b"
+    r"changelog|documentation|docs\s+for|github\s+repo|reception|metacritic|box\s+office|"
+    r"controversy|backlash|complaints?|criticisms?|user\s+score|review\s+bomb\w*|"
+    r"launch\s+reaction|community\s+sentiment|patch\s+notes|trailer|from\s+all\s+angles)\b"
     r"|(?:best|top)\s+\d+\b"
     r"|(?:best|top)\s+[a-z]+\s+(?:in|near|around|under|for\s+20\d\d)\b"
     r"|tell\s+me\s+about\s+[A-Z0-9]"
+    r"|\bby\s+[A-Z][a-zA-Z0-9._-]+"
     r")",
     re.IGNORECASE,
 )
@@ -87,14 +177,28 @@ class RouteDecision:
     proactive_calls: list[ProactiveCall] = field(default_factory=list)
     fallback_search_query: str | None = None
     effective_user_text: str | None = None
+    active_skill_name: str | None = None
+    orchestrate: bool = False
 
 
 def parse_slash_command(text: str) -> tuple[str | None, str]:
-    """Parse explicit user slash commands like `/search <query>`."""
+    """Parse explicit user slash commands like `/search`, `/archive`, `/media`, or `/council`."""
     stripped = text.strip()
     match = _SLASH_SEARCH_RE.match(stripped)
     if match:
         return "search", (match.group(1) or "").strip()
+    arch_match = _SLASH_ARCHIVE_RE.match(stripped)
+    if arch_match:
+        return "archive", (arch_match.group(1) or "").strip()
+    media_match = _SLASH_MEDIA_RE.match(stripped)
+    if media_match:
+        return "media", (media_match.group(1) or "").strip()
+    council_match = _SLASH_COUNCIL_RE.match(stripped)
+    if council_match:
+        return "council", (council_match.group(1) or "").strip()
+    todo_match = _SLASH_TODO_RE.match(stripped)
+    if todo_match:
+        return "todo", (todo_match.group(1) or "").strip()
     return None, stripped
 
 
@@ -117,11 +221,21 @@ def _clean_search_query(text: str, urls: list[str]) -> str:
     return cleaned or text.strip()
 
 
+_CASUAL_FOLLOWUP_SKIP_RE = re.compile(
+    r"^(?:thanks?|thank\s+you|thx|ok(?:ay)?|cool|nice|got\s+it|great|awesome|"
+    r"summarize\s+that|make\s+it\s+shorter|rewrite\s+(?:that|this)|translate\s+(?:that|this)|"
+    r"bye|hi|hello|hey)\b",
+    re.IGNORECASE,
+)
+
+
 def route_user_turn(
     user_text: str,
     enabled_tools: list[Tool],
     *,
     enable_proactive_grounding: bool = True,
+    has_strong_archive_context: bool = False,
+    has_recent_web_research: bool = False,
 ) -> RouteDecision:
     """Choose the fastest, smartest execution path for a user message."""
     slash_cmd, clean_text = parse_slash_command(user_text)
@@ -133,11 +247,134 @@ def route_user_turn(
         )
 
     by_name = {t.name: t for t in enabled_tools}
-    custom_tools = [t for t in enabled_tools if t.source != ToolSource.NATIVE]
+    # Skill tools are selectively activated via slash commands or matching intent,
+    # never dumped onto casual chat turns (keeps CPU prompt prefill fast!).
+    custom_tools = [
+        t for t in enabled_tools if t.source not in (ToolSource.NATIVE, ToolSource.SKILL)
+    ]
 
     text = user_text.strip()
 
-    # 0. Explicit `/search <query>` command: invokes the fast proactive search path directly!
+    # 0b. Explicit `/council <topic>` command or explicit council request -> 3-stage local Council!
+    if (slash_cmd == "council" or _COUNCIL_INTENT_RE.search(text)) and (
+        "consult_council" in by_name
+    ):
+        council_topic = clean_text if slash_cmd == "council" else text
+        council_topic = council_topic or "Give a balanced multi-perspective analysis."
+        if enable_proactive_grounding and not by_name["consult_council"].requires_approval:
+            return RouteDecision(
+                mode="proactive_ground",
+                reason="slash_council_command" if slash_cmd == "council" else "council_intent",
+                selected_tools=[by_name["consult_council"]],
+                proactive_calls=[
+                    ProactiveCall(
+                        tool_name="consult_council",
+                        arguments={"topic": council_topic, "mode": "auto"},
+                    )
+                ],
+                effective_user_text=council_topic,
+            )
+        return RouteDecision(
+            mode="tool_loop",
+            reason="council_tool_loop",
+            selected_tools=[by_name["consult_council"], *custom_tools],
+            effective_user_text=council_topic,
+        )
+
+    # 0. Explicit `/media <query>` command: activates the `media-curator` Agent Skill!
+    if slash_cmd == "media" and "media_curate" in by_name:
+        media_query = clean_text or "recommend what I should watch next based on my history"
+        if enable_proactive_grounding and not by_name["media_curate"].requires_approval:
+            return RouteDecision(
+                mode="proactive_ground",
+                reason="slash_media_command",
+                selected_tools=[by_name["media_curate"]],
+                proactive_calls=[
+                    ProactiveCall(
+                        tool_name="media_curate",
+                        arguments={"query": media_query, "media_type": "auto"},
+                    )
+                ],
+                effective_user_text=media_query,
+                active_skill_name="media-curator",
+            )
+        media_tools = [
+            by_name[n]
+            for n in ("media_curate", "media_search", "media_mylist", "media_youtube")
+            if n in by_name
+        ]
+        return RouteDecision(
+            mode="tool_loop",
+            reason="slash_media_tool_loop",
+            selected_tools=[*media_tools, *custom_tools],
+            effective_user_text=media_query,
+            active_skill_name="media-curator",
+        )
+
+    # 0a. Explicit `/archive <query>` or `/memory <query>`: instant local Memorilla archive recall!
+    if slash_cmd == "archive":
+        arch_urls = _extract_urls(clean_text)
+        if (
+            enable_proactive_grounding
+            and arch_urls
+            and "fetch_url" in by_name
+            and not by_name["fetch_url"].requires_approval
+        ):
+            focus = _clean_search_query(clean_text, arch_urls)
+            return RouteDecision(
+                mode="proactive_ground",
+                reason="slash_archive_url",
+                selected_tools=[by_name["fetch_url"]],
+                proactive_calls=[
+                    ProactiveCall(
+                        tool_name="fetch_url",
+                        arguments={
+                            "url": arch_urls[0],
+                            "question": focus,
+                            "follow_links": False,
+                            "prefer_archive": True,
+                        },
+                    )
+                ],
+                effective_user_text=clean_text,
+            )
+        if "memory_search" in by_name and not by_name["memory_search"].requires_approval:
+            query_arg = clean_text or "archived pages overview"
+            return RouteDecision(
+                mode="proactive_ground",
+                reason="slash_archive_command",
+                selected_tools=[by_name["memory_search"]],
+                proactive_calls=[
+                    ProactiveCall(
+                        tool_name="memory_search",
+                        arguments={"query": query_arg, "kind": "web_page"},
+                    )
+                ],
+                effective_user_text=query_arg,
+            )
+
+    # 0c. Explicit `/todo` command or Todo List intent -> route directly to Todo List Manager!
+    todo_tools = [
+        by_name[n] for n in ("todo_add", "todo_list", "todo_update", "todo_clear") if n in by_name
+    ]
+    if (slash_cmd == "todo" or _TODO_INTENT_RE.search(text)) and todo_tools:
+        if slash_cmd == "todo" and not clean_text and "todo_list" in by_name:
+            return RouteDecision(
+                mode="proactive_ground",
+                reason="slash_todo_list",
+                selected_tools=[by_name["todo_list"]],
+                proactive_calls=[ProactiveCall(tool_name="todo_list", arguments={})],
+                effective_user_text="Show my current todo list",
+            )
+        return RouteDecision(
+            mode="tool_loop",
+            reason="slash_todo_command" if slash_cmd == "todo" else "todo_intent",
+            selected_tools=[*todo_tools, *custom_tools],
+            effective_user_text=clean_text if slash_cmd == "todo" else text,
+            orchestrate=True,
+        )
+
+    # 0b. Explicit `/search <query>` command: decomposes multi-angle prompts into focused queries!
     if slash_cmd == "search":
         if not clean_text:
             return RouteDecision(
@@ -180,6 +417,7 @@ def route_user_turn(
 
         if "web_search" in by_name:
             if enable_proactive_grounding and not by_name["web_search"].requires_approval:
+                sub_queries = decompose_search_queries(clean_text, max_queries=3)
                 return RouteDecision(
                     mode="proactive_ground",
                     reason="slash_search_command",
@@ -187,8 +425,9 @@ def route_user_turn(
                     proactive_calls=[
                         ProactiveCall(
                             tool_name="web_search",
-                            arguments={"query": clean_text, "deep": True},
+                            arguments={"query": sq, "deep": True},
                         )
+                        for sq in sub_queries
                     ],
                     effective_user_text=clean_text,
                 )
@@ -202,13 +441,32 @@ def route_user_turn(
     urls = _extract_urls(text)
     mentions_file = bool(_FILE_QUERY_RE.search(text))
     mentions_time = bool(_TIME_QUERY_RE.search(text))
-    mentions_memory = bool(_MEMORY_SEARCH_RE.search(text))
+    mentions_archive = bool(_ARCHIVE_REF_RE.search(text))
+    mentions_memory = bool(_MEMORY_SEARCH_RE.search(text)) or mentions_archive
     is_mem_overview = is_memory_overview_query(text)
     explicit_search = bool(_EXPLICIT_SEARCH_RE.search(text))
     is_personal_self = bool(_PERSONAL_SELF_RE.search(text))
     analysis = analyze_query(text)
     needs_web = explicit_search or analysis.needs_fresh or analysis.is_temporal
-    may_benefit_from_search = (not is_personal_self) and bool(_FACTUAL_OR_LOOKUP_RE.search(text))
+    is_grounded_followup = (
+        has_recent_web_research
+        and not is_personal_self
+        and not _CASUAL_FOLLOWUP_SKIP_RE.match(text)
+        and (
+            "?" in text
+            or bool(
+                re.match(
+                    r"^(?:what|how|why|who|when|where|which|are|is|do|does|did|any|"
+                    r"tell\s+me|more\s+about|and\s+(?:what|how|why))\b",
+                    text,
+                    re.IGNORECASE,
+                )
+            )
+        )
+    )
+    may_benefit_from_search = (
+        (not is_personal_self) and bool(_FACTUAL_OR_LOOKUP_RE.search(text))
+    ) or is_grounded_followup
 
     # 1. File reading always goes through Loop 1 so interactive approvals work cleanly
     if mentions_file and "read_file" in by_name:
@@ -245,6 +503,57 @@ def route_user_turn(
             proactive_calls=[ProactiveCall(tool_name="memory_search", arguments={"query": text})],
         )
 
+    # 1c. Organic Media Curator & editorial film-guide routing (when `/media` wasn't typed):
+    #     - Editorial URLs, Continue Watching, My List, YouTube feed -> instant proactive_ground
+    #     - Movie/TV/anime recommendation requests -> quick no-think orchestrator + `media_curate`
+    #       so the model chooses tailored `titles=[...]` and renders poster cards immediately!
+    has_media_editorial_url = bool(_MEDIA_EDITORIAL_URL_RE.search(text))
+    has_direct_media_curator = bool(_MEDIA_DIRECT_CURATOR_RE.search(text))
+    has_media_recommendation = (not urls) and bool(_MEDIA_RECOMMENDATION_RE.search(text))
+    if (
+        enable_proactive_grounding
+        and not custom_tools
+        and "media_curate" in by_name
+        and not by_name["media_curate"].requires_approval
+        and (has_media_editorial_url or has_direct_media_curator or has_media_recommendation)
+    ):
+        # Explicit add/remove My List goes to tool_loop with compact media_mylist
+        if (
+            re.search(r"\b(?:add|remove|delete)\b.+\bmy\s+list\b", text, re.IGNORECASE)
+            and "media_mylist" in by_name
+        ):
+            return RouteDecision(
+                mode="tool_loop",
+                reason="media_mylist_action",
+                selected_tools=[by_name["media_mylist"]],
+                active_skill_name="media-curator",
+            )
+        if has_media_editorial_url or has_direct_media_curator:
+            return RouteDecision(
+                mode="proactive_ground",
+                reason=(
+                    "media_editorial_guide" if has_media_editorial_url else "media_curator_library"
+                ),
+                selected_tools=[by_name["media_curate"]],
+                proactive_calls=[
+                    ProactiveCall(
+                        tool_name="media_curate",
+                        arguments={"query": text, "media_type": "auto"},
+                    )
+                ],
+                active_skill_name="media-curator",
+            )
+        # Recommendation prompt (e.g. "Movie for a 25 male to watch alone", "best sci-fi movies"):
+        # let the fast no-think orchestrator pick tailored `titles=[...]` and call `media_curate`!
+        media_tools = [by_name[n] for n in ("media_curate", "media_search") if n in by_name]
+        return RouteDecision(
+            mode="tool_loop",
+            reason="media_curator_recommendation",
+            selected_tools=media_tools,
+            active_skill_name="media-curator",
+            orchestrate=True,
+        )
+
     # 2. Explicit pasted URLs or exact UTC time: instant proactive grounding
     if enable_proactive_grounding and not custom_tools:
         if urls and "fetch_url" in by_name and not by_name["fetch_url"].requires_approval:
@@ -252,7 +561,12 @@ def route_user_turn(
             proactive_url_calls = [
                 ProactiveCall(
                     tool_name="fetch_url",
-                    arguments={"url": u, "question": focus, "follow_links": True},
+                    arguments={
+                        "url": u,
+                        "question": focus,
+                        "follow_links": not mentions_archive,
+                        "prefer_archive": mentions_archive,
+                    },
                 )
                 for u in urls[:2]
             ]
@@ -265,7 +579,7 @@ def route_user_turn(
                 fallback_query = focus
             return RouteDecision(
                 mode="proactive_ground",
-                reason="explicit_url_grounding",
+                reason="archived_url_grounding" if mentions_archive else "explicit_url_grounding",
                 selected_tools=[by_name["fetch_url"]],
                 proactive_calls=proactive_url_calls,
                 fallback_search_query=fallback_query,
@@ -292,14 +606,38 @@ def route_user_turn(
                 ],
             )
 
-    # 3. Model-driven thinking & intelligent tool calling (default when `/search` is NOT used!):
-    # Attach ONLY the lean relevant tool(s) (~55 tokens for web_search) so the model thinks
-    # first, decides whether a search is needed, and crafts an optimized search query!
-    if urls or needs_web or may_benefit_from_search or mentions_time or custom_tools:
+    # 2b. Fast self-contained direct chat: ONLY greetings/acks, personal-self questions, or
+    # pure self-contained coding/writing/math/translation tasks bypass live web search!
+    is_casual_direct = bool(_CASUAL_DIRECT_RE.match(text)) or bool(
+        _CASUAL_FOLLOWUP_SKIP_RE.match(text) and len(text.split()) <= 5
+    )
+    is_self_contained = bool(_SELF_CONTAINED_TASK_RE.match(text)) and not needs_web and not urls
+    if (
+        (is_casual_direct or is_self_contained or is_personal_self)
+        and not needs_web
+        and not urls
+        and not mentions_time
+        and not custom_tools
+    ):
+        return RouteDecision(mode="direct", reason="direct_chat_no_tools_needed")
+
+    # 3. Search-First Grounded Harness (ALWAYS search live web FIRST for real-world/factual
+    # queries; MEMORILLA memory & archived pages are fused alongside live RAG evidence — NEVER
+    # used to skip live web search unless the user explicitly requested `/archive` or offline!).
+    if (
+        urls
+        or needs_web
+        or may_benefit_from_search
+        or mentions_time
+        or custom_tools
+        or "web_search" in by_name
+    ):
         selected_tools: list[Tool] = list(custom_tools)
         if urls and "fetch_url" in by_name:
             selected_tools.append(by_name["fetch_url"])
-        if (needs_web or may_benefit_from_search) and "web_search" in by_name:
+        if "web_search" in by_name and (
+            needs_web or may_benefit_from_search or (not urls and not mentions_time)
+        ):
             selected_tools.append(by_name["web_search"])
         if mentions_time and "current_time" in by_name:
             selected_tools.append(by_name["current_time"])
@@ -310,14 +648,17 @@ def route_user_turn(
                 else (
                     "model_driven_factual_search"
                     if may_benefit_from_search
-                    else "preselected_tools"
+                    else ("preselected_tools" if custom_tools else "grounded_search_default")
                 )
             )
             return RouteDecision(
                 mode="tool_loop",
                 reason=reason,
                 selected_tools=selected_tools,
+                orchestrate=bool(enable_proactive_grounding and not custom_tools),
             )
 
-    # 4. General casual chat / advice / creative / coding: ZERO tool schema bloat!
+    # 4. Fallback when web_search is disabled/unavailable
+    if has_strong_archive_context and not urls and not mentions_time and not custom_tools:
+        return RouteDecision(mode="direct", reason="memorilla_archive_context_direct")
     return RouteDecision(mode="direct", reason="direct_chat_no_tools_needed")

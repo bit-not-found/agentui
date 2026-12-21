@@ -27,6 +27,16 @@ class ThinkingPart(BaseModel):
     text: str
 
 
+class AgentStagePart(BaseModel):
+    """Contained Stage 1 agent planning/research output passed forward to Chairperson."""
+
+    type: Literal["agent_stage"] = "agent_stage"
+    stage: str = "research"
+    title: str = "Research Agent"
+    text: str
+    done: bool = True
+
+
 class ToolCallPart(BaseModel):
     type: Literal["tool_call"] = "tool_call"
     id: str
@@ -55,11 +65,48 @@ class CitationPart(BaseModel):
     snippet: str = ""
 
 
+class MediaItem(BaseModel):
+    """Visual media card (movie, TV show, anime, or YouTube video) for rich UI shelves."""
+
+    title: str
+    media_type: Literal["movie", "tv", "anime", "video"] = "movie"
+    url: str = ""
+    open_url: str = ""
+    image: str | None = None
+    year: str | None = None
+    quality: str | None = None
+    provider: str = "flixhq"
+    subtitle: str = ""
+    description: str = ""
+    badge: str | None = None
+    secondary_badge: str | None = None
+    watched: bool = False
+    in_my_list: bool = False
+    progress_percent: int | None = None
+    duration_label: str | None = None
+    channel: str | None = None
+    published_at: str | None = None
+    media_id: str | None = None
+
+
+class MediaPart(BaseModel):
+    type: Literal["media"] = "media"
+    shelf_title: str = "Media"
+    layout: Literal["list", "shelf"] = "shelf"
+    items: list[MediaItem] = Field(default_factory=list)
+
+
 class FilePart(BaseModel):
     type: Literal["file"] = "file"
     name: str
     mime: str
     ref: str
+    file_id: str | None = None
+    size_bytes: int | None = None
+    file_format: str | None = None
+    download_url: str | None = None
+    summary: str | None = None
+    kind: Literal["upload", "export"] | None = None
 
 
 class ErrorPart(BaseModel):
@@ -71,10 +118,12 @@ class ErrorPart(BaseModel):
 MessagePart = Annotated[
     TextPart
     | ThinkingPart
+    | AgentStagePart
     | ToolCallPart
     | ToolResultPart
     | StatusPart
     | CitationPart
+    | MediaPart
     | FilePart
     | ErrorPart,
     Field(discriminator="type"),
@@ -110,12 +159,18 @@ class Message(BaseModel):
     def plain_text(self) -> str:
         """Extract plain text content for FTS indexing and titles."""
         chunks: list[str] = []
+        file_names: list[str] = []
         for part in self.parts:
             if isinstance(part, TextPart):
                 chunks.append(part.text)
             elif isinstance(part, ToolResultPart):
                 chunks.append(part.content)
-        return "\n".join(c for c in chunks if c)
+            elif isinstance(part, FilePart):
+                file_names.append(part.name)
+        joined = "\n".join(c for c in chunks if c)
+        if not joined and file_names:
+            return f"Attached: {', '.join(file_names)}"
+        return joined
 
 
 class Conversation(BaseModel):
@@ -127,6 +182,7 @@ class Conversation(BaseModel):
     created_at: int
     updated_at: int
     archived: bool = False
+    incognito: bool = False
 
 
 class ConversationDetail(Conversation):
@@ -211,6 +267,7 @@ class CreateConversationRequest(BaseModel):
 
     title: str | None = Field(default=None, min_length=1, max_length=200)
     preset_id: str | None = Field(default=None, min_length=1, max_length=100)
+    incognito: bool = False
 
 
 class UpdateConversationRequest(BaseModel):
@@ -261,6 +318,66 @@ class PullModelRequest(BaseModel):
 
     name: str = Field(..., min_length=1, max_length=256)
     insecure: bool = False
+
+
+TodoStatus = Literal["pending", "in_progress", "done"]
+
+
+class TodoItem(BaseModel):
+    """Persistent per-conversation todo item for long-running tasks and research."""
+
+    id: int = Field(..., ge=1)
+    conversation_id: str
+    text: str
+    status: TodoStatus = "pending"
+    done: bool = False
+    emoji: str = "⏳"
+    notes: str = ""
+    source: str = "agent"
+    created_at: int
+    updated_at: int
+
+
+class TodoListResponse(BaseModel):
+    """Serialized conversation todo list with summary counters."""
+
+    conversation_id: str
+    items: list[TodoItem] = Field(default_factory=list)
+    completed: int = 0
+    in_progress: int = 0
+    pending: int = 0
+    total: int = 0
+
+    @classmethod
+    def from_items(cls, conversation_id: str, items: list[TodoItem]) -> TodoListResponse:
+        completed = sum(1 for it in items if it.done or it.status == "done")
+        in_progress = sum(1 for it in items if not it.done and it.status == "in_progress")
+        pending = len(items) - completed - in_progress
+        return cls(
+            conversation_id=conversation_id,
+            items=items,
+            completed=completed,
+            in_progress=in_progress,
+            pending=pending,
+            total=len(items),
+        )
+
+
+class AddTodoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: str | list[str]
+    notes: str = Field(default="", max_length=1000)
+    source: Literal["user", "agent"] = "user"
+
+
+class UpdateTodoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: TodoStatus | None = None
+    done: bool | None = None
+    text: str | None = Field(default=None, min_length=1, max_length=500)
+    notes: str | None = Field(default=None, max_length=1000)
 
 
 class RunningModelInfo(BaseModel):

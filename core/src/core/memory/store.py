@@ -34,6 +34,13 @@ from core.memory.encoder import (
 )
 from core.memory.extractor import build_episode_digest, extract_user_facts
 from core.memory.markdown_archive import ArchivedMarkdownPage, MarkdownArchive
+from core.memory.slots import (
+    DEFAULT_SLOTS,
+    MemorillaReadout,
+    SlotParams,
+    compute_slot_readout,
+    update_slot_params_online,
+)
 from core.rag.chunker import chunk_page
 from core.rag.extractor import ExtractedPage
 from core.rag.retriever import extract_query_terms, is_list_query
@@ -171,6 +178,114 @@ class MemoryStore:
         self._db = db
         self._archive = MarkdownArchive(knowledge_dir)
         self._encoder = encoder or HybridLatentEncoder()
+        # Full-collection incremental in-memory float32 latent index (NO 600-chunk ceiling!).
+        # Documents are encoded once and appended incrementally without re-encoding past docs.
+        self._collection_chunks: dict[str, dict[str, Any]] | None = None
+        self._doc_chunk_ids: dict[str, list[str]] = {}
+        self._slot_params_cache: dict[str, SlotParams] | None = None
+
+    def _invalidate_latent_cache(self) -> None:
+        self._collection_chunks = None
+        self._doc_chunk_ids = {}
+
+    def _remove_doc_from_index(self, doc_id: str) -> None:
+        if self._collection_chunks is None:
+            return
+        for cid in self._doc_chunk_ids.pop(doc_id, []):
+            self._collection_chunks.pop(cid, None)
+
+    def _upsert_doc_in_index(self, doc_id: str, chunk_entries: list[dict[str, Any]]) -> None:
+        if self._collection_chunks is None:
+            return
+        self._remove_doc_from_index(doc_id)
+        cids: list[str] = []
+        for entry in chunk_entries:
+            cid = str(entry["id"])
+            self._collection_chunks[cid] = entry
+            cids.append(cid)
+        self._doc_chunk_ids[doc_id] = cids
+
+    async def _get_full_collection(self) -> list[dict[str, Any]]:
+        """Load and cache ALL unpacked float32 latent vectors across the entire document store."""
+        if self._collection_chunks is not None:
+            return list(self._collection_chunks.values())
+        cursor = await self._db.conn.execute(
+            """
+            SELECT
+                c.id, c.document_id, c.heading, c.content, c.vector, c.encoder_id, c.dim,
+                d.kind, d.title, d.source_ref, d.markdown_path, d.conversation_id,
+                d.importance, d.updated_at
+            FROM memory_chunks c
+            JOIN memory_documents d ON d.id = c.document_id
+            ORDER BY d.updated_at DESC, c.chunk_index ASC
+            """
+        )
+        chunks_map: dict[str, dict[str, Any]] = {}
+        doc_map: dict[str, list[str]] = {}
+        for row in await cursor.fetchall():
+            item = dict(row)
+            item["_vec"] = unpack_vector(row["vector"])
+            cid = str(item["id"])
+            did = str(item["document_id"])
+            chunks_map[cid] = item
+            doc_map.setdefault(did, []).append(cid)
+        self._collection_chunks = chunks_map
+        self._doc_chunk_ids = doc_map
+        return list(chunks_map.values())
+
+    async def _get_latent_pool(self) -> list[dict[str, Any]]:
+        """Backward-compatible alias returning the full-collection latent vector pool."""
+        return await self._get_full_collection()
+
+    async def _load_slot_params(self, *, slot_count: int = 5) -> list[SlotParams]:
+        """Load learned MEMORILLA slot weights from SQLite (merged with defaults)."""
+        if self._slot_params_cache is None:
+            cache: dict[str, SlotParams] = {
+                sp.slot_name: SlotParams(
+                    slot_name=sp.slot_name,
+                    label=sp.label,
+                    allowed_kinds=sp.allowed_kinds,
+                    temperature=sp.temperature,
+                    w_semantic=sp.w_semantic,
+                    w_lexical=sp.w_lexical,
+                    w_coverage=sp.w_coverage,
+                    w_recency=sp.w_recency,
+                    bias=sp.bias,
+                    activation_count=sp.activation_count,
+                    reward_ema=sp.reward_ema,
+                    orthogonal_bridge=sp.orthogonal_bridge,
+                    min_activation_score=sp.min_activation_score,
+                )
+                for sp in DEFAULT_SLOTS
+            }
+            try:
+                cursor = await self._db.conn.execute("SELECT * FROM memory_slot_weights")
+                for row in await cursor.fetchall():
+                    name = str(row["slot_name"])
+                    if name in cache:
+                        base = cache[name]
+                        cache[name] = SlotParams(
+                            slot_name=name,
+                            label=base.label,
+                            allowed_kinds=base.allowed_kinds,
+                            temperature=float(row["temperature"]),
+                            w_semantic=float(row["w_semantic"]),
+                            w_lexical=float(row["w_lexical"]),
+                            w_coverage=float(row["w_coverage"]),
+                            w_recency=float(row["w_recency"]),
+                            bias=float(row["bias"]),
+                            activation_count=int(row["activation_count"]),
+                            reward_ema=float(row["reward_ema"]),
+                            orthogonal_bridge=base.orthogonal_bridge,
+                            min_activation_score=base.min_activation_score,
+                        )
+            except Exception:
+                # Gracefully tolerate pre-migration DBs in unit tests
+                pass
+            self._slot_params_cache = cache
+
+        ordered = [self._slot_params_cache[sp.slot_name] for sp in DEFAULT_SLOTS]
+        return ordered[: max(1, min(slot_count, len(ordered)))]
 
     @property
     def archive(self) -> MarkdownArchive:
@@ -245,6 +360,17 @@ class MemoryStore:
                             ),
                         )
                         await self._db.conn.commit()
+                    # Update metadata in RAM incrementally without re-encoding or reloading!
+                    if self._collection_chunks is not None:
+                        for cid in self._doc_chunk_ids.get(existing_id, []):
+                            entry = self._collection_chunks.get(cid)
+                            if entry is not None:
+                                entry["title"] = title
+                                if markdown_path is not None:
+                                    entry["markdown_path"] = markdown_path
+                                entry["updated_at"] = now
+                                entry.pop("_title_src_lower", None)
+                                entry.pop("_combined_lower", None)
                     doc = await self.get_document(existing_id)
                     if doc is not None:
                         return doc
@@ -313,11 +439,13 @@ class MemoryStore:
                     ),
                 )
 
+            new_index_entries: list[dict[str, Any]] = []
             for idx, ((heading, body), vec) in enumerate(
                 zip(normalized_chunks, vectors, strict=True)
             ):
                 cid = _new_chunk_id(doc_id, idx)
                 tok_est = max(1, len(body) // 4)
+                packed_vec = pack_vector(vec.values)
                 await self._db.conn.execute(
                     """
                     INSERT INTO memory_chunks (
@@ -332,7 +460,7 @@ class MemoryStore:
                         idx,
                         heading,
                         body,
-                        pack_vector(vec.values),
+                        packed_vec,
                         vec.encoder_id,
                         vec.dim,
                         tok_est,
@@ -348,7 +476,28 @@ class MemoryStore:
                     """,
                     (cid, doc_id, kind, title, heading, body),
                 )
+                new_index_entries.append(
+                    {
+                        "id": cid,
+                        "document_id": doc_id,
+                        "heading": heading,
+                        "content": body,
+                        "vector": packed_vec,
+                        "encoder_id": vec.encoder_id,
+                        "dim": vec.dim,
+                        "kind": kind,
+                        "title": title,
+                        "source_ref": source_ref,
+                        "markdown_path": markdown_path,
+                        "conversation_id": conversation_id,
+                        "importance": importance,
+                        "updated_at": now,
+                        "_vec": unpack_vector(packed_vec),
+                    }
+                )
             await self._db.conn.commit()
+        # Incrementally insert/replace ONLY this document's chunks in the full-collection index
+        self._upsert_doc_in_index(doc_id, new_index_entries)
 
         doc = await self.get_document(doc_id)
         assert doc is not None
@@ -603,6 +752,7 @@ class MemoryStore:
         query: str,
         *,
         kinds: list[MemoryKind] | None = None,
+        document_id: str | None = None,
         exclude_conversation_id: str | None = None,
         top_k: int = 5,
         max_chars: int = 1000,
@@ -617,16 +767,20 @@ class MemoryStore:
         fts_expr = _build_or_fts_query(terms)
         wants_list = is_list_query(cleaned_query)
 
-        # 1. Gather candidate chunks from FTS5 BM25 + recent/important latent pool
+        # 1. Gather candidate chunks from FTS5 BM25 + cached in-memory float32 latent pool
         bm25_by_chunk: dict[str, float] = {}
         candidate_rows: dict[str, dict[str, Any]] = {}
 
-        kind_filter_sql = ""
-        kind_params: list[Any] = []
+        filter_clauses: list[str] = []
+        filter_params: list[Any] = []
         if kinds:
             placeholders = ",".join("?" for _ in kinds)
-            kind_filter_sql = f" AND d.kind IN ({placeholders})"
-            kind_params = list(kinds)
+            filter_clauses.append(f"d.kind IN ({placeholders})")
+            filter_params.extend(kinds)
+        if document_id:
+            filter_clauses.append("d.id = ?")
+            filter_params.append(document_id)
+        extra_where = (" AND " + " AND ".join(filter_clauses)) if filter_clauses else ""
 
         if fts_expr:
             sql_fts = f"""
@@ -639,38 +793,49 @@ class MemoryStore:
                 JOIN memory_chunks c ON c.id = memory_chunks_fts.chunk_id
                 JOIN memory_documents d ON d.id = c.document_id
                 WHERE memory_chunks_fts MATCH ?
-                {kind_filter_sql}
+                {extra_where}
                 ORDER BY rank ASC
                 LIMIT 60
             """
-            cursor = await self._db.conn.execute(sql_fts, [fts_expr, *kind_params])
+            cursor = await self._db.conn.execute(sql_fts, [fts_expr, *filter_params])
             for row in await cursor.fetchall():
                 cid = str(row["id"])
                 raw_bm25 = abs(float(row["rank"])) if row["rank"] is not None else 0.0
                 bm25_by_chunk[cid] = raw_bm25 / (raw_bm25 + 3.0) if raw_bm25 > 0 else 0.0
-                candidate_rows[cid] = dict(row)
+                item = dict(row)
+                item["_vec"] = unpack_vector(row["vector"])
+                candidate_rows[cid] = item
 
-        # Latent pool: always scan durable facts + recent web pages & episodes for semantic recall
-        # even when exact FTS keywords do not match!
-        sql_pool = f"""
-            SELECT
-                c.id, c.document_id, c.heading, c.content, c.vector, c.encoder_id, c.dim,
-                d.kind, d.title, d.source_ref, d.markdown_path, d.conversation_id,
-                d.importance, d.updated_at
-            FROM memory_chunks c
-            JOIN memory_documents d ON d.id = c.document_id
-            WHERE 1=1
-            {kind_filter_sql}
-            ORDER BY
-                CASE WHEN d.kind = 'fact' THEN 0 ELSE 1 END ASC,
-                d.updated_at DESC
-            LIMIT 350
-        """
-        cursor = await self._db.conn.execute(sql_pool, kind_params)
-        for row in await cursor.fetchall():
-            cid = str(row["id"])
+        # Sub-millisecond cached latent pool scan (works even when FTS terms don't literally match)
+        kinds_set = set(kinds) if kinds else None
+        for item in await self._get_latent_pool():
+            if kinds_set and item["kind"] not in kinds_set:
+                continue
+            if document_id and str(item["document_id"]) != document_id:
+                continue
+            cid = str(item["id"])
             if cid not in candidate_rows:
-                candidate_rows[cid] = dict(row)
+                candidate_rows[cid] = item
+
+        # If document_id was requested and wasn't in the top-600 cache, load all chunks of that doc
+        if document_id and not candidate_rows:
+            cursor = await self._db.conn.execute(
+                """
+                SELECT
+                    c.id, c.document_id, c.heading, c.content, c.vector, c.encoder_id, c.dim,
+                    d.kind, d.title, d.source_ref, d.markdown_path, d.conversation_id,
+                    d.importance, d.updated_at
+                FROM memory_chunks c
+                JOIN memory_documents d ON d.id = c.document_id
+                WHERE d.id = ?
+                ORDER BY c.chunk_index ASC
+                """,
+                (document_id,),
+            )
+            for row in await cursor.fetchall():
+                item = dict(row)
+                item["_vec"] = unpack_vector(row["vector"])
+                candidate_rows[str(row["id"])] = item
 
         if not candidate_rows:
             return []
@@ -695,7 +860,9 @@ class MemoryStore:
 
             space = str(row["encoder_id"])
             qvec = query_vecs_by_space.get(space)
-            chunk_vec = unpack_vector(row["vector"])
+            chunk_vec = row.get("_vec")
+            if chunk_vec is None:
+                chunk_vec = unpack_vector(row["vector"])
             latent_sim = (
                 max(0.0, cosine_similarity(qvec.values, chunk_vec))
                 if (qvec is not None and len(chunk_vec) == qvec.dim)
@@ -703,15 +870,19 @@ class MemoryStore:
             )
             bm25_norm = bm25_by_chunk.get(cid, 0.0)
 
-            combined_lower = f"{row['title']} {row['heading']} {row['content']}".lower()
+            title_source_lower = f"{row['title']} {row['source_ref']}".lower()
+            combined_lower = f"{title_source_lower} {row['heading']} {row['content']}".lower()
             if terms:
                 matched = sum(1 for t in terms if t in combined_lower)
                 coverage = matched / len(terms)
+                title_hits = sum(1 for t in terms if len(t) >= 3 and t in title_source_lower)
+                title_boost = min(0.14, 0.07 * title_hits)
             else:
                 coverage = 0.0
+                title_boost = 0.0
 
-            # Ignore completely unrelated memories
-            if latent_sim < 0.08 and bm25_norm == 0.0 and coverage == 0.0:
+            # Ignore completely unrelated memories unless scoped to a single requested document
+            if not document_id and latent_sim < 0.08 and bm25_norm == 0.0 and coverage == 0.0:
                 continue
 
             kind_boost = 0.07 if row["kind"] == "fact" else 0.0
@@ -728,12 +899,14 @@ class MemoryStore:
                 (latent_sim * 0.54)
                 + (bm25_norm * 0.24)
                 + (coverage * 0.22)
+                + title_boost
                 + kind_boost
                 + outline_boost
                 + recency_boost
             ) * (0.85 + 0.15 * importance)
 
-            if raw_score >= min_score:
+            effective_min = 0.0 if document_id else min_score
+            if raw_score >= effective_min:
                 scored.append((round(raw_score, 4), round(latent_sim, 4), chunk_vec, row))
 
         if not scored:
@@ -747,12 +920,13 @@ class MemoryStore:
         doc_counts: dict[str, int] = {}
         used_chars = 0
         touched_doc_ids: set[str] = set()
+        per_doc_cap = top_k if document_id else 2
 
         for score, latent_sim, chunk_vec, row in scored:
             if len(selected) >= top_k:
                 break
             doc_id = str(row["document_id"])
-            if doc_counts.get(doc_id, 0) >= 2:
+            if doc_counts.get(doc_id, 0) >= per_doc_cap:
                 continue
 
             # Diversity check: skip near-duplicate chunks in the same latent vector space
@@ -771,7 +945,7 @@ class MemoryStore:
                 break
 
             # Compress individual chunk smoothly if it exceeds remaining memory budget
-            chunk_cap = min(max(180, remaining - 60), 480)
+            chunk_cap = min(max(180, remaining - 60), 650 if document_id else 520)
             if len(content) > chunk_cap:
                 cut = content[:chunk_cap]
                 nl = cut.rfind("\n")
@@ -812,6 +986,205 @@ class MemoryStore:
                 await self._db.conn.commit()
 
         return selected
+
+    async def read_memory_slots(
+        self,
+        query: str,
+        *,
+        kinds: list[MemoryKind] | None = None,
+        document_id: str | None = None,
+        exclude_conversation_id: str | None = None,
+        max_tokens: int = 260,
+        slot_count: int = 5,
+    ) -> MemorillaReadout:
+        """MEMORILLA collection-wide learned slot recall into a strict fixed token budget.
+
+        Reads the ENTIRE embedded document store (no chunk ceiling) with query-dependent
+        cross-attention slots and packs the result into `<= max_tokens` compact memory tokens.
+        """
+        cleaned_query = query.strip()
+        slot_params = await self._load_slot_params(slot_count=slot_count)
+        collection = await self._get_full_collection()
+        if not cleaned_query or not collection:
+            return MemorillaReadout(
+                query=cleaned_query,
+                slots=[],
+                formatted_block="",
+                estimated_tokens=0,
+                max_tokens=max_tokens,
+                collection_docs_scanned=len({str(c["document_id"]) for c in collection}),
+                collection_chunks_scanned=len(collection),
+                slot_count_total=len(slot_params),
+            )
+
+        terms = extract_query_terms(cleaned_query)
+        fts_expr = _build_or_fts_query(terms)
+        wants_list = is_list_query(cleaned_query)
+
+        # Lexical BM25 signals from FTS5 across the collection (supplements dense attention)
+        bm25_by_chunk: dict[str, float] = {}
+        if fts_expr:
+            filter_clauses: list[str] = []
+            filter_params: list[Any] = []
+            if kinds:
+                placeholders = ",".join("?" for _ in kinds)
+                filter_clauses.append(f"d.kind IN ({placeholders})")
+                filter_params.extend(kinds)
+            if document_id:
+                filter_clauses.append("d.id = ?")
+                filter_params.append(document_id)
+            extra_where = (" AND " + " AND ".join(filter_clauses)) if filter_clauses else ""
+            sql_fts = f"""
+                SELECT
+                    memory_chunks_fts.chunk_id AS cid,
+                    bm25(memory_chunks_fts, 2.0, 1.5, 1.0) AS rank
+                FROM memory_chunks_fts
+                JOIN memory_documents d ON d.id = memory_chunks_fts.document_id
+                WHERE memory_chunks_fts MATCH ?
+                {extra_where}
+                ORDER BY rank ASC
+                LIMIT 120
+            """
+            cursor = await self._db.conn.execute(sql_fts, [fts_expr, *filter_params])
+            for row in await cursor.fetchall():
+                raw_bm25 = abs(float(row["rank"])) if row["rank"] is not None else 0.0
+                bm25_by_chunk[str(row["cid"])] = (
+                    raw_bm25 / (raw_bm25 + 3.0) if raw_bm25 > 0 else 0.0
+                )
+
+        # Encode query once per distinct encoder space in the collection
+        spaces = {str(c["encoder_id"]) for c in collection}
+        query_vecs_by_space: dict[str, EncodedVector] = {}
+        for space in spaces:
+            query_vecs_by_space[space] = await self._encoder.encode_for_space(cleaned_query, space)
+
+        now_ms = _now_ms()
+        readout = compute_slot_readout(
+            query=cleaned_query,
+            collection_chunks=collection,
+            query_vecs_by_space=query_vecs_by_space,
+            bm25_by_chunk=bm25_by_chunk,
+            terms=terms,
+            wants_list=wants_list,
+            now_ms=now_ms,
+            slot_params=slot_params,
+            exclude_conversation_id=exclude_conversation_id,
+            kinds_filter=set(kinds) if kinds else None,
+            document_id_filter=document_id,
+            max_tokens=max_tokens,
+        )
+
+        # Touch access_count on documents read by activated slots
+        touched_doc_ids = {s.document_id for s in readout.slots}
+        if touched_doc_ids:
+            async with self._db.write_lock:
+                for did in touched_doc_ids:
+                    await self._db.conn.execute(
+                        """
+                        UPDATE memory_documents
+                        SET access_count = access_count + 1, last_accessed_at = ?
+                        WHERE id = ?
+                        """,
+                        (now_ms, did),
+                    )
+                await self._db.conn.commit()
+
+        return readout
+
+    async def learn_from_readout(
+        self,
+        readout: MemorillaReadout,
+        *,
+        assistant_text: str,
+    ) -> int:
+        """Online slot-weight adaptation based on which slots grounded the final answer."""
+        if not readout.slots or not assistant_text.strip():
+            return 0
+        answer_terms = set(extract_query_terms(assistant_text))
+        if not answer_terms:
+            return 0
+
+        await self._load_slot_params()
+        assert self._slot_params_cache is not None
+        now_ms = _now_ms()
+        updated_count = 0
+
+        async with self._db.write_lock:
+            for slot in readout.slots:
+                cur = self._slot_params_cache.get(slot.slot_name)
+                if cur is None:
+                    continue
+                slot_terms = set(extract_query_terms(f"{slot.title} {slot.content}"))
+                overlap = (
+                    len(slot_terms & answer_terms) / max(1, min(len(slot_terms), 12))
+                    if slot_terms
+                    else 0.0
+                )
+                reward = min(1.0, max(0.25, 0.45 + 0.55 * overlap))
+                updated = update_slot_params_online(
+                    cur,
+                    observed_sem=max(0.05, slot.latent_sim),
+                    observed_lex=max(0.05, slot.attention_weight),
+                    observed_cov=max(0.05, overlap),
+                    reward=reward,
+                )
+                self._slot_params_cache[slot.slot_name] = updated
+                try:
+                    await self._db.conn.execute(
+                        """
+                        INSERT INTO memory_slot_weights (
+                            slot_name, temperature, w_semantic, w_lexical, w_coverage,
+                            w_recency, bias, activation_count, reward_ema, updated_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(slot_name) DO UPDATE SET
+                            temperature = excluded.temperature,
+                            w_semantic = excluded.w_semantic,
+                            w_lexical = excluded.w_lexical,
+                            w_coverage = excluded.w_coverage,
+                            w_recency = excluded.w_recency,
+                            bias = excluded.bias,
+                            activation_count = excluded.activation_count,
+                            reward_ema = excluded.reward_ema,
+                            updated_at = excluded.updated_at
+                        """,
+                        (
+                            updated.slot_name,
+                            updated.temperature,
+                            updated.w_semantic,
+                            updated.w_lexical,
+                            updated.w_coverage,
+                            updated.w_recency,
+                            updated.bias,
+                            updated.activation_count,
+                            updated.reward_ema,
+                            now_ms,
+                        ),
+                    )
+                    updated_count += 1
+                except Exception:
+                    pass
+            await self._db.conn.commit()
+        return updated_count
+
+    async def recall_archived_page_context(
+        self,
+        *,
+        doc: MemoryDocument,
+        query: str,
+        top_k: int = 4,
+        max_chars: int = 2400,
+    ) -> list[MemoryHit]:
+        """Extract the highest-signal Memorilla latent passages from one archived webpage."""
+        focus = query.strip() or doc.title
+        return await self.recall(
+            focus,
+            kinds=["web_page"],
+            document_id=doc.id,
+            top_k=top_k,
+            max_chars=max_chars,
+            min_score=0.0,
+        )
 
     async def build_memory_overview(
         self,
@@ -854,7 +1227,7 @@ class MemoryStore:
                 SELECT c.id, c.title, c.updated_at, COUNT(m.id) AS msg_count
                 FROM conversations c
                 LEFT JOIN messages m ON m.conversation_id = c.id
-                WHERE c.archived = 0 AND c.id != ?
+                WHERE c.archived = 0 AND c.incognito = 0 AND c.id != ?
                 GROUP BY c.id
                 ORDER BY c.updated_at DESC
                 LIMIT 10
@@ -867,7 +1240,7 @@ class MemoryStore:
                 SELECT c.id, c.title, c.updated_at, COUNT(m.id) AS msg_count
                 FROM conversations c
                 LEFT JOIN messages m ON m.conversation_id = c.id
-                WHERE c.archived = 0
+                WHERE c.archived = 0 AND c.incognito = 0
                 GROUP BY c.id
                 ORDER BY c.updated_at DESC
                 LIMIT 10
@@ -988,6 +1361,8 @@ class MemoryStore:
             await self._db.conn.commit()
             deleted = cursor.rowcount > 0
 
+        if deleted:
+            self._remove_doc_from_index(doc_id)
         if deleted and delete_file and doc.markdown_path:
             await self._archive.delete_markdown(doc.markdown_path)
             if doc.kind == "web_page":
@@ -1003,12 +1378,29 @@ class MemoryStore:
         chunk_row = await c_chunks.fetchone()
         c_sum = await self._db.conn.execute("SELECT COUNT(*) AS cnt FROM conversation_summaries")
         sum_row = await c_sum.fetchone()
+        slots = await self._load_slot_params()
         return {
             "total_documents": sum(by_kind.values()),
             "by_kind": by_kind,
             "total_chunks": int(chunk_row["cnt"]) if chunk_row else 0,
+            "collection_chunks_in_ram": (
+                len(self._collection_chunks) if self._collection_chunks is not None else 0
+            ),
             "conversation_summaries": int(sum_row["cnt"]) if sum_row else 0,
             "active_encoder": self._encoder.active_encoder_id,
+            "encode_calls": self._encoder.encode_calls,
+            "memorilla_slots": [
+                {
+                    "slot_name": s.slot_name,
+                    "label": s.label,
+                    "temperature": s.temperature,
+                    "w_semantic": s.w_semantic,
+                    "w_lexical": s.w_lexical,
+                    "activation_count": s.activation_count,
+                    "reward_ema": s.reward_ema,
+                }
+                for s in slots
+            ],
             "knowledge_dir": str(self._archive.root),
         }
 
@@ -1039,13 +1431,24 @@ def format_memory_context(hits: list[MemoryHit], *, max_chars: int = 1000) -> st
     """Format query-dependent recalled memories into a compact, fixed-budget context block."""
     if not hits:
         return ""
-    lines = ["Relevant Long-Term Memory (offline local store):"]
+    lines = ["Relevant Long-Term Memory & Local Archive (Memorilla offline store):"]
     used = len(lines[0])
+    cite_num_by_url: dict[str, int] = {}
     for hit in hits:
         if hit.kind == "fact":
             tag = "User Fact"
         elif hit.kind == "web_page":
-            tag = f"Archived Web: {hit.title}"
+            cite_idx = cite_num_by_url.get(hit.source_ref)
+            if cite_idx is None and hit.source_ref:
+                cite_idx = len(cite_num_by_url) + 1
+                cite_num_by_url[hit.source_ref] = cite_idx
+            heading_part = (
+                f" — {hit.heading}"
+                if hit.heading and hit.heading.lower() != hit.title.lower()
+                else ""
+            )
+            prefix = f"[{cite_idx}] " if cite_idx is not None else ""
+            tag = f"{prefix}Archived Page: {hit.title}{heading_part}"
         elif hit.kind == "episode":
             tag = f"Past Chat: {hit.title}"
         else:

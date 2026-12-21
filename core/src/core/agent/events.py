@@ -7,16 +7,20 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from core.schemas import UsageInfo
+from core.schemas import MediaItem, TodoItem, TodoListResponse, UsageInfo
 
 EventType = Literal[
     "run.start",
     "message.delta",
     "thinking.delta",
+    "agent.stage",
+    "todo.updated",
     "tool.call",
     "tool.status",
     "tool.result",
     "citation",
+    "media",
+    "file",
     "approval.request",
     "usage",
     "message.done",
@@ -41,6 +45,13 @@ class ThinkingDeltaData(BaseModel):
     text: str
 
 
+class AgentStageData(BaseModel):
+    stage: str = "research"
+    title: str = "Research Agent"
+    text: str = ""
+    done: bool = False
+
+
 class ToolCallData(BaseModel):
     id: str
     name: str
@@ -63,6 +74,24 @@ class CitationData(BaseModel):
     title: str
     source: str
     snippet: str = ""
+
+
+class MediaShelfData(BaseModel):
+    shelf_title: str = "Media"
+    layout: Literal["list", "shelf"] = "shelf"
+    items: list[MediaItem] = Field(default_factory=list)
+
+
+class FileEventData(BaseModel):
+    file_id: str
+    name: str
+    mime: str
+    ref: str
+    download_url: str
+    size_bytes: int = 0
+    file_format: str = "other"
+    summary: str = ""
+    kind: Literal["upload", "export"] = "export"
 
 
 class ApprovalRequestData(BaseModel):
@@ -127,6 +156,37 @@ class RunEvent(BaseModel):
         return cls(event="thinking.delta", data=ThinkingDeltaData(text=text).model_dump())
 
     @classmethod
+    def agent_stage(
+        cls,
+        *,
+        text: str = "",
+        stage: str = "research",
+        title: str = "Research Agent",
+        done: bool = False,
+    ) -> RunEvent:
+        return cls(
+            event="agent.stage",
+            data=AgentStageData(
+                stage=stage,
+                title=title,
+                text=text,
+                done=done,
+            ).model_dump(),
+        )
+
+    @classmethod
+    def todo_updated(
+        cls,
+        *,
+        conversation_id: str,
+        items: list[TodoItem],
+    ) -> RunEvent:
+        return cls(
+            event="todo.updated",
+            data=TodoListResponse.from_items(conversation_id, items).model_dump(),
+        )
+
+    @classmethod
     def tool_call(cls, *, id: str, name: str, arguments: dict[str, Any]) -> RunEvent:
         return cls(
             event="tool.call",
@@ -152,6 +212,50 @@ class RunEvent(BaseModel):
         return cls(
             event="citation",
             data=CitationData(title=title, source=source, snippet=snippet).model_dump(),
+        )
+
+    @classmethod
+    def media(
+        cls,
+        *,
+        shelf_title: str,
+        items: list[MediaItem],
+        layout: Literal["list", "shelf"] = "shelf",
+    ) -> RunEvent:
+        return cls(
+            event="media",
+            data=MediaShelfData(shelf_title=shelf_title, layout=layout, items=items).model_dump(
+                exclude_none=True
+            ),
+        )
+
+    @classmethod
+    def file(
+        cls,
+        *,
+        file_id: str,
+        name: str,
+        mime: str,
+        ref: str,
+        download_url: str,
+        size_bytes: int = 0,
+        file_format: str = "other",
+        summary: str = "",
+        kind: Literal["upload", "export"] = "export",
+    ) -> RunEvent:
+        return cls(
+            event="file",
+            data=FileEventData(
+                file_id=file_id,
+                name=name,
+                mime=mime,
+                ref=ref,
+                download_url=download_url,
+                size_bytes=size_bytes,
+                file_format=file_format,
+                summary=summary,
+                kind=kind,
+            ).model_dump(),
         )
 
     @classmethod
