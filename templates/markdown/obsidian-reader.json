@@ -1,0 +1,35 @@
+{
+  "id": "obsidian-reader",
+  "name": "Obsidian Editorial",
+  "tagline": "Clean dark vault reader",
+  "description": "Distraction-free modern dark editorial view with warm source banner.",
+  "category": "reader",
+  "icon": "sparkles",
+  "accent": "#a78bfa",
+  "paper_default": "dark",
+  "supports_paper_texture": false,
+  "order": 10,
+  "builtin": true,
+  "layout": {
+    "header_style": "standard",
+    "columns": 1,
+    "drop_cap": false,
+    "section_counters": false,
+    "sidenotes": false,
+    "ornamental_hr": "",
+    "pull_quotes": false,
+    "running_header": false,
+    "chapter_breaks": false,
+    "indent_paragraphs": false,
+    "image_treatment": "none"
+  },
+  "typography": {
+    "font_family": "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+    "heading_font": "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+    "mono_font": "\"JetBrains Mono\", \"Fira Code\", ui-monospace, SFMono-Regular, monospace",
+    "base_size_px": 16.0,
+    "line_height": 1.74,
+    "max_width_px": 760
+  },
+  "custom_css": ""
+}

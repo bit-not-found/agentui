@@ -1,0 +1,35 @@
+{
+  "id": "brutalist-zine",
+  "name": "The Brutalist Zine",
+  "tagline": "High-contrast indie neo-brutalist",
+  "description": "Underground print zine meets bold developer manifesto: thick 3px black borders, hard offset drop shadows, monospace prose, giant uppercase sans headlines, and tilted badge stickers.",
+  "category": "indie",
+  "icon": "zine",
+  "accent": "#eaff00",
+  "paper_default": "light",
+  "supports_paper_texture": true,
+  "order": 60,
+  "builtin": true,
+  "layout": {
+    "header_style": "zine_banner",
+    "columns": 1,
+    "drop_cap": false,
+    "section_counters": true,
+    "sidenotes": false,
+    "ornamental_hr": "///",
+    "pull_quotes": true,
+    "running_header": false,
+    "chapter_breaks": false,
+    "indent_paragraphs": false,
+    "image_treatment": "brutalist_frame"
+  },
+  "typography": {
+    "font_family": "\"JetBrains Mono\", \"Space Mono\", ui-monospace, monospace",
+    "heading_font": "\"Inter\", \"Arial Black\", \"Impact\", sans-serif",
+    "mono_font": "\"JetBrains Mono\", ui-monospace, monospace",
+    "base_size_px": 14.5,
+    "line_height": 1.68,
+    "max_width_px": 820
+  },
+  "custom_css": ""
+}

@@ -21,6 +21,7 @@ from core.api.files import router as files_router
 from core.api.memory import router as memory_router
 from core.api.models import router as models_router
 from core.api.skills import router as skills_router
+from core.api.templates import router as templates_router
 from core.api.tools import router as tools_router
 from core.config import Settings, get_settings
 from core.files.storage import FileStore
@@ -35,6 +36,7 @@ from core.rag.search import WebSearchClient
 from core.skills.runtime import SkillRegistry, register_skill_tools
 from core.store.db import Database
 from core.store.repo import Repository
+from core.templates.registry import MarkdownTemplateRegistry
 from core.tools.council import register_council_tool
 from core.tools.documents import register_document_tools
 from core.tools.media_curator import MediaCuratorClient, register_media_curator_tools
@@ -178,6 +180,7 @@ def create_app(
         app.state.model_manager = model_manager
         app.state.registry = registry
         app.state.skill_registry = skill_registry
+        app.state.template_registry = MarkdownTemplateRegistry(cfg.templates_dir)
         app.state.file_store = file_store
         app.state.media_client = active_media_client
         app.state.approvals = approvals
@@ -237,6 +240,7 @@ def create_app(
     app.include_router(tools_router)
     app.include_router(memory_router)
     app.include_router(skills_router)
+    app.include_router(templates_router)
     app.include_router(files_router)
 
     @app.get("/", include_in_schema=False)

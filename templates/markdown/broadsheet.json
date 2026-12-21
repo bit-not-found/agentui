@@ -1,0 +1,35 @@
+{
+  "id": "broadsheet",
+  "name": "The Broadsheet",
+  "tagline": "Classic 3-column newspaper",
+  "description": "NYT meets a 1920s London daily: double-rule masthead, full-width lead headline, 3 justified newsprint columns with vertical hairline rules, drop caps, and crisp B&W/sepia imagery.",
+  "category": "print",
+  "icon": "newspaper",
+  "accent": "#8b5a2b",
+  "paper_default": "sepia",
+  "supports_paper_texture": true,
+  "order": 20,
+  "builtin": true,
+  "layout": {
+    "header_style": "masthead",
+    "columns": 3,
+    "drop_cap": true,
+    "section_counters": false,
+    "sidenotes": false,
+    "ornamental_hr": "◆  ◆  ◆",
+    "pull_quotes": true,
+    "running_header": true,
+    "chapter_breaks": false,
+    "indent_paragraphs": false,
+    "image_treatment": "newsprint_bw"
+  },
+  "typography": {
+    "font_family": "\"Georgia\", \"Times New Roman\", \"Liberation Serif\", serif",
+    "heading_font": "\"Playfair Display\", \"Georgia\", \"Times New Roman\", serif",
+    "mono_font": "\"JetBrains Mono\", ui-monospace, monospace",
+    "base_size_px": 14.5,
+    "line_height": 1.58,
+    "max_width_px": 1120
+  },
+  "custom_css": ""
+}

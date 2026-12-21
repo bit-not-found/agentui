@@ -319,6 +319,12 @@ class Settings(BaseSettings):
         description="Directories scanned for Agent Skills folders containing SKILL.md",
     )
 
+    # Extensible Markdown reader & publication templates directory
+    templates_dir: Path = Field(
+        default_factory=lambda: REPO_ROOT / "templates" / "markdown",
+        description="Directory storing JSON Markdown reader templates (drop-in extensible)",
+    )
+
     # Optional local Media Curator app base URL (used by the media-curator skill tools)
     media_curator_url: str = Field(
         default="http://100.68.238.45:3000",

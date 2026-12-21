@@ -1,0 +1,35 @@
+{
+  "id": "penguin-classic",
+  "name": "The Penguin Classic",
+  "tagline": "Typeset paperback book",
+  "description": "Warm cream paper, literary serif typography, centered running headers, ornamental drop caps, chapter breaks, indented paragraphs, marginalia sidenotes, and fleuron section breaks.",
+  "category": "classic",
+  "icon": "book",
+  "accent": "#c86428",
+  "paper_default": "sepia",
+  "supports_paper_texture": true,
+  "order": 30,
+  "builtin": true,
+  "layout": {
+    "header_style": "book_titlepage",
+    "columns": 1,
+    "drop_cap": true,
+    "section_counters": true,
+    "sidenotes": true,
+    "ornamental_hr": "❦",
+    "pull_quotes": false,
+    "running_header": true,
+    "chapter_breaks": true,
+    "indent_paragraphs": true,
+    "image_treatment": "none"
+  },
+  "typography": {
+    "font_family": "\"EB Garamond\", \"Libre Baskerville\", \"Georgia\", \"Palatino Linotype\", serif",
+    "heading_font": "\"EB Garamond\", \"Libre Baskerville\", \"Georgia\", serif",
+    "mono_font": "\"JetBrains Mono\", ui-monospace, monospace",
+    "base_size_px": 17.0,
+    "line_height": 1.82,
+    "max_width_px": 680
+  },
+  "custom_css": ""
+}

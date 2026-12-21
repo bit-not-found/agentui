@@ -1,0 +1,35 @@
+{
+  "id": "academic-paper",
+  "name": "The Academic Paper",
+  "tagline": "LaTeX / ArXiv two-column journal",
+  "description": "Crisp scholarly journal layout with centered title & author metadata, indented Abstract box, CSS-numbered sections & figures, and two-column prose.",
+  "category": "academic",
+  "icon": "academic",
+  "accent": "#2563eb",
+  "paper_default": "light",
+  "supports_paper_texture": false,
+  "order": 50,
+  "builtin": true,
+  "layout": {
+    "header_style": "academic_abstract",
+    "columns": 2,
+    "drop_cap": false,
+    "section_counters": true,
+    "sidenotes": false,
+    "ornamental_hr": "§",
+    "pull_quotes": false,
+    "running_header": true,
+    "chapter_breaks": false,
+    "indent_paragraphs": false,
+    "image_treatment": "academic_fig"
+  },
+  "typography": {
+    "font_family": "\"STIX Two Text\", \"Computer Modern Serif\", \"Latin Modern Roman\", \"Georgia\", serif",
+    "heading_font": "\"STIX Two Text\", \"Georgia\", serif",
+    "mono_font": "\"JetBrains Mono\", ui-monospace, monospace",
+    "base_size_px": 14.5,
+    "line_height": 1.55,
+    "max_width_px": 1020
+  },
+  "custom_css": ""
+}

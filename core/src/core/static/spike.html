@@ -3255,13 +3255,31 @@
       padding: 28px 36px 72px;
     }
 
-    .reader-pane.fullpage .reader-article-shell {
-      max-width: 760px;
-      --reader-font-size: 16px;
+    .reader-pane.fullpage.is-wide-canvas .reader-scroll {
+      padding: 18px 20px 64px;
     }
 
     .reader-pane.fullpage .reader-article-shell.is-wide {
-      max-width: 1060px;
+      max-width: none !important;
+      width: 100%;
+    }
+
+    /* When BOTH Vault and Inspector sidebars are collapsed -> True Full-Screen Reading Canvas */
+    .reader-pane.fullpage.zen-fullscreen .reader-scroll {
+      padding: 0;
+    }
+
+    .reader-pane.fullpage.zen-fullscreen .reader-article-shell {
+      max-width: none;
+      width: 100%;
+      min-height: 100%;
+      border-radius: 0;
+      box-shadow: none;
+      padding: 36px clamp(28px, 7vw, 120px) 72px;
+    }
+
+    .reader-pane.fullpage.zen-fullscreen .reader-article-shell.is-wide {
+      padding: 28px clamp(20px, 2.5vw, 44px) 64px;
     }
 
     .reader-hero-callout {
@@ -3509,6 +3527,1217 @@
     @media (max-width: 860px) {
       .reader-pane.fullpage .reader-scroll {
         padding: 18px 18px 56px;
+      }
+    }
+
+    /* ---------------- Markdown Transformation Engine: Paper Tones, Grain, Studio & Templates ---------------- */
+    .reader-studio-split {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .reader-editor-pane {
+      display: none;
+      width: 46%;
+      min-width: 300px;
+      max-width: 62%;
+      flex-shrink: 0;
+      flex-direction: column;
+      background: #0d0e13;
+      border-right: 1px solid var(--border);
+      min-height: 0;
+    }
+
+    .reader-pane.studio-open .reader-editor-pane {
+      display: flex;
+    }
+
+    .reader-editor-head {
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--border);
+      background: #12141c;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .reader-editor-title {
+      font-size: 11.5px;
+      font-weight: 650;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .reader-draft-badge {
+      font-size: 10.5px;
+      font-family: var(--font-mono);
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.14);
+      color: #6ee7b7;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+
+    .reader-editor-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .reader-md-textarea {
+      flex: 1;
+      width: 100%;
+      resize: none;
+      border: none;
+      outline: none;
+      padding: 18px 20px 40px;
+      background: #0d0e13;
+      color: #dfe4f2;
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      line-height: 1.65;
+      tab-size: 2;
+    }
+
+    .reader-preview-wrap {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Subtle toggleable SVG Cotton Paper / Newsprint Grain Overlay */
+    .reader-paper-grain {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 4;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+      background-repeat: repeat;
+      mix-blend-mode: multiply;
+    }
+
+    .reader-preview-wrap[data-texture="on"] .reader-paper-grain {
+      opacity: 0.085;
+    }
+
+    .reader-preview-wrap[data-paper="dark"][data-texture="on"] .reader-paper-grain,
+    .reader-preview-wrap[data-paper="midnight"][data-texture="on"] .reader-paper-grain {
+      mix-blend-mode: overlay;
+      opacity: 0.07;
+    }
+
+    /* Drag-and-drop .md import overlay */
+    .reader-drop-overlay {
+      position: absolute;
+      inset: 12px;
+      z-index: 50;
+      border-radius: 14px;
+      border: 2px dashed rgba(167, 139, 250, 0.8);
+      background: rgba(16, 18, 28, 0.88);
+      backdrop-filter: blur(6px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      color: #ede9fe;
+      pointer-events: none;
+    }
+
+    .reader-drop-overlay[hidden] {
+      display: none;
+    }
+
+    /* Paper Tone Palettes */
+    .reader-preview-wrap[data-paper="dark"] {
+      --paper-outer: #13141a;
+      --paper-bg: #16171d;
+      --paper-ink: #f1f4fa;
+      --paper-prose: #d6dae4;
+      --paper-muted: #939bb0;
+      --paper-rule: rgba(255, 255, 255, 0.11);
+      --paper-code-bg: #111218;
+      --paper-quote-bg: rgba(167, 139, 250, 0.05);
+      --paper-link: #a78bfa;
+      --paper-sheet-shadow: none;
+    }
+
+    .reader-preview-wrap[data-paper="midnight"] {
+      --paper-outer: #070d19;
+      --paper-bg: #0c1424;
+      --paper-ink: #eaf1fc;
+      --paper-prose: #cad6ea;
+      --paper-muted: #7f94b4;
+      --paper-rule: rgba(148, 163, 184, 0.2);
+      --paper-code-bg: #080f1d;
+      --paper-quote-bg: rgba(96, 165, 250, 0.07);
+      --paper-link: #7ab3ff;
+      --paper-sheet-shadow: 0 10px 42px rgba(0, 0, 0, 0.45);
+    }
+
+    .reader-preview-wrap[data-paper="light"] {
+      --paper-outer: #eceff4;
+      --paper-bg: #ffffff;
+      --paper-ink: #111318;
+      --paper-prose: #232730;
+      --paper-muted: #5d6474;
+      --paper-rule: rgba(17, 24, 39, 0.15);
+      --paper-code-bg: #f5f6fa;
+      --paper-quote-bg: rgba(17, 24, 39, 0.035);
+      --paper-link: #4f46e5;
+      --paper-sheet-shadow: 0 12px 38px rgba(15, 23, 42, 0.09);
+    }
+
+    .reader-preview-wrap[data-paper="sepia"] {
+      --paper-outer: #e9e2d2;
+      --paper-bg: #fbf8f1;
+      --paper-ink: #1c1711;
+      --paper-prose: #2c241b;
+      --paper-muted: #6e5f4d;
+      --paper-rule: rgba(72, 54, 34, 0.22);
+      --paper-code-bg: #f3ede0;
+      --paper-quote-bg: rgba(139, 90, 43, 0.06);
+      --paper-link: #8f4719;
+      --paper-sheet-shadow: 0 12px 40px rgba(68, 49, 25, 0.12);
+    }
+
+    .reader-preview-wrap .reader-scroll {
+      background: var(--paper-outer, #0e0f13);
+      transition: background 0.2s ease;
+    }
+
+    .reader-article-shell {
+      position: relative;
+      width: 100%;
+      margin: 0 auto;
+      max-width: var(--reader-max-w, 760px);
+      background: var(--paper-bg, transparent);
+      color: var(--paper-prose, var(--text-soft));
+      font-family: var(--tpl-font-body, var(--font-sans));
+      --reader-font-size: 16px;
+      --reader-line-height: 1.74;
+      transition: background 0.2s ease, color 0.2s ease, max-width 0.18s ease;
+    }
+
+    .reader-pane.fullpage .reader-article-shell {
+      padding: 40px 52px 60px;
+      border-radius: 10px;
+      box-shadow: var(--paper-sheet-shadow, none);
+    }
+
+    .reader-pane:not(.fullpage) .reader-article-shell {
+      max-width: 100%;
+      padding: 18px 18px 28px;
+      border-radius: 8px;
+    }
+
+    .reader-article-shell .reader-prose {
+      font-family: var(--tpl-font-body, var(--font-sans));
+      font-size: var(--reader-font-size, 16px);
+      line-height: var(--reader-line-height, 1.74);
+      color: var(--paper-prose, var(--text-soft));
+    }
+
+    .reader-article-shell .reader-prose h1,
+    .reader-article-shell .reader-prose h2,
+    .reader-article-shell .reader-prose h3,
+    .reader-article-shell .reader-prose h4 {
+      font-family: var(--tpl-font-heading, var(--tpl-font-body, var(--font-sans)));
+      color: var(--paper-ink, var(--text));
+    }
+
+    .reader-article-shell .reader-prose p,
+    .reader-article-shell .reader-prose li {
+      color: var(--paper-prose, var(--text-soft));
+    }
+
+    .reader-article-shell .reader-prose strong {
+      color: var(--paper-ink, var(--text));
+    }
+
+    .reader-article-shell .reader-prose a {
+      color: var(--paper-link, var(--blue));
+    }
+
+    .reader-article-shell .reader-prose hr {
+      border-top-color: var(--paper-rule, var(--border));
+    }
+
+    .reader-article-shell .reader-prose code {
+      background: var(--paper-code-bg, var(--surface));
+      border-color: var(--paper-rule, var(--border));
+      color: var(--paper-ink, var(--text));
+    }
+
+    .reader-article-shell .reader-prose .code-block {
+      background: var(--paper-code-bg, #121318);
+      border-color: var(--paper-rule, var(--border));
+    }
+
+    .reader-article-shell .reader-prose .code-block-head {
+      background: rgba(127, 127, 127, 0.08);
+      border-bottom-color: var(--paper-rule, var(--border));
+      color: var(--paper-muted, var(--muted));
+    }
+
+    .reader-article-shell .reader-prose .code-block pre {
+      color: var(--paper-ink, #dfe4f0);
+    }
+
+    .reader-article-shell .reader-prose table th {
+      background: rgba(127, 127, 127, 0.09);
+      color: var(--paper-ink, var(--text));
+      border-bottom-color: var(--paper-rule, var(--border));
+    }
+
+    .reader-article-shell .reader-prose table td {
+      color: var(--paper-prose, var(--text-soft));
+      border-bottom-color: var(--paper-rule, var(--border));
+    }
+
+    .reader-article-shell .reader-prose .table-wrap {
+      border-color: var(--paper-rule, var(--border));
+    }
+
+    .reader-article-shell .reader-prose blockquote {
+      background: var(--paper-quote-bg, rgba(167, 139, 250, 0.05));
+      border-left-color: var(--tpl-accent, #a78bfa);
+      color: var(--paper-prose, var(--text-soft));
+    }
+
+    .reader-article-shell .reader-prose .md-figure {
+      border-color: var(--paper-rule, var(--border));
+      background: rgba(127, 127, 127, 0.04);
+    }
+
+    .reader-article-shell .reader-prose .md-figure figcaption {
+      color: var(--paper-muted, var(--muted));
+    }
+
+    /* ---------------- Reusable Template Layout Primitives ---------------- */
+    /* Ornamental Section Breaks (---) */
+    .reader-article-shell[data-ornament="1"] .reader-prose hr {
+      border: none;
+      height: auto;
+      text-align: center;
+      margin: 26px 0;
+      overflow: visible;
+    }
+
+    .reader-article-shell[data-ornament="1"] .reader-prose hr::after {
+      content: var(--hr-ornament, "❦");
+      display: inline-block;
+      padding: 0 14px;
+      font-size: 1.05em;
+      letter-spacing: 0.25em;
+      color: var(--paper-muted, var(--muted));
+    }
+
+    /* Drop Caps (::first-letter) */
+    .reader-article-shell[data-dropcap="1"] .reader-prose > p:first-of-type::first-letter,
+    .reader-article-shell[data-dropcap="1"] .reader-prose h1 + p::first-letter,
+    .reader-article-shell[data-dropcap="1"] .reader-prose h2 + p::first-letter {
+      float: left;
+      font-family: var(--tpl-font-heading, Georgia, serif);
+      font-size: 3.35em;
+      line-height: 0.82;
+      font-weight: 700;
+      padding: 4px 10px 2px 0;
+      color: var(--paper-ink, var(--text));
+    }
+
+    /* Indented Book Paragraphs */
+    .reader-article-shell[data-indent="1"] .reader-prose p + p {
+      text-indent: 1.6em;
+      margin-top: -0.45em;
+    }
+
+    /* Multi-column layouts (Full Page mode only so split-pane stays legible) */
+    .reader-pane.fullpage .reader-article-shell[data-columns="2"] .reader-prose {
+      column-count: 2;
+      column-gap: 32px;
+      column-rule: 1px solid var(--paper-rule);
+      text-align: justify;
+      hyphens: auto;
+    }
+
+    .reader-pane.fullpage .reader-article-shell[data-columns="3"] .reader-prose {
+      column-count: 3;
+      column-gap: 28px;
+      column-rule: 1px solid var(--paper-rule);
+      text-align: justify;
+      hyphens: auto;
+    }
+
+    .reader-pane.fullpage.studio-open .reader-article-shell[data-columns="3"] .reader-prose {
+      column-count: 2;
+    }
+
+    @media (max-width: 1180px) {
+      .reader-pane.fullpage .reader-article-shell[data-columns="3"] .reader-prose {
+        column-count: 2;
+      }
+    }
+
+    @media (max-width: 780px) {
+      .reader-pane.fullpage .reader-article-shell[data-columns="2"] .reader-prose,
+      .reader-pane.fullpage .reader-article-shell[data-columns="3"] .reader-prose {
+        column-count: 1;
+      }
+    }
+
+    .reader-article-shell[data-columns="2"] .reader-prose h1,
+    .reader-article-shell[data-columns="3"] .reader-prose h1 {
+      column-span: all;
+    }
+
+    .reader-article-shell[data-columns="2"] .reader-prose figure,
+    .reader-article-shell[data-columns="3"] .reader-prose figure,
+    .reader-article-shell[data-columns="2"] .reader-prose .code-block,
+    .reader-article-shell[data-columns="3"] .reader-prose .code-block,
+    .reader-article-shell[data-columns="2"] .reader-prose .table-wrap,
+    .reader-article-shell[data-columns="3"] .reader-prose .table-wrap,
+    .reader-article-shell[data-columns="2"] .reader-prose blockquote,
+    .reader-article-shell[data-columns="3"] .reader-prose blockquote {
+      break-inside: avoid;
+    }
+
+    /* CSS Counters for Sections & Figures */
+    .reader-article-shell[data-counters="1"] .reader-prose {
+      counter-reset: tpl-sec tpl-fig;
+    }
+
+    .reader-article-shell[data-counters="1"] .reader-prose h2 {
+      counter-increment: tpl-sec;
+      counter-reset: tpl-sub;
+    }
+
+    .reader-article-shell[data-counters="1"] .reader-prose h2::before {
+      content: counter(tpl-sec) ". ";
+      color: var(--tpl-accent, var(--paper-muted));
+      font-weight: 700;
+    }
+
+    .reader-article-shell[data-counters="1"] .reader-prose h3 {
+      counter-increment: tpl-sub;
+    }
+
+    .reader-article-shell[data-counters="1"] .reader-prose h3::before {
+      content: counter(tpl-sec) "." counter(tpl-sub) " ";
+      color: var(--paper-muted);
+      font-weight: 600;
+    }
+
+    .reader-article-shell[data-counters="1"] .reader-prose .md-figure figcaption {
+      counter-increment: tpl-fig;
+    }
+
+    .reader-article-shell[data-counters="1"] .reader-prose .md-figure figcaption::before {
+      content: "Figure " counter(tpl-fig) ": ";
+      font-weight: 650;
+      color: var(--paper-ink);
+    }
+
+    /* Editorial Magazine / Broadsheet Pull-Quotes */
+    .reader-article-shell[data-pullquotes="1"] .reader-prose blockquote {
+      border-left: none;
+      border-top: 2px solid var(--tpl-accent, var(--paper-ink));
+      border-bottom: 1px solid var(--paper-rule);
+      background: transparent;
+      border-radius: 0;
+      padding: 16px 8px 14px;
+      margin: 22px 0;
+      font-family: var(--tpl-font-heading, Georgia, serif);
+      font-size: 1.24em;
+      font-style: italic;
+      line-height: 1.45;
+      color: var(--paper-ink);
+      position: relative;
+    }
+
+    .reader-article-shell[data-pullquotes="1"] .reader-prose blockquote::before {
+      content: "“";
+      font-size: 2.2em;
+      line-height: 0.6;
+      color: var(--tpl-accent, var(--paper-muted));
+      vertical-align: -0.25em;
+      margin-right: 6px;
+    }
+
+    /* Image Treatments */
+    .reader-article-shell[data-imgstyle="newsprint_bw"] .reader-prose .md-figure img,
+    .reader-article-shell[data-imgstyle="newsprint_bw"] .reader-prose .md-inline-img {
+      filter: grayscale(100%) contrast(1.12) sepia(16%);
+      border-radius: 2px;
+      border: 1px solid var(--paper-rule);
+      transition: filter 0.25s ease;
+    }
+
+    .reader-article-shell[data-imgstyle="newsprint_bw"] .reader-prose .md-figure:hover img {
+      filter: none;
+    }
+
+    .reader-article-shell[data-imgstyle="magazine_hover"] .reader-prose .md-figure {
+      padding: 0;
+      overflow: hidden;
+      position: relative;
+      border: none;
+      border-radius: 10px;
+    }
+
+    .reader-article-shell[data-imgstyle="magazine_hover"] .reader-prose .md-figure img {
+      width: 100%;
+      border-radius: 10px;
+    }
+
+    .reader-article-shell[data-imgstyle="magazine_hover"] .reader-prose .md-figure figcaption {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      max-width: 100%;
+      padding: 12px 16px;
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.78), transparent);
+      color: #f8fafc;
+      opacity: 0.85;
+      transition: opacity 0.2s ease;
+      text-align: left;
+    }
+
+    .reader-article-shell[data-imgstyle="magazine_hover"] .reader-prose .md-figure:hover figcaption {
+      opacity: 1;
+    }
+
+    .reader-article-shell[data-imgstyle="brutalist_frame"] .reader-prose .md-figure {
+      border: 3px solid #000000;
+      border-radius: 0;
+      box-shadow: 6px 6px 0 #000000;
+      background: #ffffff;
+      padding: 10px;
+    }
+
+    .reader-article-shell[data-imgstyle="brutalist_frame"] .reader-prose .md-figure img {
+      border-radius: 0;
+      border: 2px solid #000000;
+    }
+
+    /* Footnotes & Marginalia Sidenotes */
+    .md-footnote-ref {
+      font-size: 0.72em;
+      font-weight: 700;
+      vertical-align: super;
+      line-height: 0;
+      padding: 0 2px;
+      color: var(--tpl-accent, var(--paper-link));
+      text-decoration: none;
+    }
+
+    .md-sidenote {
+      display: block;
+      margin: 8px 0 12px;
+      padding: 7px 10px;
+      border-left: 2px solid var(--tpl-accent, var(--paper-rule));
+      font-size: 0.82em;
+      line-height: 1.48;
+      color: var(--paper-muted);
+      background: rgba(127, 127, 127, 0.05);
+      border-radius: 0 6px 6px 0;
+    }
+
+    @media (min-width: 1240px) {
+      .reader-pane.fullpage:not(.studio-open) .reader-article-shell[data-sidenotes="1"] .md-sidenote {
+        float: right;
+        clear: right;
+        width: 205px;
+        margin: 2px -238px 12px 18px;
+        background: transparent;
+      }
+    }
+
+    .md-footnotes-block {
+      margin-top: 30px;
+      padding-top: 14px;
+      border-top: 1px solid var(--paper-rule);
+      font-size: 0.86em;
+      color: var(--paper-muted);
+    }
+
+    /* ---------------- Specific Template Publication Chrome ---------------- */
+    .tpl-chrome-header {
+      margin-bottom: 24px;
+    }
+
+    .tpl-chrome-header[hidden],
+    .tpl-colophon[hidden] {
+      display: none;
+    }
+
+    /* 1. The Broadsheet (Classic Newspaper Masthead) */
+    .tpl-masthead {
+      text-align: center;
+      border-top: 4px double var(--paper-ink);
+      border-bottom: 3px double var(--paper-ink);
+      padding: 12px 0 10px;
+      margin-bottom: 22px;
+    }
+
+    .tpl-masthead-name {
+      font-family: "Playfair Display", Georgia, "Times New Roman", serif;
+      font-size: clamp(24px, 3.6vw, 42px);
+      font-weight: 900;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--paper-ink);
+      line-height: 1.05;
+    }
+
+    .tpl-masthead-meta {
+      margin-top: 8px;
+      padding-top: 6px;
+      border-top: 1px solid var(--paper-rule);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--paper-muted);
+    }
+
+    .tpl-masthead-headline {
+      margin: 18px 0 6px;
+      font-family: "Playfair Display", Georgia, serif;
+      font-size: clamp(26px, 3.2vw, 38px);
+      font-weight: 800;
+      line-height: 1.14;
+      color: var(--paper-ink);
+      text-align: center;
+    }
+
+    .tpl-masthead-deck {
+      margin: 0 auto 14px;
+      max-width: 78%;
+      font-style: italic;
+      font-size: 15px;
+      color: var(--paper-muted);
+      text-align: center;
+      line-height: 1.45;
+    }
+
+    /* 2. The Penguin Classic (Book Running Header + Titlepage + Colophon) */
+    .tpl-running-header {
+      text-align: center;
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--paper-muted);
+      padding-bottom: 12px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--paper-rule);
+    }
+
+    .tpl-book-titlepage {
+      text-align: center;
+      padding: 18px 12px 26px;
+      margin-bottom: 26px;
+      border-bottom: 1px solid var(--paper-rule);
+    }
+
+    .tpl-book-kicker {
+      font-size: 11px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--tpl-accent, #c86428);
+      font-weight: 650;
+      margin-bottom: 10px;
+    }
+
+    .tpl-book-title {
+      font-family: "EB Garamond", "Libre Baskerville", Georgia, serif;
+      font-size: clamp(26px, 3vw, 36px);
+      font-weight: 600;
+      line-height: 1.22;
+      color: var(--paper-ink);
+      margin: 0 0 10px;
+    }
+
+    .tpl-book-author {
+      font-style: italic;
+      font-size: 15px;
+      color: var(--paper-muted);
+    }
+
+    .reader-article-shell[data-template="penguin-classic"] .reader-prose h2 {
+      text-align: center;
+      margin-top: 42px;
+      margin-bottom: 18px;
+      padding-top: 24px;
+      border-top: 1px solid var(--paper-rule);
+      font-weight: 500;
+      letter-spacing: 0.03em;
+    }
+
+    .reader-article-shell[data-template="penguin-classic"] .reader-prose h2::before {
+      content: "CHAPTER " counter(tpl-sec, upper-roman);
+      display: block;
+      font-size: 0.56em;
+      letter-spacing: 0.22em;
+      color: var(--tpl-accent, #c86428);
+      margin-bottom: 6px;
+    }
+
+    .tpl-colophon {
+      margin-top: 42px;
+      padding-top: 16px;
+      border-top: 1px solid var(--paper-rule);
+      text-align: center;
+      font-size: 11.5px;
+      font-style: italic;
+      color: var(--paper-muted);
+      letter-spacing: 0.03em;
+    }
+
+    /* 3. The Editorial Magazine (Long-form Feature Hero) */
+    .tpl-mag-hero {
+      padding: 6px 0 24px;
+      margin-bottom: 26px;
+      border-bottom: 1px solid var(--paper-rule);
+    }
+
+    .tpl-mag-kicker {
+      display: inline-block;
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 750;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--tpl-accent, #d97757);
+      margin-bottom: 10px;
+    }
+
+    .tpl-mag-title {
+      font-family: "Inter", "Helvetica Neue", sans-serif;
+      font-size: clamp(28px, 3.8vw, 44px);
+      font-weight: 800;
+      letter-spacing: -0.035em;
+      line-height: 1.09;
+      color: var(--paper-ink);
+      margin: 0 0 12px;
+    }
+
+    .tpl-mag-deck {
+      font-family: Georgia, serif;
+      font-style: italic;
+      font-size: 18px;
+      line-height: 1.5;
+      color: var(--paper-muted);
+      margin: 0 0 14px;
+    }
+
+    .tpl-mag-byline {
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--paper-muted);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* 4. The Academic Paper (LaTeX / ArXiv) */
+    .tpl-acad-header {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+
+    .tpl-acad-title {
+      font-family: "STIX Two Text", Georgia, serif;
+      font-size: clamp(22px, 2.5vw, 30px);
+      font-weight: 700;
+      line-height: 1.25;
+      color: var(--paper-ink);
+      margin: 0 0 10px;
+    }
+
+    .tpl-acad-authors {
+      font-size: 14px;
+      color: var(--paper-prose);
+      margin-bottom: 4px;
+    }
+
+    .tpl-acad-date {
+      font-size: 12.5px;
+      color: var(--paper-muted);
+      margin-bottom: 16px;
+    }
+
+    .tpl-acad-abstract {
+      text-align: left;
+      max-width: 86%;
+      margin: 0 auto 8px;
+      padding: 14px 18px;
+      border-top: 1px solid var(--paper-ink);
+      border-bottom: 1px solid var(--paper-ink);
+      background: rgba(127, 127, 127, 0.045);
+      font-size: 13.5px;
+      line-height: 1.56;
+      color: var(--paper-prose);
+    }
+
+    .tpl-acad-abstract-label {
+      font-weight: 700;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      text-align: center;
+      margin-bottom: 6px;
+      color: var(--paper-ink);
+    }
+
+    /* 5. The Brutalist Zine (Neo-Brutalist High Contrast) */
+    .reader-article-shell[data-template="brutalist-zine"] {
+      border: 3px solid #000000;
+      border-radius: 0 !important;
+      box-shadow: 8px 8px 0 #000000 !important;
+    }
+
+    .tpl-zine-banner {
+      border: 3px solid #000000;
+      background: #eaff00;
+      color: #000000;
+      padding: 18px 20px;
+      box-shadow: 6px 6px 0 #000000;
+      margin-bottom: 26px;
+    }
+
+    .tpl-zine-stickers {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .tpl-zine-badge {
+      display: inline-block;
+      padding: 2px 9px;
+      border: 2px solid #000000;
+      background: #ffffff;
+      color: #000000;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      transform: rotate(-1.8deg);
+      box-shadow: 2px 2px 0 #000000;
+    }
+
+    .tpl-zine-badge:nth-child(even) {
+      background: #000000;
+      color: #eaff00;
+      transform: rotate(1.4deg);
+    }
+
+    .tpl-zine-title {
+      font-family: "Inter", "Arial Black", sans-serif;
+      font-size: clamp(26px, 3.6vw, 42px);
+      font-weight: 900;
+      text-transform: uppercase;
+      letter-spacing: -0.03em;
+      line-height: 1.05;
+      color: #000000;
+      margin: 0;
+    }
+
+    .reader-article-shell[data-template="brutalist-zine"] .reader-prose h2 {
+      display: inline-block;
+      background: #000000;
+      color: #eaff00;
+      padding: 4px 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+      font-weight: 900;
+      border: 2px solid #000000;
+      box-shadow: 4px 4px 0 #eaff00;
+    }
+
+    .reader-article-shell[data-template="brutalist-zine"] .reader-prose blockquote {
+      border: 3px solid #000000;
+      background: #f5f5f5;
+      color: #000000;
+      box-shadow: 5px 5px 0 #000000;
+      padding: 14px 16px;
+      font-style: normal;
+      font-weight: 700;
+    }
+
+    /* ---------------- Tailored Dark Editions for Bright Publication Themes ---------------- */
+    .reader-preview-wrap[data-paper="dark"] .reader-article-shell[data-template="broadsheet"],
+    .reader-preview-wrap[data-paper="midnight"] .reader-article-shell[data-template="broadsheet"] {
+      --paper-bg: #151412;
+      --paper-ink: #f0e8da;
+      --paper-prose: #d7cec0;
+      --paper-muted: #9f9380;
+      --paper-rule: rgba(232, 214, 185, 0.2);
+      --tpl-accent: #d9a466;
+    }
+
+    .reader-preview-wrap[data-paper="dark"] .reader-article-shell[data-template="penguin-classic"],
+    .reader-preview-wrap[data-paper="midnight"] .reader-article-shell[data-template="penguin-classic"] {
+      --paper-bg: #171513;
+      --paper-ink: #efe7db;
+      --paper-prose: #d9d0c2;
+      --paper-muted: #9e917f;
+      --paper-rule: rgba(232, 214, 185, 0.16);
+      --tpl-accent: #e08b53;
+    }
+
+    .reader-preview-wrap[data-paper="dark"] .reader-article-shell[data-template="editorial-magazine"],
+    .reader-preview-wrap[data-paper="midnight"] .reader-article-shell[data-template="editorial-magazine"] {
+      --paper-bg: #14151b;
+      --paper-ink: #f6f7fb;
+      --paper-prose: #d6dae6;
+      --paper-muted: #97a0b6;
+      --paper-rule: rgba(255, 255, 255, 0.13);
+      --tpl-accent: #ee8f6f;
+    }
+
+    .reader-preview-wrap[data-paper="dark"] .reader-article-shell[data-template="academic-paper"],
+    .reader-preview-wrap[data-paper="midnight"] .reader-article-shell[data-template="academic-paper"] {
+      --paper-bg: #11141b;
+      --paper-ink: #eef2fa;
+      --paper-prose: #cfd7e6;
+      --paper-muted: #8b98b2;
+      --paper-rule: rgba(148, 163, 184, 0.22);
+      --tpl-accent: #60a5fa;
+    }
+
+    .reader-preview-wrap[data-paper="dark"] .reader-article-shell[data-template="brutalist-zine"],
+    .reader-preview-wrap[data-paper="midnight"] .reader-article-shell[data-template="brutalist-zine"] {
+      --paper-bg: #0c0c0f;
+      --paper-ink: #f7f7fa;
+      --paper-prose: #e2e4ec;
+      --paper-muted: #a1a6b8;
+      --paper-rule: rgba(234, 255, 0, 0.32);
+      --paper-link: #eaff00;
+      border-color: #eaff00;
+      box-shadow: 8px 8px 0 #eaff00 !important;
+    }
+
+    .reader-preview-wrap[data-paper="dark"] .reader-article-shell[data-template="brutalist-zine"] .tpl-zine-banner,
+    .reader-preview-wrap[data-paper="midnight"] .reader-article-shell[data-template="brutalist-zine"] .tpl-zine-banner {
+      border-color: #eaff00;
+      box-shadow: 6px 6px 0 #ffffff;
+    }
+
+    .reader-preview-wrap[data-paper="dark"] .reader-article-shell[data-template="brutalist-zine"] .reader-prose h2,
+    .reader-preview-wrap[data-paper="midnight"] .reader-article-shell[data-template="brutalist-zine"] .reader-prose h2 {
+      background: #eaff00;
+      color: #000000;
+      border-color: #eaff00;
+      box-shadow: 4px 4px 0 #ffffff;
+    }
+
+    .reader-preview-wrap[data-paper="dark"] .reader-article-shell[data-template="brutalist-zine"] .reader-prose blockquote,
+    .reader-preview-wrap[data-paper="midnight"] .reader-article-shell[data-template="brutalist-zine"] .reader-prose blockquote {
+      border-color: #eaff00;
+      background: #17171d;
+      color: #f5f5fa;
+      box-shadow: 5px 5px 0 #eaff00;
+    }
+
+    .reader-preview-wrap[data-paper="dark"] .reader-article-shell[data-imgstyle="brutalist_frame"] .reader-prose .md-figure,
+    .reader-preview-wrap[data-paper="midnight"] .reader-article-shell[data-imgstyle="brutalist_frame"] .reader-prose .md-figure {
+      border-color: #eaff00;
+      box-shadow: 6px 6px 0 #eaff00;
+      background: #141419;
+    }
+
+    .reader-preview-wrap[data-paper="dark"] .reader-article-shell[data-imgstyle="brutalist_frame"] .reader-prose .md-figure img,
+    .reader-preview-wrap[data-paper="midnight"] .reader-article-shell[data-imgstyle="brutalist_frame"] .reader-prose .md-figure img {
+      border-color: #eaff00;
+    }
+
+    .reader-preview-wrap[data-paper="dark"] .reader-article-shell[data-imgstyle="newsprint_bw"] .reader-prose .md-figure img,
+    .reader-preview-wrap[data-paper="midnight"] .reader-article-shell[data-imgstyle="newsprint_bw"] .reader-prose .md-figure img {
+      filter: grayscale(100%) contrast(1.06) brightness(0.92) sepia(12%);
+    }
+
+    /* ---------------- Template Switcher & Typography Popovers ---------------- */
+    .reader-popover-anchor {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .reader-popover {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      width: 340px;
+      max-width: min(92vw, 370px);
+      padding: 12px;
+      border-radius: 12px;
+      background: #171922;
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
+      z-index: 80;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .reader-popover[hidden] {
+      display: none;
+    }
+
+    .reader-popover-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 650;
+      color: var(--text);
+    }
+
+    .tpl-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+
+    .tpl-card {
+      text-align: left;
+      padding: 9px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.025);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+    }
+
+    .tpl-card:hover {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: var(--border-strong);
+    }
+
+    .tpl-card.active {
+      background: rgba(139, 92, 246, 0.16);
+      border-color: rgba(167, 139, 250, 0.7);
+    }
+
+    .tpl-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .tpl-card-icon {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text);
+      flex-shrink: 0;
+    }
+
+    .tpl-card-name {
+      font-size: 12.5px;
+      font-weight: 650;
+      color: var(--text);
+      line-height: 1.2;
+    }
+
+    .tpl-card-tagline {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.3;
+    }
+
+    .tpl-card-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 2px;
+    }
+
+    .tpl-mini-tag {
+      font-size: 9.5px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--muted);
+    }
+
+    .paper-tone-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .paper-tone-btn {
+      padding: 6px 4px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      font-weight: 600;
+      text-align: center;
+      cursor: pointer;
+    }
+
+    .paper-tone-btn.tone-dark { background: #16171d; color: #e5e8f0; }
+    .paper-tone-btn.tone-light { background: #ffffff; color: #15171d; }
+    .paper-tone-btn.tone-sepia { background: #fbf8f1; color: #2c241b; }
+    .paper-tone-btn.tone-midnight { background: #0c1424; color: #cad6ea; }
+
+    .paper-tone-btn.active {
+      outline: 2px solid #a78bfa;
+      outline-offset: 1px;
+    }
+
+    .style-slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .style-slider-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .style-slider-row input[type="range"] {
+      width: 100%;
+      accent-color: #a78bfa;
+    }
+
+    .style-toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-soft);
+    }
+
+    .reader-tpl-pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 7px;
+      border: 1px solid var(--border-strong);
+      background: rgba(139, 92, 246, 0.14);
+      color: #ede9fe;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .reader-tpl-pill-btn:hover {
+      background: rgba(139, 92, 246, 0.24);
+    }
+
+    .icon-btn.is-active {
+      background: rgba(139, 92, 246, 0.22);
+      color: #ede9fe;
+    }
+
+    /* ---------------- Clean Print / PDF Export (@media print) ---------------- */
+    @media print {
+      body, html {
+        height: auto !important;
+        overflow: visible !important;
+        background: #ffffff !important;
+        color: #111111 !important;
+      }
+      .app-shell > :not(#readerPane),
+      .reader-top-tabs,
+      .reader-head,
+      .reader-subbar,
+      .reader-toc,
+      .reader-vault-sidebar,
+      .reader-inspector-rail,
+      .reader-full-toolbar,
+      .reader-progress-track,
+      .reader-editor-pane,
+      .reader-popover,
+      .reader-drop-overlay,
+      .reader-paper-grain,
+      .code-copy-btn {
+        display: none !important;
+      }
+      #readerPane {
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        height: auto !important;
+        border: none !important;
+        background: transparent !important;
+      }
+      .reader-workspace,
+      .reader-center-col,
+      .reader-studio-split,
+      .reader-preview-wrap,
+      .reader-scroll {
+        display: block !important;
+        position: static !important;
+        overflow: visible !important;
+        height: auto !important;
+        padding: 0 !important;
+        background: transparent !important;
+      }
+      .reader-article-shell {
+        max-width: 100% !important;
+        padding: 0 !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+      }
+      .reader-article-shell[data-chapters="1"] .reader-prose h2 {
+        page-break-before: always;
+        break-before: page;
+      }
+      .reader-prose h1, .reader-prose h2, .reader-prose h3 {
+        page-break-after: avoid;
+        break-after: avoid;
+      }
+      .reader-prose figure, .reader-prose pre, .reader-prose blockquote, .reader-prose table {
+        page-break-inside: avoid;
+        break-inside: avoid;
       }
     }
 
@@ -4293,8 +5522,11 @@
       </footer>
     </section>
 
-    <!-- Native Split-Pane + Expandable Full-Page Obsidian-Style Local Markdown Reader -->
+    <!-- Native Split-Pane + Expandable Full-Page Markdown Publication Studio & Reader -->
     <aside id="readerPane" class="reader-pane" aria-label="Local Markdown Reader" hidden>
+      <style id="readerDynamicTemplateStyle"></style>
+      <input id="readerMdFileInput" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>
+
       <!-- Full-Page Top Multi-Tab Strip (shown in full-page mode) -->
       <div id="readerTopTabs" class="reader-top-tabs">
         <button id="readerVaultToggleBtn" class="icon-btn" type="button" title="Toggle Archive Vault sidebar">
@@ -4302,15 +5534,23 @@
         </button>
         <div id="readerTabsStrip" class="reader-tabs-strip" role="tablist" aria-label="Open Markdown tabs"></div>
         <div class="reader-top-right">
+          <button id="readerNewDocBtn" class="icon-btn" type="button" title="New Markdown document in Live Studio">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
+          </button>
+          <button id="readerImportMdBtn" class="icon-btn" type="button" title="Import .md file from computer (or drag & drop)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+          </button>
           <button id="readerInspectorToggleBtn" class="icon-btn" type="button" title="Toggle Outline & Linked Mentions rail">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M15 3v18"></path></svg>
           </button>
-          <button id="readerCollapseBtn" class="btn-sm" type="button" title="Back to Split View (Esc)">⤡ Split View</button>
+          <button id="readerCollapseBtn" class="icon-btn" type="button" title="Return to Split View (Esc)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14h6v6"></path><path d="M20 10h-6V4"></path><path d="m14 10 7-7"></path><path d="m3 21 7-7"></path></svg>
+          </button>
           <button id="readerFullCloseBtn" class="icon-btn" type="button" title="Close reader">✕</button>
         </div>
       </div>
 
-      <!-- Compact Split-Pane Header (default side-panel mode) -->
+      <!-- Compact Split-Pane Header (default side-panel mode, icon-first for breathing room) -->
       <div class="reader-head">
         <div class="reader-head-left">
           <button id="readerBackBtn" class="icon-btn" type="button" title="Back" disabled>
@@ -4323,12 +5563,24 @@
           <span id="readerTitle" class="reader-title-text">Local Reader</span>
         </div>
         <div class="reader-head-actions">
-          <button id="readerExpandBtn" class="btn-sm primary" type="button" title="Expand to full-page Markdown reader">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="vertical-align:-1px; margin-right:3px;"><path d="M15 3h6v6"></path><path d="M9 21H3v-6"></path><path d="m21 3-7 7"></path><path d="m3 21 7-7"></path></svg>Full Page
+          <button id="readerSideTransformBtn" class="icon-btn" type="button" title="Transform Markdown view (Newspaper, Book, Magazine, Academic, Zine…)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"></path></svg>
           </button>
-          <button id="readerTocBtn" class="btn-sm" type="button" title="Toggle section outline" hidden>Outline</button>
-          <button id="readerModeBtn" class="btn-sm" type="button" title="Toggle Formatted / Raw Markdown">Raw .md</button>
-          <button id="readerAskBtn" class="btn-sm" type="button" title="Ask chat about this local page">Ask</button>
+          <button id="readerSideThemeDarkBtn" class="icon-btn" type="button" title="Toggle Dark / Bright paper for active theme">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
+          </button>
+          <button id="readerExpandBtn" class="icon-btn" type="button" title="Expand to Full-Page Reader & Live Studio">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6"></path><path d="M9 21H3v-6"></path><path d="m21 3-7 7"></path><path d="m3 21 7-7"></path></svg>
+          </button>
+          <button id="readerTocBtn" class="icon-btn" type="button" title="Toggle section outline" hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
+          </button>
+          <button id="readerModeBtn" class="icon-btn" type="button" title="Toggle Formatted / Raw Markdown">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+          </button>
+          <button id="readerAskBtn" class="icon-btn" type="button" title="Ask chat about this local page">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+          </button>
           <button id="readerRefreshBtn" class="icon-btn" type="button" title="Re-fetch live webpage">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path><path d="M21 3v5h-5"></path></svg>
           </button>
@@ -4339,6 +5591,50 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path></svg>
           </a>
           <button id="readerCloseBtn" class="icon-btn" type="button" title="Close reader (Esc)">✕</button>
+        </div>
+      </div>
+
+      <!-- Shared Floating Template Transformer Popover (works in Split View AND Full Page!) -->
+      <div id="readerTransformPopover" class="reader-popover" hidden>
+        <div class="reader-popover-head">
+          <span>Markdown Publication Templates</span>
+          <div style="display:flex; gap:5px; align-items:center;">
+            <button id="readerReloadTemplatesBtn" class="icon-btn" type="button" title="Reload templates/markdown/*.json from disk">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path><path d="M21 3v5h-5"></path></svg>
+            </button>
+            <button id="readerAddTemplateBtn" class="btn-sm" type="button" title="Create & save a new custom template JSON">+ New</button>
+          </div>
+        </div>
+        <div id="readerTemplateGrid" class="tpl-grid"></div>
+      </div>
+
+      <!-- Shared Floating Paper & Typography Sliders Popover -->
+      <div id="readerStylePopover" class="reader-popover" hidden>
+        <div class="reader-popover-head">
+          <span>Paper &amp; Typography</span>
+          <button id="readerStyleResetBtn" class="btn-sm" type="button">Reset</button>
+        </div>
+        <div class="paper-tone-grid" role="group" aria-label="Paper tone">
+          <button type="button" class="paper-tone-btn tone-dark" data-paper-tone="dark">Dark</button>
+          <button type="button" class="paper-tone-btn tone-light" data-paper-tone="light">Light</button>
+          <button type="button" class="paper-tone-btn tone-sepia" data-paper-tone="sepia">Sepia</button>
+          <button type="button" class="paper-tone-btn tone-midnight" data-paper-tone="midnight">Midnight</button>
+        </div>
+        <label class="style-toggle-row">
+          <span>Cotton / Newsprint Paper Grain</span>
+          <input id="readerTextureToggle" type="checkbox">
+        </label>
+        <div class="style-slider-row">
+          <div class="style-slider-head"><span>Font Size</span><span id="readerFontSizeVal">16px</span></div>
+          <input id="readerFontSizeSlider" type="range" min="13" max="24" step="0.5" value="16">
+        </div>
+        <div class="style-slider-row">
+          <div class="style-slider-head"><span>Line Height</span><span id="readerLineHeightVal">1.74</span></div>
+          <input id="readerLineHeightSlider" type="range" min="1.35" max="2.10" step="0.05" value="1.74">
+        </div>
+        <div class="style-slider-row">
+          <div class="style-slider-head"><span>Reading Width</span><span id="readerWidthVal">760px</span></div>
+          <input id="readerWidthSlider" type="range" min="580" max="1180" step="20" value="760">
         </div>
       </div>
 
@@ -4356,7 +5652,7 @@
 
       <div id="readerToc" class="reader-toc" hidden></div>
 
-      <!-- 3-Column Reader Workspace (Left Vault | Center Editorial Canvas | Right Inspector) -->
+      <!-- 3-Column Reader Workspace (Left Vault | Center Studio + Publication | Right Inspector) -->
       <div class="reader-workspace">
         <nav id="readerVaultSidebar" class="reader-vault-sidebar" aria-label="Archived Pages Vault">
           <div class="reader-vault-head">
@@ -4394,29 +5690,56 @@
             </div>
 
             <div class="reader-comfort-actions">
+              <button id="readerTransformBtn" class="reader-tpl-pill-btn" type="button" title="Switch Markdown publication template">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"></path></svg>
+                <span id="readerActiveTemplateLabel">Obsidian Editorial</span>
+                <span aria-hidden="true">▾</span>
+              </button>
+
+              <button id="readerThemeDarkBtn" class="icon-btn" type="button" title="Toggle Dark / Bright paper for active theme">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
+              </button>
+
+              <button id="readerWideBtn" class="icon-btn" type="button" title="Toggle Full-Width reading canvas">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 8 22 12 18 16"></polyline><polyline points="6 8 2 12 6 16"></polyline><line x1="2" y1="12" x2="22" y2="12"></line></svg>
+              </button>
+
+              <button id="readerStudioBtn" class="icon-btn" type="button" title="Toggle Split-Screen Live Markdown Editor Studio">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+              </button>
+
+              <button id="readerStyleBtn" class="icon-btn" type="button" title="Paper tone, grain texture, font size, line height & width">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7V4h16v3"></path><path d="M9 20h6"></path><path d="M12 4v16"></path></svg>
+              </button>
+
+              <button id="readerPrintBtn" class="icon-btn" type="button" title="Print / Save Styled Publication PDF">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+              </button>
+
               <div class="reader-find-wrap">
                 <input id="readerFullFindInput" class="reader-find-input" type="search" placeholder="Find…" aria-label="Find in full-page document">
                 <span id="readerFullFindCount" class="reader-find-count"></span>
               </div>
 
-              <div class="reader-seg-group" role="group" aria-label="Typography controls">
-                <button id="readerFontDownBtn" class="reader-seg-btn" type="button" title="Smaller text">A-</button>
-                <button id="readerFontUpBtn" class="reader-seg-btn" type="button" title="Larger text">A+</button>
-                <button id="readerWidthBtn" class="reader-seg-btn" type="button" title="Toggle Focus / Wide reading width">Focus</button>
-              </div>
-
-              <button id="readerFullModeBtn" class="btn-sm" type="button" title="Toggle Formatted / Raw Markdown">Raw .md</button>
+              <button id="readerFullModeBtn" class="icon-btn" type="button" title="Toggle Formatted / Raw Markdown">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+              </button>
 
               <div class="reader-export-wrap">
-                <button id="readerExportBtn" class="btn-sm" type="button" title="Export this archived page">Export ▾</button>
+                <button id="readerExportBtn" class="icon-btn" type="button" title="Export publication (Styled PDF, DOCX, PDF, Markdown)">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                </button>
                 <div id="readerExportMenu" class="reader-export-menu" hidden>
+                  <button type="button" class="reader-export-item" data-reader-export="print"><span>Print Styled PDF</span><span class="inspector-count">layout</span></button>
                   <button type="button" class="reader-export-item" data-reader-export="docx"><span>Word Document</span><span class="inspector-count">.docx</span></button>
                   <button type="button" class="reader-export-item" data-reader-export="pdf"><span>PDF Document</span><span class="inspector-count">.pdf</span></button>
                   <button type="button" class="reader-export-item" data-reader-export="md"><span>Markdown File</span><span class="inspector-count">.md</span></button>
                 </div>
               </div>
 
-              <button id="readerFullAskBtn" class="btn-sm" type="button" title="Ask chat about this local page">Ask AI</button>
+              <button id="readerFullAskBtn" class="icon-btn" type="button" title="Ask AI about this document">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+              </button>
               <button id="readerFullRefreshBtn" class="icon-btn" type="button" title="Re-fetch live webpage">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path><path d="M21 3v5h-5"></path></svg>
               </button>
@@ -4429,16 +5752,43 @@
             </div>
           </div>
 
-          <div id="readerScroll" class="reader-scroll">
-            <div id="readerArticleShell" class="reader-article-shell">
-              <div id="readerHeroCallout" class="reader-hero-callout" hidden>
-                <div class="reader-hero-left">
-                  <span id="readerHeroDomain" class="reader-hero-domain"></span>
-                  <span id="readerHeroMeta" class="reader-hero-meta"></span>
+          <div class="reader-studio-split">
+            <section id="readerEditorPane" class="reader-editor-pane" aria-label="Live Markdown Studio Editor">
+              <div class="reader-editor-head">
+                <span class="reader-editor-title">
+                  Live Studio <span id="readerDraftBadge" class="reader-draft-badge">Synced</span>
+                </span>
+                <div class="reader-editor-actions">
+                  <button id="readerInsertFrontmatterBtn" class="btn-sm" type="button" title="Insert YAML frontmatter block for mastheads & headers">+ Frontmatter</button>
+                  <button id="readerResetDraftBtn" class="btn-sm" type="button" title="Revert edits back to original source">Reset</button>
+                  <button id="readerCloseStudioBtn" class="icon-btn" type="button" title="Collapse editor into Reading Mode">✕</button>
                 </div>
-                <a id="readerHeroOriginalLink" class="reader-hero-link" href="#" target="_blank" rel="noopener noreferrer" data-external-media="1">Original source ↗</a>
               </div>
-              <div id="readerBody" class="md-content reader-prose"></div>
+              <textarea id="readerMarkdownEditor" class="reader-md-textarea" spellcheck="false" placeholder="Write or edit Markdown here — changes transform live on the right…"></textarea>
+            </section>
+
+            <div id="readerPreviewWrap" class="reader-preview-wrap" data-paper="dark" data-texture="off">
+              <div class="reader-paper-grain" aria-hidden="true"></div>
+              <div id="readerDropOverlay" class="reader-drop-overlay" hidden>
+                <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                <strong>Drop a Markdown (.md) file to open &amp; transform</strong>
+                <span style="font-size:12px; color:var(--muted);">YAML frontmatter populates mastheads, book headers, and academic abstracts automatically.</span>
+              </div>
+
+              <div id="readerScroll" class="reader-scroll">
+                <div id="readerArticleShell" class="reader-article-shell" data-template="obsidian-reader">
+                  <header id="readerTemplateHeader" class="tpl-chrome-header" hidden></header>
+                  <div id="readerHeroCallout" class="reader-hero-callout" hidden>
+                    <div class="reader-hero-left">
+                      <span id="readerHeroDomain" class="reader-hero-domain"></span>
+                      <span id="readerHeroMeta" class="reader-hero-meta"></span>
+                    </div>
+                    <a id="readerHeroOriginalLink" class="reader-hero-link" href="#" target="_blank" rel="noopener noreferrer" data-external-media="1">Original source ↗</a>
+                  </div>
+                  <div id="readerBody" class="md-content reader-prose"></div>
+                  <footer id="readerTemplateColophon" class="tpl-colophon" hidden></footer>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -4471,6 +5821,87 @@
       </div>
     </aside>
   </div>
+
+  <!-- Custom Markdown Template Creator Dialog (writes to templates/markdown/*.json) -->
+  <dialog id="templateCreatorDialog" class="panel-dialog" style="max-width:560px;">
+    <div class="dialog-head">
+      <h2>Add Markdown Publication Template</h2>
+      <button class="icon-btn" type="button" data-close-dialog="templateCreatorDialog" aria-label="Close">✕</button>
+    </div>
+    <form id="templateCreatorForm" class="dialog-body" style="gap:10px;">
+      <div style="font-size:12px; color:var(--muted);">
+        Saves directly as JSON into <code>templates/markdown/&lt;id&gt;.json</code>. You can also drop custom JSON files into that folder anytime.
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted);">
+          Template Name
+          <input id="tplNewName" class="pull-input" type="text" required placeholder="e.g. Nordic Monograph">
+        </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted);">
+          ID Slug
+          <input id="tplNewId" class="pull-input" type="text" required placeholder="e.g. nordic-monograph">
+        </label>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted);">
+          Tagline
+          <input id="tplNewTagline" class="pull-input" type="text" placeholder="Minimalist gallery essay">
+        </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted);">
+          Header Style
+          <select id="tplNewHeaderStyle" class="pull-input">
+            <option value="standard">Standard Editorial</option>
+            <option value="masthead">Newspaper Masthead</option>
+            <option value="book_titlepage">Book Titlepage &amp; Running Header</option>
+            <option value="magazine_hero">Magazine Hero Spread</option>
+            <option value="academic_abstract">Academic Title &amp; Abstract</option>
+            <option value="zine_banner">Brutalist Zine Banner</option>
+          </select>
+        </label>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted);">
+          Columns
+          <select id="tplNewColumns" class="pull-input">
+            <option value="1">1 Column</option>
+            <option value="2">2 Columns</option>
+            <option value="3">3 Columns</option>
+          </select>
+        </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted);">
+          Default Paper
+          <select id="tplNewPaper" class="pull-input">
+            <option value="light">Light Paper</option>
+            <option value="sepia">Cream / Sepia</option>
+            <option value="dark">Dark Vault</option>
+            <option value="midnight">Midnight</option>
+          </select>
+        </label>
+        <label style="display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted);">
+          HR Ornament
+          <input id="tplNewOrnament" class="pull-input" type="text" placeholder="❦ or * * *" value="❦">
+        </label>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:12px; font-size:12.5px; color:var(--text-soft); padding:4px 0;">
+        <label><input id="tplNewDropCap" type="checkbox" checked> Drop Caps</label>
+        <label><input id="tplNewCounters" type="checkbox"> Numbered Sections</label>
+        <label><input id="tplNewPullQuotes" type="checkbox" checked> Pull-Quotes</label>
+        <label><input id="tplNewSidenotes" type="checkbox"> Sidenotes</label>
+        <label><input id="tplNewIndent" type="checkbox"> Book Indents</label>
+      </div>
+      <label style="display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted);">
+        Optional Custom CSS (scoped to this template)
+        <textarea id="tplNewCustomCss" class="pull-input" rows="3" style="font-family:var(--font-mono); font-size:12px;" placeholder='.reader-article-shell[data-template="nordic-monograph"] h2 { letter-spacing: 0.04em; }'></textarea>
+      </label>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <span id="tplCreatorFeedback" style="font-size:12px; color:var(--muted);"></span>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn-sm" data-close-dialog="templateCreatorDialog">Cancel</button>
+          <button type="submit" class="btn-sm primary">Save Template</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Offline Markdown Archive Dialog (real /api/memory/pages) -->
   <dialog id="archiveDialog" class="panel-dialog">
@@ -4774,9 +6205,13 @@
     const metricsText = document.getElementById("metricsText");
 
     const readerPane = document.getElementById("readerPane");
+    const readerDynamicTemplateStyle = document.getElementById("readerDynamicTemplateStyle");
+    const readerMdFileInput = document.getElementById("readerMdFileInput");
     const readerTopTabs = document.getElementById("readerTopTabs");
     const readerVaultToggleBtn = document.getElementById("readerVaultToggleBtn");
     const readerTabsStrip = document.getElementById("readerTabsStrip");
+    const readerNewDocBtn = document.getElementById("readerNewDocBtn");
+    const readerImportMdBtn = document.getElementById("readerImportMdBtn");
     const readerInspectorToggleBtn = document.getElementById("readerInspectorToggleBtn");
     const readerCollapseBtn = document.getElementById("readerCollapseBtn");
     const readerFullCloseBtn = document.getElementById("readerFullCloseBtn");
@@ -4784,6 +6219,8 @@
     const readerForwardBtn = document.getElementById("readerForwardBtn");
     const readerDomainBadge = document.getElementById("readerDomainBadge");
     const readerTitle = document.getElementById("readerTitle");
+    const readerSideTransformBtn = document.getElementById("readerSideTransformBtn");
+    const readerSideThemeDarkBtn = document.getElementById("readerSideThemeDarkBtn");
     const readerExpandBtn = document.getElementById("readerExpandBtn");
     const readerTocBtn = document.getElementById("readerTocBtn");
     const readerModeBtn = document.getElementById("readerModeBtn");
@@ -4792,6 +6229,19 @@
     const readerCopyBtn = document.getElementById("readerCopyBtn");
     const readerExternalLink = document.getElementById("readerExternalLink");
     const readerCloseBtn = document.getElementById("readerCloseBtn");
+    const readerTransformPopover = document.getElementById("readerTransformPopover");
+    const readerReloadTemplatesBtn = document.getElementById("readerReloadTemplatesBtn");
+    const readerAddTemplateBtn = document.getElementById("readerAddTemplateBtn");
+    const readerTemplateGrid = document.getElementById("readerTemplateGrid");
+    const readerStylePopover = document.getElementById("readerStylePopover");
+    const readerStyleResetBtn = document.getElementById("readerStyleResetBtn");
+    const readerTextureToggle = document.getElementById("readerTextureToggle");
+    const readerFontSizeVal = document.getElementById("readerFontSizeVal");
+    const readerFontSizeSlider = document.getElementById("readerFontSizeSlider");
+    const readerLineHeightVal = document.getElementById("readerLineHeightVal");
+    const readerLineHeightSlider = document.getElementById("readerLineHeightSlider");
+    const readerWidthVal = document.getElementById("readerWidthVal");
+    const readerWidthSlider = document.getElementById("readerWidthSlider");
     const readerSourceTag = document.getElementById("readerSourceTag");
     const readerWordCount = document.getElementById("readerWordCount");
     const readerPathLabel = document.getElementById("readerPathLabel");
@@ -4808,11 +6258,15 @@
     const readerFullForwardBtn = document.getElementById("readerFullForwardBtn");
     const readerBreadcrumbDomain = document.getElementById("readerBreadcrumbDomain");
     const readerBreadcrumbTitle = document.getElementById("readerBreadcrumbTitle");
+    const readerTransformBtn = document.getElementById("readerTransformBtn");
+    const readerActiveTemplateLabel = document.getElementById("readerActiveTemplateLabel");
+    const readerThemeDarkBtn = document.getElementById("readerThemeDarkBtn");
+    const readerWideBtn = document.getElementById("readerWideBtn");
+    const readerStudioBtn = document.getElementById("readerStudioBtn");
+    const readerStyleBtn = document.getElementById("readerStyleBtn");
+    const readerPrintBtn = document.getElementById("readerPrintBtn");
     const readerFullFindInput = document.getElementById("readerFullFindInput");
     const readerFullFindCount = document.getElementById("readerFullFindCount");
-    const readerFontDownBtn = document.getElementById("readerFontDownBtn");
-    const readerFontUpBtn = document.getElementById("readerFontUpBtn");
-    const readerWidthBtn = document.getElementById("readerWidthBtn");
     const readerFullModeBtn = document.getElementById("readerFullModeBtn");
     const readerExportBtn = document.getElementById("readerExportBtn");
     const readerExportMenu = document.getElementById("readerExportMenu");
@@ -4820,11 +6274,21 @@
     const readerFullRefreshBtn = document.getElementById("readerFullRefreshBtn");
     const readerFullCopyBtn = document.getElementById("readerFullCopyBtn");
     const readerFullExternalLink = document.getElementById("readerFullExternalLink");
+    const readerEditorPane = document.getElementById("readerEditorPane");
+    const readerDraftBadge = document.getElementById("readerDraftBadge");
+    const readerInsertFrontmatterBtn = document.getElementById("readerInsertFrontmatterBtn");
+    const readerResetDraftBtn = document.getElementById("readerResetDraftBtn");
+    const readerCloseStudioBtn = document.getElementById("readerCloseStudioBtn");
+    const readerMarkdownEditor = document.getElementById("readerMarkdownEditor");
+    const readerPreviewWrap = document.getElementById("readerPreviewWrap");
+    const readerDropOverlay = document.getElementById("readerDropOverlay");
     const readerArticleShell = document.getElementById("readerArticleShell");
+    const readerTemplateHeader = document.getElementById("readerTemplateHeader");
     const readerHeroCallout = document.getElementById("readerHeroCallout");
     const readerHeroDomain = document.getElementById("readerHeroDomain");
     const readerHeroMeta = document.getElementById("readerHeroMeta");
     const readerHeroOriginalLink = document.getElementById("readerHeroOriginalLink");
+    const readerTemplateColophon = document.getElementById("readerTemplateColophon");
     const readerInspectorRail = document.getElementById("readerInspectorRail");
     const readerOutlineCount = document.getElementById("readerOutlineCount");
     const readerOutlineList = document.getElementById("readerOutlineList");
@@ -4834,6 +6298,23 @@
     const readerLinksList = document.getElementById("readerLinksList");
     const readerScroll = document.getElementById("readerScroll");
     const readerBody = document.getElementById("readerBody");
+
+    const templateCreatorDialog = document.getElementById("templateCreatorDialog");
+    const templateCreatorForm = document.getElementById("templateCreatorForm");
+    const tplNewName = document.getElementById("tplNewName");
+    const tplNewId = document.getElementById("tplNewId");
+    const tplNewTagline = document.getElementById("tplNewTagline");
+    const tplNewHeaderStyle = document.getElementById("tplNewHeaderStyle");
+    const tplNewColumns = document.getElementById("tplNewColumns");
+    const tplNewPaper = document.getElementById("tplNewPaper");
+    const tplNewOrnament = document.getElementById("tplNewOrnament");
+    const tplNewDropCap = document.getElementById("tplNewDropCap");
+    const tplNewCounters = document.getElementById("tplNewCounters");
+    const tplNewPullQuotes = document.getElementById("tplNewPullQuotes");
+    const tplNewSidenotes = document.getElementById("tplNewSidenotes");
+    const tplNewIndent = document.getElementById("tplNewIndent");
+    const tplNewCustomCss = document.getElementById("tplNewCustomCss");
+    const tplCreatorFeedback = document.getElementById("tplCreatorFeedback");
 
     const toolsDialog = document.getElementById("toolsDialog");
     const toolsDialogBody = document.getElementById("toolsDialogBody");
@@ -4931,14 +6412,27 @@
     let pendingAttachments = []; // Array<{ id, filename, mime_type, size_bytes, size_label, file_format, summary, download_url }>
     let archivePagesCache = [];
     let defaultModelName = "";
-    // Native Local Markdown Reader state
+    // Native Local Markdown Reader & Publication Studio state
+    const READER_DRAFTS_STORAGE_KEY = "core_reader_studio_drafts_v1";
+    const READER_PREFS_STORAGE_KEY = "core_reader_prefs_v1";
     let readerCurrentDoc = null;
     let readerRawMode = false;
     let readerFullPage = false;
+    let readerStudioOpen = false;
     let readerVaultOpen = true;
     let readerInspectorOpen = true;
     let readerWideMode = false;
-    let readerFontSize = 15.5;
+    let readerThemeDarkPinned = false;
+    let readerLastBrightPaper = "sepia";
+    let readerFontSize = 16;
+    let readerLineHeight = 1.74;
+    let readerMaxWidth = 760;
+    let readerPaperTone = "dark";
+    let readerPaperTexture = false;
+    let readerTemplatesCache = [];
+    let readerActiveTemplateId = "obsidian-reader";
+    let readerEditorDebounce = null;
+    let readerDragDepth = 0;
     let readerLoadSeq = 0;
     let readerScrollRaf = null;
     const readerHistory = []; // Array<{ type: "url"|"id", value: string }>
@@ -5115,7 +6609,7 @@
       return s;
     }
 
-    function renderMarkdown(rawText, citationsByIndex) {
+    function renderMarkdown(rawText, citationsByIndex, options = {}) {
       if (!rawText) return "";
       let text = String(rawText).replace(/\r\n/g, "\n");
       // Gracefully render an in-progress code fence while streaming
@@ -5124,7 +6618,7 @@
       const codeBlocks = [];
 
       // Extract fenced code blocks first
-      const withPlaceholders = text.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+      let withPlaceholders = text.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
         const idx = codeBlocks.length;
         const langLabel = escapeHtml(lang || "code");
         const encoded = encodeURIComponent(code.replace(/\n$/, ""));
@@ -5138,7 +6632,41 @@
         return `\n\u0000BLOCK${idx}\u0000\n`;
       });
 
-      const lines = withPlaceholders.split("\n");
+      // Extract Markdown footnote / sidenote definitions: [^id]: Note body
+      const footnotes = new Map();
+      const rawLines = withPlaceholders.split("\n");
+      const filteredLines = [];
+      for (const ln of rawLines) {
+        const fnDef = ln.match(/^\[\^([^\]]+)\]:\s+(.+)$/);
+        if (fnDef) {
+          footnotes.set(fnDef[1].trim(), fnDef[2].trim());
+        } else {
+          filteredLines.push(ln);
+        }
+      }
+      const useSidenotes = Boolean(options && options.sidenotes);
+      const renderedSidenoteKeys = new Set();
+
+      const applyInlineWithNotes = (rawFragment) => {
+        const inlineSidenotes = [];
+        let html = renderInlineMarkdown(escapeHtml(rawFragment), citationsByIndex);
+        if (footnotes.size > 0) {
+          html = html.replace(/\[\^([^\]]+)\]/g, (full, idRaw) => {
+            const key = String(idRaw).trim();
+            if (!footnotes.has(key)) return full;
+            if (useSidenotes && !renderedSidenoteKeys.has(key)) {
+              renderedSidenoteKeys.add(key);
+              inlineSidenotes.push(
+                `<aside class="md-sidenote"><strong>[${escapeHtml(key)}]</strong> ${renderInlineMarkdown(escapeHtml(footnotes.get(key)), citationsByIndex)}</aside>`
+              );
+            }
+            return `<sup class="md-footnote-ref" title="${escapeHtml(footnotes.get(key))}">[${escapeHtml(key)}]</sup>`;
+          });
+        }
+        return { html, inlineSidenotes };
+      };
+
+      const lines = filteredLines;
       const out = [];
       const seenSlugs = new Map();
       let i = 0;
@@ -5331,7 +6859,25 @@
           pLines.push(lines[i]);
           i++;
         }
-        out.push(`<p>${renderInlineMarkdown(escapeHtml(pLines.join("\n")), citationsByIndex).replace(/\n/g, "<br>")}</p>`);
+        const pRes = applyInlineWithNotes(pLines.join("\n"));
+        out.push(`<p>${pRes.html.replace(/\n/g, "<br>")}</p>`);
+        if (pRes.inlineSidenotes.length) {
+          out.push(pRes.inlineSidenotes.join("\n"));
+        }
+      }
+
+      // Render remaining footnotes at bottom when not rendered as marginalia sidenotes
+      const remainingNotes = Array.from(footnotes.entries()).filter(
+        ([k]) => !renderedSidenoteKeys.has(k)
+      );
+      if (remainingNotes.length) {
+        const itemsHtml = remainingNotes
+          .map(
+            ([k, val]) =>
+              `<li><strong>[${escapeHtml(k)}]</strong> ${renderInlineMarkdown(escapeHtml(val), citationsByIndex)}</li>`
+          )
+          .join("");
+        out.push(`<section class="md-footnotes-block"><ol style="list-style:none; padding-left:0; margin:0;">${itemsHtml}</ol></section>`);
       }
 
       return out.join("\n");
@@ -8794,7 +10340,7 @@
     });
 
     // Click backdrop to close native dialogs
-    [toolsDialog, skillsDialog, modelsDialog, archiveDialog, filesDialog].forEach((dlg) => {
+    [toolsDialog, skillsDialog, modelsDialog, archiveDialog, filesDialog, templateCreatorDialog].forEach((dlg) => {
       dlg.addEventListener("click", (e) => {
         const rect = dlg.getBoundingClientRect();
         const inside =
@@ -8876,13 +10422,314 @@
       readerFullForwardBtn.disabled = noFwd;
     }
 
+    function loadStudioDraftsMap() {
+      try {
+        const raw = localStorage.getItem(READER_DRAFTS_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function saveStudioDraftForKey(key, markdownText) {
+      if (!key) return;
+      try {
+        const all = loadStudioDraftsMap();
+        all[key] = { markdown: markdownText, updatedAt: Date.now() };
+        localStorage.setItem(READER_DRAFTS_STORAGE_KEY, JSON.stringify(all));
+      } catch (_) {}
+    }
+
+    function clearStudioDraftForKey(key) {
+      if (!key) return;
+      try {
+        const all = loadStudioDraftsMap();
+        delete all[key];
+        localStorage.setItem(READER_DRAFTS_STORAGE_KEY, JSON.stringify(all));
+      } catch (_) {}
+    }
+
+    function parseMarkdownFrontmatter(rawMd) {
+      const text = String(rawMd || "").replace(/\r\n/g, "\n");
+      const m = text.match(/^---\s*\n([\s\S]*?)\n---\s*(?:\n|$)/);
+      if (!m) return { meta: {}, body: text };
+      const meta = {};
+      const lines = m[1].split("\n");
+      for (const ln of lines) {
+        const kv = ln.match(/^\s*([a-zA-Z0-9_-]+)\s*:\s*(.*)\s*$/);
+        if (!kv) continue;
+        const key = kv[1].trim().toLowerCase();
+        let val = kv[2].trim();
+        if (val.startsWith("[") && val.endsWith("]")) {
+          meta[key] = val
+            .slice(1, -1)
+            .split(",")
+            .map((s) => s.trim().replace(/^["']|["']$/g, ""))
+            .filter(Boolean);
+        } else {
+          val = val.replace(/^["']|["']$/g, "");
+          meta[key] = val;
+        }
+      }
+      return { meta, body: text.slice(m[0].length).replace(/^\n+/, "") };
+    }
+
+    function templateIconSvg(iconName) {
+      switch (iconName) {
+        case "newspaper":
+          return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"></path><path d="M18 14h-8"></path><path d="M15 18h-5"></path><path d="M10 6h8v4h-8V6Z"></path></svg>';
+        case "book":
+          return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path></svg>';
+        case "magazine":
+          return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M3 9h18"></path><path d="M9 21V9"></path></svg>';
+        case "academic":
+          return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"></path><path d="M6 12v5c3 3 9 3 12 0v-5"></path></svg>';
+        case "zine":
+          return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>';
+        default:
+          return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"></path></svg>';
+      }
+    }
+
+    function getActiveMarkdownTemplate() {
+      return (
+        readerTemplatesCache.find((t) => t.id === readerActiveTemplateId) ||
+        readerTemplatesCache[0] || {
+          id: "obsidian-reader",
+          name: "Obsidian Editorial",
+          tagline: "Clean dark vault reader",
+          accent: "#a78bfa",
+          paper_default: "dark",
+          supports_paper_texture: false,
+          layout: { header_style: "standard", columns: 1 },
+          typography: { base_size_px: 16, line_height: 1.74, max_width_px: 760 },
+          custom_css: "",
+        }
+      );
+    }
+
+    async function loadMarkdownTemplates() {
+      try {
+        const resp = await fetch("/api/templates", { cache: "no-store" });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (data && Array.isArray(data.templates) && data.templates.length) {
+          readerTemplatesCache = data.templates;
+          const dynamicCss = readerTemplatesCache
+            .map((t) => (t.custom_css ? String(t.custom_css) : ""))
+            .filter(Boolean)
+            .join("\n\n");
+          readerDynamicTemplateStyle.textContent = dynamicCss;
+          renderTemplateGrid();
+          const active = getActiveMarkdownTemplate();
+          readerActiveTemplateLabel.textContent = active.name;
+        }
+      } catch (_) {}
+    }
+
+    function renderTemplateGrid() {
+      readerTemplateGrid.innerHTML = "";
+      for (const tpl of readerTemplatesCache) {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = `tpl-card${tpl.id === readerActiveTemplateId ? " active" : ""}`;
+        card.title = tpl.description || tpl.tagline || tpl.name;
+        const lay = tpl.layout || {};
+        const badges = [];
+        if (lay.columns > 1) badges.push(`${lay.columns}-Col`);
+        if (lay.drop_cap) badges.push("Drop Cap");
+        if (lay.section_counters) badges.push("Numbered");
+        if (lay.sidenotes) badges.push("Sidenotes");
+        if (lay.pull_quotes) badges.push("Pull-Quotes");
+        if (lay.chapter_breaks) badges.push("Chapters");
+        if (!tpl.builtin) badges.push("Custom");
+
+        card.innerHTML =
+          `<div class="tpl-card-top">` +
+            `<span class="tpl-card-icon" style="border:1px solid ${escapeHtml(tpl.accent || "#a78bfa")}55; color:${escapeHtml(tpl.accent || "#c4b5fd")};">${templateIconSvg(tpl.icon)}</span>` +
+            `<span style="width:8px; height:8px; border-radius:999px; background:${escapeHtml(tpl.accent || "#a78bfa")};"></span>` +
+          `</div>` +
+          `<div class="tpl-card-name">${escapeHtml(tpl.name)}</div>` +
+          `<div class="tpl-card-tagline">${escapeHtml(tpl.tagline || tpl.category || "")}</div>` +
+          `<div class="tpl-card-tags">${badges.slice(0, 3).map((b) => `<span class="tpl-mini-tag">${escapeHtml(b)}</span>`).join("")}</div>`;
+
+        card.addEventListener("click", () => {
+          applyMarkdownTemplate(tpl.id, { applyDefaults: true });
+          readerTransformPopover.hidden = true;
+        });
+        readerTemplateGrid.append(card);
+      }
+    }
+
+    function applyMarkdownTemplate(templateId, { applyDefaults = false } = {}) {
+      const tpl =
+        readerTemplatesCache.find((t) => t.id === templateId) ||
+        getActiveMarkdownTemplate();
+      readerActiveTemplateId = tpl.id;
+      readerActiveTemplateLabel.textContent = tpl.name;
+      readerSideTransformBtn.classList.toggle("is-active", tpl.id !== "obsidian-reader");
+      const lay = tpl.layout || {};
+      const typo = tpl.typography || {};
+
+      if (applyDefaults) {
+        const naturalTone = tpl.paper_default || "dark";
+        if (naturalTone === "light" || naturalTone === "sepia") {
+          readerLastBrightPaper = naturalTone;
+        } else {
+          readerLastBrightPaper = "light";
+        }
+        if (readerThemeDarkPinned) {
+          readerPaperTone = readerPaperTone === "midnight" ? "midnight" : "dark";
+        } else {
+          readerPaperTone = naturalTone;
+        }
+        readerPaperTexture = Boolean(tpl.supports_paper_texture && readerPaperTone !== "dark" && readerPaperTone !== "midnight");
+        readerFontSize = Number(typo.base_size_px || 16);
+        readerLineHeight = Number(typo.line_height || 1.74);
+        readerMaxWidth = Number(typo.max_width_px || 760);
+      }
+
+      readerArticleShell.dataset.template = tpl.id;
+      readerArticleShell.dataset.columns = String(lay.columns || 1);
+      readerArticleShell.dataset.dropcap = lay.drop_cap ? "1" : "0";
+      readerArticleShell.dataset.counters = lay.section_counters ? "1" : "0";
+      readerArticleShell.dataset.sidenotes = lay.sidenotes ? "1" : "0";
+      readerArticleShell.dataset.pullquotes = lay.pull_quotes ? "1" : "0";
+      readerArticleShell.dataset.indent = lay.indent_paragraphs ? "1" : "0";
+      readerArticleShell.dataset.chapters = lay.chapter_breaks ? "1" : "0";
+      readerArticleShell.dataset.imgstyle = lay.image_treatment || "none";
+      readerArticleShell.dataset.ornament = lay.ornamental_hr ? "1" : "0";
+
+      readerArticleShell.style.setProperty("--tpl-accent", tpl.accent || "#a78bfa");
+      readerArticleShell.style.setProperty("--tpl-font-body", typo.font_family || "var(--font-sans)");
+      readerArticleShell.style.setProperty("--tpl-font-heading", typo.heading_font || typo.font_family || "var(--font-sans)");
+      readerArticleShell.style.setProperty(
+        "--hr-ornament",
+        lay.ornamental_hr ? `"${String(lay.ornamental_hr).replace(/"/g, '\\"')}"` : '""'
+      );
+
+      applyReaderTypography();
+      renderTemplateGrid();
+      if (readerCurrentDoc) {
+        renderReaderBodyOnly();
+        renderReaderInspector(readerCurrentDoc);
+      }
+    }
+
+    const THEME_MOON_SVG =
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>';
+    const THEME_SUN_SVG =
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path></svg>';
+
+    function isReaderDarkPaper() {
+      return readerPaperTone === "dark" || readerPaperTone === "midnight";
+    }
+
+    function syncReaderThemeDarkButtons() {
+      const dark = isReaderDarkPaper();
+      const icon = dark ? THEME_SUN_SVG : THEME_MOON_SVG;
+      const tip = dark
+        ? "Switch theme to Bright paper"
+        : "Switch theme to Dark mode";
+      [readerThemeDarkBtn, readerSideThemeDarkBtn].forEach((btn) => {
+        if (!btn) return;
+        btn.innerHTML = icon;
+        btn.title = tip;
+        btn.classList.toggle("is-active", dark);
+      });
+    }
+
+    function toggleReaderThemeDarkMode() {
+      if (isReaderDarkPaper()) {
+        readerThemeDarkPinned = false;
+        const tpl = getActiveMarkdownTemplate();
+        const natural = tpl.paper_default === "sepia" || tpl.paper_default === "light"
+          ? tpl.paper_default
+          : (readerLastBrightPaper || "light");
+        readerPaperTone = natural;
+        readerPaperTexture = Boolean(tpl.supports_paper_texture);
+      } else {
+        readerLastBrightPaper = readerPaperTone;
+        readerThemeDarkPinned = true;
+        readerPaperTone = "dark";
+      }
+      applyReaderTypography();
+    }
+
+    function syncReaderRailsAndFullscreen() {
+      readerVaultSidebar.classList.toggle("collapsed", !readerVaultOpen);
+      readerInspectorRail.classList.toggle("collapsed", !readerInspectorOpen);
+      readerVaultToggleBtn.classList.toggle("is-active", readerVaultOpen);
+      readerInspectorToggleBtn.classList.toggle("is-active", readerInspectorOpen);
+      const allCollapsed = readerFullPage && !readerVaultOpen && !readerInspectorOpen;
+      readerPane.classList.toggle("zen-fullscreen", allCollapsed);
+    }
+
     function applyReaderTypography() {
-      const clamped = Math.max(13, Math.min(21, readerFontSize));
-      readerFontSize = clamped;
-      readerArticleShell.style.setProperty("--reader-font-size", `${clamped}px`);
+      readerFontSize = Math.max(13, Math.min(24, Number(readerFontSize) || 16));
+      readerLineHeight = Math.max(1.35, Math.min(2.1, Number(readerLineHeight) || 1.74));
+      readerMaxWidth = Math.max(580, Math.min(1180, Number(readerMaxWidth) || 760));
+
+      readerArticleShell.style.setProperty("--reader-font-size", `${readerFontSize}px`);
+      readerArticleShell.style.setProperty("--reader-line-height", String(readerLineHeight));
+      readerArticleShell.style.setProperty("--reader-max-w", `${readerMaxWidth}px`);
       readerArticleShell.classList.toggle("is-wide", readerWideMode);
-      readerWidthBtn.textContent = readerWideMode ? "Wide" : "Focus";
-      readerWidthBtn.classList.toggle("active", readerWideMode);
+      readerPane.classList.toggle("is-wide-canvas", readerFullPage && readerWideMode);
+      if (readerWideBtn) {
+        readerWideBtn.classList.toggle("is-active", readerWideMode);
+        readerWideBtn.title = readerWideMode
+          ? "Return to focused reading width"
+          : "Expand reading canvas to Full Width";
+      }
+      readerPreviewWrap.dataset.paper = readerPaperTone;
+      readerPreviewWrap.dataset.texture = readerPaperTexture ? "on" : "off";
+
+      readerFontSizeSlider.value = String(readerFontSize);
+      readerFontSizeVal.textContent = `${readerFontSize}px`;
+      readerLineHeightSlider.value = String(readerLineHeight.toFixed(2));
+      readerLineHeightVal.textContent = readerLineHeight.toFixed(2);
+      readerWidthSlider.value = String(readerMaxWidth);
+      readerWidthVal.textContent = readerWideMode ? "Full (100%)" : `${readerMaxWidth}px`;
+      readerTextureToggle.checked = readerPaperTexture;
+
+      readerStylePopover.querySelectorAll("[data-paper-tone]").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-paper-tone") === readerPaperTone);
+      });
+      syncReaderThemeDarkButtons();
+    }
+
+    function positionReaderPopover(popover, anchorBtn) {
+      const paneRect = readerPane.getBoundingClientRect();
+      const btnRect = anchorBtn.getBoundingClientRect();
+      const top = Math.max(44, btnRect.bottom - paneRect.top + 6);
+      const right = Math.max(10, paneRect.right - btnRect.right);
+      popover.style.top = `${top}px`;
+      popover.style.right = `${right}px`;
+    }
+
+    function toggleReaderPopover(popover, anchorBtn) {
+      const willOpen = popover.hidden;
+      readerTransformPopover.hidden = true;
+      readerStylePopover.hidden = true;
+      readerExportMenu.hidden = true;
+      if (willOpen) {
+        positionReaderPopover(popover, anchorBtn);
+        popover.hidden = false;
+      }
+    }
+
+    function setReaderStudioOpen(enabled) {
+      readerStudioOpen = Boolean(enabled);
+      if (readerStudioOpen && !readerFullPage) {
+        setReaderFullPage(true);
+      }
+      readerPane.classList.toggle("studio-open", readerStudioOpen);
+      readerStudioBtn.classList.toggle("is-active", readerStudioOpen);
+      if (readerStudioOpen && readerCurrentDoc) {
+        readerMarkdownEditor.value = readerCurrentDoc.markdown || "";
+        readerMarkdownEditor.focus();
+      }
     }
 
     function syncReaderFindCounters(text) {
@@ -8894,13 +10741,14 @@
       readerFullPage = Boolean(enabled);
       readerPane.classList.toggle("fullpage", readerFullPage);
       readerExportMenu.hidden = true;
+      readerTransformPopover.hidden = true;
+      readerStylePopover.hidden = true;
       if (readerFullPage) {
         if (window.innerWidth <= 920) {
           readerVaultOpen = false;
           readerInspectorOpen = false;
         }
-        readerVaultSidebar.classList.toggle("collapsed", !readerVaultOpen);
-        readerInspectorRail.classList.toggle("collapsed", !readerInspectorOpen);
+        syncReaderRailsAndFullscreen();
         applyReaderTypography();
         renderReaderTabs();
         renderReaderVaultTree(readerVaultSearch.value);
@@ -8908,8 +10756,15 @@
         if (!archivePagesCache.length) {
           loadArchivePages().then(() => renderReaderVaultTree(readerVaultSearch.value));
         }
+        if (!readerTemplatesCache.length) loadMarkdownTemplates();
         updateReaderScrollProgressAndSpy();
       } else {
+        if (readerStudioOpen) {
+          readerStudioOpen = false;
+          readerPane.classList.remove("studio-open");
+          readerStudioBtn.classList.remove("is-active");
+        }
+        readerPane.classList.remove("zen-fullscreen", "is-wide-canvas");
         readerVaultSidebar.classList.remove("collapsed");
         readerInspectorRail.classList.remove("collapsed");
       }
@@ -9359,10 +11214,130 @@
       }
     }
 
+    function renderTemplatePublicationChrome(doc, meta, bodyMd) {
+      const tpl = getActiveMarkdownTemplate();
+      const lay = tpl.layout || {};
+      const headerStyle = lay.header_style || "standard";
+
+      if (readerRawMode || headerStyle === "standard") {
+        readerTemplateHeader.hidden = true;
+        readerTemplateHeader.innerHTML = "";
+        readerTemplateColophon.hidden = true;
+        readerTemplateColophon.innerHTML = "";
+        return false; // let #readerHeroCallout + document H1 render normally
+      }
+
+      const title = meta.title || doc.title || "Untitled Document";
+      const subtitle = meta.subtitle || meta.deck || "";
+      const domain = meta.domain || doc.domain || domainFromUrl(doc.url || "") || "Local Studio";
+      const author = meta.author || domain;
+      const dateStr = formatReaderPublishedDate(meta.date || meta.published_at || doc.published_at) || new Date().toISOString().slice(0, 10);
+      const issue = meta.issue_number || meta.issue || "ARCHIVE EDITION";
+      const category = meta.category || (Array.isArray(meta.tags) && meta.tags[0]) || "Feature";
+      const readTime = doc.reading_time_minutes ? `${doc.reading_time_minutes} min read` : "";
+      const tags = Array.isArray(meta.tags)
+        ? meta.tags
+        : meta.tags
+          ? String(meta.tags).split(",").map((s) => s.trim()).filter(Boolean)
+          : [];
+
+      let html = "";
+      if (headerStyle === "masthead") {
+        const paperName = (meta.publication || (domain !== "Local Studio" ? `The ${domain} Chronicle` : "The Local Broadsheet")).toUpperCase();
+        html =
+          `<div class="tpl-masthead">` +
+            `<div class="tpl-masthead-name">${escapeHtml(paperName)}</div>` +
+            `<div class="tpl-masthead-meta">` +
+              `<span>${escapeHtml(issue)}</span>` +
+              `<span>${escapeHtml(dateStr)}</span>` +
+              `<span>${escapeHtml(category)}</span>` +
+              `<span>${escapeHtml(readTime || "LOCAL PRINT")}</span>` +
+            `</div>` +
+          `</div>` +
+          `<h1 class="tpl-masthead-headline">${escapeHtml(title)}</h1>` +
+          (subtitle ? `<div class="tpl-masthead-deck">${escapeHtml(subtitle)}</div>` : "");
+      } else if (headerStyle === "book_titlepage") {
+        html =
+          (lay.running_header
+            ? `<div class="tpl-running-header">${escapeHtml(author)} &nbsp;·&nbsp; ${escapeHtml(title)}</div>`
+            : "") +
+          `<div class="tpl-book-titlepage">` +
+            `<div class="tpl-book-kicker">${escapeHtml(category)}</div>` +
+            `<h1 class="tpl-book-title">${escapeHtml(title)}</h1>` +
+            `<div class="tpl-book-author">By ${escapeHtml(author)}${dateStr ? ` · ${escapeHtml(dateStr)}` : ""}</div>` +
+          `</div>`;
+      } else if (headerStyle === "magazine_hero") {
+        html =
+          `<div class="tpl-mag-hero">` +
+            `<div class="tpl-mag-kicker">${escapeHtml(category)}</div>` +
+            `<h1 class="tpl-mag-title">${escapeHtml(title)}</h1>` +
+            (subtitle ? `<p class="tpl-mag-deck">${escapeHtml(subtitle)}</p>` : "") +
+            `<div class="tpl-mag-byline">` +
+              `<span>By ${escapeHtml(author)}</span>` +
+              `<span>·</span>` +
+              `<span>${escapeHtml(dateStr)}</span>` +
+              (readTime ? `<span>·</span><span>${escapeHtml(readTime)}</span>` : "") +
+            `</div>` +
+          `</div>`;
+      } else if (headerStyle === "academic_abstract") {
+        let abstractText = meta.abstract || subtitle;
+        if (!abstractText) {
+          const firstPara = bodyMd
+            .split(/\n\n+/)
+            .map((p) => p.trim())
+            .find((p) => p && !p.startsWith("#") && !p.startsWith(">") && !p.startsWith("|") && !p.startsWith("!"));
+          if (firstPara) {
+            abstractText = firstPara.replace(/[*_`[\]]/g, "").slice(0, 420);
+          }
+        }
+        html =
+          `<div class="tpl-acad-header">` +
+            `<h1 class="tpl-acad-title">${escapeHtml(title)}</h1>` +
+            `<div class="tpl-acad-authors">${escapeHtml(author)}</div>` +
+            `<div class="tpl-acad-date">${escapeHtml(dateStr)}${domain ? ` · ${escapeHtml(domain)}` : ""}</div>` +
+            (abstractText
+              ? `<div class="tpl-acad-abstract"><div class="tpl-acad-abstract-label">Abstract</div><div>${escapeHtml(abstractText)}</div></div>`
+              : "") +
+          `</div>`;
+      } else if (headerStyle === "zine_banner") {
+        const stickerList = [category, dateStr, issue, ...tags].filter(Boolean).slice(0, 5);
+        html =
+          `<div class="tpl-zine-banner">` +
+            `<div class="tpl-zine-stickers">${stickerList.map((s) => `<span class="tpl-zine-badge">${escapeHtml(s)}</span>`).join("")}</div>` +
+            `<h1 class="tpl-zine-title">${escapeHtml(title)}</h1>` +
+            (subtitle ? `<div style="margin-top:8px; font-weight:700; font-size:13.5px;">${escapeHtml(subtitle)}</div>` : "") +
+          `</div>`;
+      }
+
+      readerTemplateHeader.innerHTML = html;
+      readerTemplateHeader.hidden = false;
+      readerHeroCallout.hidden = true;
+
+      if (lay.running_header || headerStyle === "book_titlepage" || headerStyle === "masthead" || headerStyle === "academic_abstract") {
+        const srcHtml = doc.url && doc.url.startsWith("http")
+          ? ` · <a href="${escapeHtml(safeUrl(doc.url))}" target="_blank" rel="noopener noreferrer" data-external-media="1">Original Source ↗</a>`
+          : "";
+        readerTemplateColophon.innerHTML =
+          `Typeset in ${escapeHtml(tpl.name)} · ${escapeHtml(author)} · ${escapeHtml(dateStr)}${srcHtml}`;
+        readerTemplateColophon.hidden = false;
+      } else {
+        readerTemplateColophon.hidden = true;
+      }
+      return true;
+    }
+
     function renderReaderBodyOnly() {
       if (!readerCurrentDoc) return;
-      renderReaderHeroCallout(readerCurrentDoc);
+      const tpl = getActiveMarkdownTemplate();
+      const lay = tpl.layout || {};
+      const parsed = parseMarkdownFrontmatter(readerCurrentDoc.markdown || readerCurrentDoc.body_markdown || "");
+      const mergedMeta = Object.assign({}, readerCurrentDoc.frontmatter || {}, parsed.meta || {});
+      const rawBody = parsed.body || readerCurrentDoc.body_markdown || readerCurrentDoc.markdown || "";
+
       if (readerRawMode) {
+        readerHeroCallout.hidden = true;
+        readerTemplateHeader.hidden = true;
+        readerTemplateColophon.hidden = true;
         readerBody.className = "";
         readerBody.innerHTML = "";
         const pre = document.createElement("pre");
@@ -9370,43 +11345,74 @@
         pre.textContent = readerCurrentDoc.markdown;
         readerBody.append(pre);
       } else {
+        const usedCustomHeader = renderTemplatePublicationChrome(readerCurrentDoc, mergedMeta, rawBody);
+        if (!usedCustomHeader) {
+          renderReaderHeroCallout(readerCurrentDoc);
+        }
+        let displayMd = prepareReaderDisplayMarkdown(rawBody);
+        if (usedCustomHeader) {
+          // Avoid duplicate H1 when the publication masthead/titlepage/hero already renders the title
+          displayMd = displayMd.replace(/^#\s+[^\n]+\n+/, "");
+        }
         readerBody.className = "md-content reader-prose";
-        const displayMd = prepareReaderDisplayMarkdown(
-          readerCurrentDoc.body_markdown || readerCurrentDoc.markdown
-        );
-        readerBody.innerHTML = renderMarkdown(displayMd);
+        readerBody.innerHTML = renderMarkdown(displayMd, null, { sidenotes: Boolean(lay.sidenotes) });
       }
     }
 
     function renderReaderDocument(doc, { updateTabs = true } = {}) {
+      // Restore any locally edited Studio draft saved in localStorage for this doc
+      const key = readerTabKey(doc);
+      const drafts = loadStudioDraftsMap();
+      if (key && drafts[key] && typeof drafts[key].markdown === "string") {
+        if (!doc._originalMarkdown) doc._originalMarkdown = doc.markdown;
+        doc.markdown = drafts[key].markdown;
+        const parsedDraft = parseMarkdownFrontmatter(doc.markdown);
+        doc.body_markdown = parsedDraft.body;
+        if (parsedDraft.meta.title) doc.title = parsedDraft.meta.title;
+        readerDraftBadge.textContent = "Saved locally";
+      } else {
+        doc._originalMarkdown = doc._originalMarkdown || doc.markdown;
+        readerDraftBadge.textContent = "Synced";
+      }
+
       readerCurrentDoc = doc;
-      const dom = doc.domain || domainFromUrl(doc.url);
+      const dom = doc.domain || domainFromUrl(doc.url || "") || "local";
       readerDomainBadge.textContent = (dom[0] || "M").toUpperCase();
       readerTitle.textContent = doc.title || dom;
-      readerTitle.title = doc.title || doc.url;
-      readerExternalLink.href = safeUrl(doc.url);
-      readerFullExternalLink.href = safeUrl(doc.url);
+      readerTitle.title = doc.title || doc.url || "";
+      const hasWebUrl = Boolean(doc.url && doc.url.startsWith("http"));
+      readerExternalLink.href = hasWebUrl ? safeUrl(doc.url) : "#";
+      readerFullExternalLink.href = hasWebUrl ? safeUrl(doc.url) : "#";
+      readerExternalLink.hidden = !hasWebUrl;
+      readerFullExternalLink.hidden = !hasWebUrl;
       readerBreadcrumbDomain.textContent = dom;
       readerBreadcrumbTitle.textContent = doc.title || dom;
-      readerBreadcrumbTitle.title = doc.title || doc.url;
+      readerBreadcrumbTitle.title = doc.title || doc.url || "";
 
-      readerSourceTag.textContent = doc.from_cache ? "Offline Markdown" : "Fetched & Saved";
-      readerSourceTag.className = doc.from_cache ? "tag ok" : "tag";
+      readerSourceTag.textContent = doc.is_local_file
+        ? "Local .md Studio"
+        : doc.from_cache
+          ? "Offline Markdown"
+          : "Fetched & Saved";
+      readerSourceTag.className = doc.from_cache || doc.is_local_file ? "tag ok" : "tag";
       const readMin = doc.reading_time_minutes ? `${doc.reading_time_minutes} min` : "";
       const wc = doc.word_count ? `${doc.word_count.toLocaleString()} words` : "";
       readerWordCount.textContent = [readMin, wc].filter(Boolean).join(" · ");
       readerPathLabel.textContent = doc.markdown_path || "";
       readerPathLabel.title = doc.markdown_path ? `data/knowledge/${doc.markdown_path}` : "";
-      const modeLbl = readerRawMode ? "Formatted" : "Raw .md";
-      readerModeBtn.textContent = modeLbl;
-      readerFullModeBtn.textContent = modeLbl;
-      readerRefreshBtn.disabled = false;
+      readerModeBtn.classList.toggle("is-active", readerRawMode);
+      readerFullModeBtn.classList.toggle("is-active", readerRawMode);
+      readerRefreshBtn.disabled = !hasWebUrl;
       readerCopyBtn.disabled = false;
       readerAskBtn.disabled = false;
-      readerFullRefreshBtn.disabled = false;
+      readerFullRefreshBtn.disabled = !hasWebUrl;
       readerFullCopyBtn.disabled = false;
       readerFullAskBtn.disabled = false;
       readerExportBtn.disabled = false;
+
+      if (readerStudioOpen) {
+        readerMarkdownEditor.value = doc.markdown || "";
+      }
 
       if (updateTabs) upsertReaderTab(doc);
       renderReaderToc(doc.outline || []);
@@ -9649,9 +11655,8 @@
 
     function toggleReaderRawMode() {
       readerRawMode = !readerRawMode;
-      const modeLbl = readerRawMode ? "Formatted" : "Raw .md";
-      readerModeBtn.textContent = modeLbl;
-      readerFullModeBtn.textContent = modeLbl;
+      readerModeBtn.classList.toggle("is-active", readerRawMode);
+      readerFullModeBtn.classList.toggle("is-active", readerRawMode);
       renderReaderBodyOnly();
       if (readerCurrentDoc) renderReaderInspector(readerCurrentDoc);
       const q = (readerFullPage ? readerFullFindInput.value : readerFindInput.value).trim();
@@ -9720,19 +11725,346 @@
       else openLocalReaderByDocId(entry.value, { pushHistory: false });
     }
 
+    function openLocalStudioMarkdownDoc(markdownText, { filename = "untitled.md", openStudio = false } = {}) {
+      const parsed = parseMarkdownFrontmatter(markdownText);
+      const cleanName = String(filename || "untitled.md").trim();
+      const firstH1 = (parsed.body.match(/^#\s+(.+)$/m) || [])[1];
+      const title = parsed.meta.title || firstH1 || cleanName.replace(/\.(md|markdown|txt)$/i, "");
+      const words = parsed.body.trim() ? parsed.body.trim().split(/\s+/).length : 0;
+      const doc = {
+        id: `local:${cleanName.toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}-${Date.now().toString(36)}`,
+        url: "",
+        domain: "studio",
+        title,
+        published_at: parsed.meta.date || new Date().toISOString().slice(0, 10),
+        word_count: words,
+        reading_time_minutes: Math.max(1, Math.round(words / 220)),
+        markdown_path: cleanName,
+        frontmatter: parsed.meta,
+        markdown: markdownText,
+        body_markdown: parsed.body,
+        outline: [],
+        outgoing_links: [],
+        related_pages: [],
+        from_cache: true,
+        is_local_file: true,
+      };
+      readerPane.hidden = false;
+      if (!readerFullPage) setReaderFullPage(true);
+      renderReaderDocument(doc);
+      saveStudioDraftForKey(readerTabKey(doc), markdownText);
+      if (openStudio) setReaderStudioOpen(true);
+    }
+
+    function createStarterStudioNote() {
+      const today = new Date().toISOString().slice(0, 10);
+      const sample = `---
+title: "The Craft of Local-First Reading"
+subtitle: "Transforming plain Markdown into newspapers, books, magazines, and scholarly monographs"
+author: "Local Studio"
+date: "${today}"
+issue_number: "Vol. I · No. 1"
+category: "Editorial"
+abstract: "Plain Markdown is an ideal durable archival format. When paired with declarative publication templates and YAML frontmatter, the same source text transforms seamlessly across classic print, literary book, magazine feature, academic paper, and indie zine layouts."
+tags: [markdown, typography, local-first]
+---
+
+# The Craft of Local-First Reading
+
+Good typography disappears until you notice how effortlessly you have been reading.[^1] When every webpage, research note, or essay is saved as clean local Markdown, you own both the words and the lens through which you read them.
+
+> Typography is what language looks like — and layout is how an idea invites you to slow down and pay attention.
+
+## Why Templates Matter
+
+Switching between **The Broadsheet**, **The Penguin Classic**, **The Editorial Magazine**, **The Academic Paper**, and **The Brutalist Zine** does more than swap colors. Each template restructures columns, drop caps, section counters, running headers, and marginalia automatically.
+
+---
+
+## Live Studio Features
+
+- Edit this Markdown directly on the left and watch the publication update in real time.
+- Drag and drop any \`.md\` file from your computer right onto this window.
+- Toggle **Cotton / Newsprint Grain**, adjust **Font Size**, **Line Height**, and **Reading Width**, or hit **Print** for a clean PDF.
+
+[^1]: Sidenotes appear automatically in the right margin in Book and Magazine templates, and gracefully fall back to footnotes on narrow viewports.
+`;
+      openLocalStudioMarkdownDoc(sample, {
+        filename: `studio-note-${today}.md`,
+        openStudio: true,
+      });
+    }
+
+    async function handleImportedMarkdownFile(file) {
+      if (!file) return;
+      try {
+        const text = await file.text();
+        openLocalStudioMarkdownDoc(text, { filename: file.name || "imported.md", openStudio: false });
+      } catch (_) {}
+    }
+
     readerCloseBtn.addEventListener("click", closeReaderCompletely);
     readerFullCloseBtn.addEventListener("click", closeReaderCompletely);
     readerExpandBtn.addEventListener("click", () => setReaderFullPage(true));
     readerCollapseBtn.addEventListener("click", () => setReaderFullPage(false));
 
+    readerSideTransformBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!readerTemplatesCache.length) loadMarkdownTemplates();
+      toggleReaderPopover(readerTransformPopover, readerSideTransformBtn);
+    });
+
+    readerTransformBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!readerTemplatesCache.length) loadMarkdownTemplates();
+      toggleReaderPopover(readerTransformPopover, readerTransformBtn);
+    });
+
+    readerStyleBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleReaderPopover(readerStylePopover, readerStyleBtn);
+    });
+
+    readerReloadTemplatesBtn.addEventListener("click", async () => {
+      await loadMarkdownTemplates();
+    });
+
+    readerAddTemplateBtn.addEventListener("click", () => {
+      readerTransformPopover.hidden = true;
+      tplCreatorFeedback.textContent = "";
+      templateCreatorForm.reset();
+      tplNewDropCap.checked = true;
+      tplNewPullQuotes.checked = true;
+      tplNewOrnament.value = "❦";
+      templateCreatorDialog.showModal();
+    });
+
+    tplNewName.addEventListener("input", () => {
+      const slug = tplNewName.value
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 48);
+      if (!tplNewId.dataset.userEdited) tplNewId.value = slug;
+    });
+    tplNewId.addEventListener("input", () => {
+      tplNewId.dataset.userEdited = tplNewId.value ? "1" : "";
+    });
+
+    templateCreatorForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      tplCreatorFeedback.textContent = "Saving template…";
+      const payload = {
+        id: tplNewId.value.trim().toLowerCase(),
+        name: tplNewName.value.trim(),
+        tagline: tplNewTagline.value.trim(),
+        category: "custom",
+        icon: "sparkles",
+        accent: "#a78bfa",
+        paper_default: tplNewPaper.value,
+        supports_paper_texture: true,
+        order: 80,
+        layout: {
+          header_style: tplNewHeaderStyle.value,
+          columns: Number(tplNewColumns.value || 1),
+          drop_cap: tplNewDropCap.checked,
+          section_counters: tplNewCounters.checked,
+          pull_quotes: tplNewPullQuotes.checked,
+          sidenotes: tplNewSidenotes.checked,
+          indent_paragraphs: tplNewIndent.checked,
+          ornamental_hr: tplNewOrnament.value.trim(),
+          running_header: tplNewHeaderStyle.value === "book_titlepage" || tplNewHeaderStyle.value === "masthead",
+          chapter_breaks: tplNewHeaderStyle.value === "book_titlepage",
+          image_treatment: tplNewHeaderStyle.value === "masthead" ? "newsprint_bw" : "none",
+        },
+        custom_css: tplNewCustomCss.value || "",
+      };
+      try {
+        const resp = await fetch("/api/templates", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          tplCreatorFeedback.textContent = err.detail || `Failed (${resp.status})`;
+          return;
+        }
+        const saved = await resp.json();
+        await loadMarkdownTemplates();
+        applyMarkdownTemplate(saved.id, { applyDefaults: true });
+        templateCreatorDialog.close();
+      } catch (err) {
+        tplCreatorFeedback.textContent = err.message || "Error saving template";
+      }
+    });
+
+    readerStudioBtn.addEventListener("click", () => setReaderStudioOpen(!readerStudioOpen));
+    readerCloseStudioBtn.addEventListener("click", () => setReaderStudioOpen(false));
+    readerNewDocBtn.addEventListener("click", createStarterStudioNote);
+    readerImportMdBtn.addEventListener("click", () => readerMdFileInput.click());
+    readerMdFileInput.addEventListener("change", async () => {
+      const f = readerMdFileInput.files && readerMdFileInput.files[0];
+      if (f) await handleImportedMarkdownFile(f);
+      readerMdFileInput.value = "";
+    });
+
+    readerPrintBtn.addEventListener("click", () => {
+      if (!readerCurrentDoc) return;
+      window.print();
+    });
+
+    readerMarkdownEditor.addEventListener("input", () => {
+      if (!readerCurrentDoc) return;
+      const nextMd = readerMarkdownEditor.value;
+      readerCurrentDoc.markdown = nextMd;
+      readerDraftBadge.textContent = "Saving…";
+      if (readerEditorDebounce) clearTimeout(readerEditorDebounce);
+      readerEditorDebounce = setTimeout(() => {
+        if (!readerCurrentDoc) return;
+        const parsed = parseMarkdownFrontmatter(nextMd);
+        readerCurrentDoc.body_markdown = parsed.body;
+        readerCurrentDoc.frontmatter = Object.assign({}, readerCurrentDoc.frontmatter || {}, parsed.meta);
+        if (parsed.meta.title) {
+          readerCurrentDoc.title = parsed.meta.title;
+          readerTitle.textContent = parsed.meta.title;
+          readerBreadcrumbTitle.textContent = parsed.meta.title;
+        }
+        const words = parsed.body.trim() ? parsed.body.trim().split(/\s+/).length : 0;
+        readerCurrentDoc.word_count = words;
+        readerCurrentDoc.reading_time_minutes = Math.max(1, Math.round(words / 220));
+        readerWordCount.textContent = `${readerCurrentDoc.reading_time_minutes} min · ${words.toLocaleString()} words`;
+        saveStudioDraftForKey(readerTabKey(readerCurrentDoc), nextMd);
+        readerDraftBadge.textContent = "Saved locally";
+        renderReaderBodyOnly();
+        renderReaderInspector(readerCurrentDoc);
+        upsertReaderTab(readerCurrentDoc);
+      }, 85);
+    });
+
+    readerInsertFrontmatterBtn.addEventListener("click", () => {
+      if (!readerCurrentDoc) return;
+      const cur = readerMarkdownEditor.value || "";
+      if (/^---\s*\n/.test(cur)) {
+        readerMarkdownEditor.focus();
+        return;
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      const fm =
+        `---\n` +
+        `title: "${(readerCurrentDoc.title || "Untitled").replace(/"/g, '\\"')}"\n` +
+        `subtitle: ""\n` +
+        `author: "${(readerCurrentDoc.domain || "Author").replace(/"/g, '\\"')}"\n` +
+        `date: "${today}"\n` +
+        `issue_number: "No. 1"\n` +
+        `category: "Feature"\n` +
+        `tags: [notes, archive]\n` +
+        `---\n\n`;
+      readerMarkdownEditor.value = fm + cur;
+      readerMarkdownEditor.dispatchEvent(new Event("input"));
+      readerMarkdownEditor.focus();
+    });
+
+    readerResetDraftBtn.addEventListener("click", () => {
+      if (!readerCurrentDoc) return;
+      const key = readerTabKey(readerCurrentDoc);
+      clearStudioDraftForKey(key);
+      if (readerCurrentDoc._originalMarkdown !== undefined) {
+        readerCurrentDoc.markdown = readerCurrentDoc._originalMarkdown;
+        readerMarkdownEditor.value = readerCurrentDoc.markdown;
+        const parsed = parseMarkdownFrontmatter(readerCurrentDoc.markdown);
+        readerCurrentDoc.body_markdown = parsed.body;
+        readerDraftBadge.textContent = "Reset to original";
+        renderReaderBodyOnly();
+        renderReaderInspector(readerCurrentDoc);
+      }
+    });
+
+    // Drag-and-drop .md import right onto the Markdown Reader
+    readerPane.addEventListener("dragenter", (e) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
+        e.preventDefault();
+        readerDragDepth += 1;
+        readerDropOverlay.hidden = false;
+      }
+    });
+    readerPane.addEventListener("dragover", (e) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }
+    });
+    readerPane.addEventListener("dragleave", () => {
+      readerDragDepth = Math.max(0, readerDragDepth - 1);
+      if (readerDragDepth === 0) readerDropOverlay.hidden = true;
+    });
+    readerPane.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      readerDragDepth = 0;
+      readerDropOverlay.hidden = true;
+      const files = e.dataTransfer && e.dataTransfer.files;
+      if (!files || !files.length) return;
+      const mdFile = Array.from(files).find((f) => /\.(md|markdown|txt)$/i.test(f.name || "")) || files[0];
+      if (mdFile) await handleImportedMarkdownFile(mdFile);
+    });
+
+    // Paper tone, grain texture, full-width, theme dark mode, and typography sliders
+    readerThemeDarkBtn.addEventListener("click", toggleReaderThemeDarkMode);
+    readerSideThemeDarkBtn.addEventListener("click", toggleReaderThemeDarkMode);
+
+    readerWideBtn.addEventListener("click", () => {
+      readerWideMode = !readerWideMode;
+      applyReaderTypography();
+    });
+
+    readerStylePopover.addEventListener("click", (e) => {
+      const toneBtn = e.target.closest("[data-paper-tone]");
+      if (!toneBtn) return;
+      readerPaperTone = toneBtn.getAttribute("data-paper-tone");
+      if (readerPaperTone === "light" || readerPaperTone === "sepia") {
+        readerLastBrightPaper = readerPaperTone;
+        readerThemeDarkPinned = false;
+      } else {
+        readerThemeDarkPinned = true;
+      }
+      applyReaderTypography();
+    });
+
+    readerTextureToggle.addEventListener("change", () => {
+      readerPaperTexture = readerTextureToggle.checked;
+      applyReaderTypography();
+    });
+
+    readerFontSizeSlider.addEventListener("input", () => {
+      readerFontSize = Number(readerFontSizeSlider.value);
+      applyReaderTypography();
+    });
+
+    readerLineHeightSlider.addEventListener("input", () => {
+      readerLineHeight = Number(readerLineHeightSlider.value);
+      applyReaderTypography();
+    });
+
+    readerWidthSlider.addEventListener("input", () => {
+      readerWideMode = false;
+      readerMaxWidth = Number(readerWidthSlider.value);
+      applyReaderTypography();
+    });
+
+    readerStyleResetBtn.addEventListener("click", () => {
+      readerWideMode = false;
+      readerThemeDarkPinned = false;
+      applyMarkdownTemplate(readerActiveTemplateId, { applyDefaults: true });
+    });
+
     readerVaultToggleBtn.addEventListener("click", () => {
       readerVaultOpen = !readerVaultOpen;
-      readerVaultSidebar.classList.toggle("collapsed", !readerVaultOpen);
+      syncReaderRailsAndFullscreen();
     });
 
     readerInspectorToggleBtn.addEventListener("click", () => {
       readerInspectorOpen = !readerInspectorOpen;
-      readerInspectorRail.classList.toggle("collapsed", !readerInspectorOpen);
+      syncReaderRailsAndFullscreen();
     });
 
     readerVaultRefreshBtn.addEventListener("click", async () => {
@@ -9744,23 +12076,10 @@
       renderReaderVaultTree(readerVaultSearch.value);
     });
 
-    readerFontDownBtn.addEventListener("click", () => {
-      readerFontSize -= 1;
-      applyReaderTypography();
-    });
-
-    readerFontUpBtn.addEventListener("click", () => {
-      readerFontSize += 1;
-      applyReaderTypography();
-    });
-
-    readerWidthBtn.addEventListener("click", () => {
-      readerWideMode = !readerWideMode;
-      applyReaderTypography();
-    });
-
     readerExportBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      readerTransformPopover.hidden = true;
+      readerStylePopover.hidden = true;
       readerExportMenu.hidden = !readerExportMenu.hidden;
     });
 
@@ -9769,12 +12088,31 @@
       if (!btn || !readerCurrentDoc) return;
       const fmt = btn.getAttribute("data-reader-export");
       readerExportMenu.hidden = true;
+      if (fmt === "print") {
+        window.print();
+        return;
+      }
       await exportMarkdownContent(readerCurrentDoc.markdown, fmt, readerExportBtn);
     });
 
     document.addEventListener("click", (e) => {
       if (!readerExportMenu.hidden && !e.target.closest(".reader-export-wrap")) {
         readerExportMenu.hidden = true;
+      }
+      if (
+        !readerTransformPopover.hidden &&
+        !e.target.closest("#readerTransformPopover") &&
+        !e.target.closest("#readerTransformBtn") &&
+        !e.target.closest("#readerSideTransformBtn")
+      ) {
+        readerTransformPopover.hidden = true;
+      }
+      if (
+        !readerStylePopover.hidden &&
+        !e.target.closest("#readerStylePopover") &&
+        !e.target.closest("#readerStyleBtn")
+      ) {
+        readerStylePopover.hidden = true;
       }
     });
 
@@ -10166,9 +12504,12 @@
           !skillsDialog.open &&
           !modelsDialog.open &&
           !archiveDialog.open &&
-          !filesDialog.open
+          !filesDialog.open &&
+          !templateCreatorDialog.open
         ) {
-          if (!readerExportMenu.hidden) {
+          if (!readerTransformPopover.hidden || !readerStylePopover.hidden || !readerExportMenu.hidden) {
+            readerTransformPopover.hidden = true;
+            readerStylePopover.hidden = true;
             readerExportMenu.hidden = true;
           } else if (readerFullPage) {
             setReaderFullPage(false);
@@ -10269,6 +12610,7 @@
     async function bootstrapApp() {
       loadHealthModelsAndTools();
       loadArchivePages();
+      loadMarkdownTemplates();
       loadFilesList();
       await syncActiveRunsFromServer();
       await refreshConversations();

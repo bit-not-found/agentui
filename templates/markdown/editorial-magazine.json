@@ -1,0 +1,35 @@
+{
+  "id": "editorial-magazine",
+  "name": "The Editorial Magazine",
+  "tagline": "Long-form feature spread",
+  "description": "New Yorker & Kinfolk inspired feature layout with full-width hero headline, floating italicized pull-quotes, serif/sans pairing, sidenotes, and hover image captions.",
+  "category": "editorial",
+  "icon": "magazine",
+  "accent": "#d97757",
+  "paper_default": "light",
+  "supports_paper_texture": true,
+  "order": 40,
+  "builtin": true,
+  "layout": {
+    "header_style": "magazine_hero",
+    "columns": 1,
+    "drop_cap": true,
+    "section_counters": false,
+    "sidenotes": true,
+    "ornamental_hr": "*  *  *",
+    "pull_quotes": true,
+    "running_header": false,
+    "chapter_breaks": false,
+    "indent_paragraphs": false,
+    "image_treatment": "magazine_hover"
+  },
+  "typography": {
+    "font_family": "\"Georgia\", \"Iowan Old Style\", \"Palatino Linotype\", serif",
+    "heading_font": "\"Inter\", \"Helvetica Neue\", system-ui, sans-serif",
+    "mono_font": "\"JetBrains Mono\", ui-monospace, monospace",
+    "base_size_px": 17.0,
+    "line_height": 1.78,
+    "max_width_px": 780
+  },
+  "custom_css": ""
+}

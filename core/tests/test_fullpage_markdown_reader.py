@@ -174,12 +174,14 @@ async def test_ui_serves_expandable_fullpage_markdown_reader_workspace(tmp_path:
             assert resp.status_code == 200
             html = resp.text
 
-            # Side-pane default + expand/collapse controls
+            # Side-pane default + icon-first expand, transformer, and theme dark-mode controls
             assert 'id="readerPane"' in html
             assert 'id="readerExpandBtn"' in html
+            assert 'id="readerSideTransformBtn"' in html
+            assert 'id="readerSideThemeDarkBtn"' in html
             assert 'id="readerCollapseBtn"' in html
 
-            # Obsidian-inspired 3-pane full-page workspace elements
+            # Obsidian-inspired 3-pane full-page workspace + Live Studio + Zen full-screen elements
             assert 'id="readerTabsStrip"' in html
             assert 'id="readerVaultSidebar"' in html
             assert 'id="readerVaultTree"' in html
@@ -189,9 +191,21 @@ async def test_ui_serves_expandable_fullpage_markdown_reader_workspace(tmp_path:
             assert 'id="readerLinksList"' in html
             assert 'id="readerHeroCallout"' in html
             assert 'id="readerExportMenu"' in html
-            assert 'id="readerFontDownBtn"' in html
-            assert 'id="readerFontUpBtn"' in html
-            assert 'id="readerWidthBtn"' in html
+            assert 'id="readerTransformPopover"' in html
+            assert 'id="readerStylePopover"' in html
+            assert 'id="readerThemeDarkBtn"' in html
+            assert 'id="readerWideBtn"' in html
+            assert "zen-fullscreen" in html
+            assert 'id="readerTextureToggle"' in html
+            assert 'id="readerFontSizeSlider"' in html
+            assert 'id="readerLineHeightSlider"' in html
+            assert 'id="readerWidthSlider"' in html
+            assert 'id="readerStudioBtn"' in html
+            assert 'id="readerMarkdownEditor"' in html
+            assert 'id="readerDropOverlay"' in html
+            assert 'id="readerPrintBtn"' in html
+            assert 'id="templateCreatorDialog"' in html
+            assert "@media print" in html
 
             # Upgraded Markdown renderer features
             assert "md-callout" in html
@@ -199,3 +213,75 @@ async def test_ui_serves_expandable_fullpage_markdown_reader_workspace(tmp_path:
             assert "md-task-list" in html
             assert "md-highlight" in html
             assert "md-ext-link" in html
+            assert "md-sidenote" in html
+
+
+async def test_markdown_templates_api_and_dropin_extensibility(tmp_path: Path) -> None:
+    templates_dir = tmp_path / "templates" / "markdown"
+    templates_dir.mkdir(parents=True)
+
+    cfg = Settings(
+        db_path=tmp_path / "tpl.db",
+        knowledge_dir=tmp_path / "knowledge",
+        templates_dir=templates_dir,
+    )
+    app = create_app(settings=cfg)
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            # 1. Built-in 6 templates are always available
+            resp = await client.get("/api/templates")
+            assert resp.status_code == 200
+            payload = resp.json()
+            ids = {t["id"] for t in payload["templates"]}
+            assert {
+                "obsidian-reader",
+                "broadsheet",
+                "penguin-classic",
+                "editorial-magazine",
+                "academic-paper",
+                "brutalist-zine",
+            }.issubset(ids)
+
+            # 2. User creates a new custom template via API -> persisted as JSON
+            create_resp = await client.post(
+                "/api/templates",
+                json={
+                    "id": "nordic-monograph",
+                    "name": "Nordic Monograph",
+                    "tagline": "Minimalist gallery essay",
+                    "paper_default": "light",
+                    "layout": {
+                        "header_style": "magazine_hero",
+                        "columns": 1,
+                        "drop_cap": True,
+                        "ornamental_hr": "· · ·",
+                    },
+                    "custom_css": (
+                        ".reader-article-shell[data-template='nordic-monograph'] h2 "
+                        "{ letter-spacing: 0.05em; }"
+                    ),
+                },
+            )
+            assert create_resp.status_code == 201
+            assert (templates_dir / "nordic-monograph.json").exists()
+
+            # 3. Drop-in JSON file directly into templates/markdown/ reloads live
+            (templates_dir / "retro-terminal.json").write_text(
+                '{"name": "Retro Terminal", "tagline": "Phosphor CRT notes", '
+                '"paper_default": "midnight"}',
+                encoding="utf-8",
+            )
+            listed = await client.get("/api/templates")
+            assert listed.status_code == 200
+            listed_ids = {t["id"] for t in listed.json()["templates"]}
+            assert "nordic-monograph" in listed_ids
+            assert "retro-terminal" in listed_ids
+
+            # 4. Built-in templates cannot be deleted; custom templates can
+            bad_del = await client.delete("/api/templates/broadsheet")
+            assert bad_del.status_code == 400
+            ok_del = await client.delete("/api/templates/nordic-monograph")
+            assert ok_del.status_code == 204
+            assert not (templates_dir / "nordic-monograph.json").exists()
