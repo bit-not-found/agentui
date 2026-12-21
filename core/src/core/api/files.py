@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.files.exporter import ExportFormat, export_document_by_format
+from core.files.extractor import extract_uploaded_file
 from core.files.storage import FileKind, FileStore, StoredFileRecord, format_size_bytes
 from core.schemas import TextPart
 from core.store.repo import Repository
@@ -57,6 +58,22 @@ class ExportConversationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     format: Literal["docx", "pdf", "md", "json", "txt"] = "docx"
+
+
+class SaveMarkdownFileRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    filename: str = Field(default="untitled.md", min_length=1, max_length=160)
+    content: str = Field(default="", max_length=500_000)
+    conversation_id: str | None = Field(default=None, max_length=100)
+    incognito: bool = False
+
+
+class UpdateFileContentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    content: str = Field(default="", max_length=500_000)
+    filename: str | None = Field(default=None, min_length=1, max_length=160)
 
 
 def _get_file_store(request: Request) -> FileStore:
@@ -234,15 +251,146 @@ async def export_conversation(
     return _to_info(rec)
 
 
+@router.post(
+    "/files/markdown", response_model=FileInfoResponse, status_code=status.HTTP_201_CREATED
+)
+async def create_markdown_file(
+    request: Request,
+    body: SaveMarkdownFileRequest,
+) -> FileInfoResponse:
+    """Create and persist a new Markdown (.md) file in the local Files library."""
+    store = _get_file_store(request)
+    fname = body.filename.strip()
+    if not fname.lower().endswith((".md", ".markdown", ".txt")):
+        fname = f"{fname}.md"
+    raw = (body.content or "\n").encode("utf-8")
+    try:
+        rec = await store.save_upload(
+            filename=fname,
+            raw=raw,
+            mime_type="text/markdown",
+            conversation_id=body.conversation_id or None,
+            incognito=body.incognito,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+    return _to_info(rec)
+
+
+_BINARY_DOC_EXTS = (
+    ".docx",
+    ".xlsx",
+    ".pptx",
+    ".pdf",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".gif",
+    ".bmp",
+)
+_PLAIN_TEXT_EXTS = (
+    ".md",
+    ".markdown",
+    ".txt",
+    ".json",
+    ".csv",
+    ".tsv",
+    ".yaml",
+    ".yml",
+    ".py",
+    ".js",
+    ".ts",
+    ".tsx",
+    ".jsx",
+    ".html",
+    ".css",
+    ".sql",
+    ".sh",
+    ".xml",
+    ".toml",
+)
+
+
 @router.get("/files/{file_id}", response_model=FileDetailResponse)
 async def get_file(request: Request, file_id: str) -> FileDetailResponse:
-    """Return full file metadata and extracted text preview."""
+    """Return full file metadata and clean extracted/raw text for viewing or editing."""
     store = _get_file_store(request)
     rec = await store.get(file_id)
     if rec is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
+
+    lower_name = rec.filename.lower()
+    is_binary_doc = rec.file_format in (
+        "docx",
+        "xlsx",
+        "pptx",
+        "pdf",
+        "image",
+    ) or lower_name.endswith(_BINARY_DOC_EXTS)
+    full_text = rec.extracted_text
+
+    if rec.storage_path.exists():
+        try:
+            raw_bytes = await anyio.to_thread.run_sync(rec.storage_path.read_bytes)
+            looks_like_zip_or_pdf = raw_bytes.startswith((b"PK\x03\x04", b"%PDF-"))
+            if is_binary_doc or looks_like_zip_or_pdf:
+                # Never decode binary OOXML/PDF bytes as raw UTF-8; re-extract cleanly if needed
+                needs_reextract = (
+                    not full_text.strip()
+                    or full_text.startswith("PK")
+                    or "\x00" in full_text[:200]
+                    or rec.file_format in ("docx", "xlsx", "pptx")
+                )
+                if needs_reextract and rec.file_format != "image":
+                    re_extracted = await anyio.to_thread.run_sync(
+                        lambda: extract_uploaded_file(
+                            filename=rec.filename,
+                            raw=raw_bytes,
+                            mime_type=rec.mime_type,
+                        )
+                    )
+                    if re_extracted.extracted_text.strip():
+                        full_text = re_extracted.extracted_text
+            elif rec.file_format in (
+                "md",
+                "txt",
+                "json",
+                "csv",
+                "tsv",
+                "code",
+            ) or lower_name.endswith(_PLAIN_TEXT_EXTS):
+                full_text = raw_bytes.decode("utf-8", errors="replace")
+        except Exception:
+            pass
+
     base = _to_info(rec)
-    return FileDetailResponse(**base.model_dump(), extracted_text=rec.extracted_text)
+    return FileDetailResponse(**base.model_dump(), extracted_text=full_text)
+
+
+@router.put("/files/{file_id}/content", response_model=FileInfoResponse)
+async def update_file_content(
+    request: Request,
+    file_id: str,
+    body: UpdateFileContentRequest,
+) -> FileInfoResponse:
+    """Save edited Markdown/text content back to an existing file in the Files library."""
+    store = _get_file_store(request)
+    try:
+        updated = await store.update_text_file(
+            file_id,
+            content=body.content,
+            filename=body.filename,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+    if updated is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
+    return _to_info(updated)
 
 
 @router.get("/files/{file_id}/content")
@@ -257,7 +405,9 @@ async def download_file_content(
     if rec is None or not rec.storage_path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File content not found")
     disposition = (
-        "inline" if (inline and rec.file_format in ("image", "pdf", "txt")) else "attachment"
+        "inline"
+        if (inline and rec.file_format in ("image", "pdf", "txt", "md", "json", "csv", "code"))
+        else "attachment"
     )
     return FileResponse(
         path=rec.storage_path,

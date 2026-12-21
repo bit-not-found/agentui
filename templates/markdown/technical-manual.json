@@ -1,0 +1,35 @@
+{
+  "id": "technical-manual",
+  "name": "The Technical Manual",
+  "tagline": "Engineering spec & docs handbook",
+  "description": "Stripe & Rust-book inspired technical documentation: crisp sans typography, numbered sections and figures, high-contrast code blocks, and clean specification tables.",
+  "category": "technical",
+  "icon": "code",
+  "accent": "#0ea5e9",
+  "paper_default": "light",
+  "supports_paper_texture": false,
+  "order": 70,
+  "builtin": true,
+  "layout": {
+    "header_style": "magazine_hero",
+    "columns": 1,
+    "drop_cap": false,
+    "section_counters": true,
+    "sidenotes": false,
+    "ornamental_hr": "───",
+    "pull_quotes": false,
+    "running_header": true,
+    "chapter_breaks": false,
+    "indent_paragraphs": false,
+    "image_treatment": "academic_fig"
+  },
+  "typography": {
+    "font_family": "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
+    "heading_font": "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
+    "mono_font": "\"JetBrains Mono\", \"Fira Code\", ui-monospace, monospace",
+    "base_size_px": 15.5,
+    "line_height": 1.68,
+    "max_width_px": 840
+  },
+  "custom_css": ".reader-article-shell[data-template=\"technical-manual\"] .reader-prose h2 { padding-bottom: 6px; border-bottom: 1px solid var(--paper-rule); }\n.reader-article-shell[data-template=\"technical-manual\"] .reader-prose blockquote { border-left: 3px solid var(--tpl-accent); border-radius: 0 8px 8px 0; }"
+}

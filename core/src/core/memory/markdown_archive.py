@@ -191,6 +191,52 @@ class MarkdownArchive:
 
         return await anyio.to_thread.run_sync(_read)
 
+    async def write_markdown(self, relative_or_abs_path: str, markdown_text: str) -> str:
+        """Atomically overwrite an existing Markdown file strictly inside `<knowledge_dir>`."""
+        candidate = Path(relative_or_abs_path)
+        if not candidate.is_absolute():
+            candidate = self._root / candidate
+        resolved = candidate.resolve()
+        if self._root not in resolved.parents:
+            raise PermissionError("Refusing to write outside local knowledge archive")
+
+        def _write() -> None:
+            resolved.parent.mkdir(parents=True, exist_ok=True)
+            tmp = resolved.with_suffix(".md.tmp")
+            tmp.write_text(markdown_text, encoding="utf-8")
+            tmp.replace(resolved)
+
+        await anyio.to_thread.run_sync(_write)
+        return str(resolved.relative_to(self._root))
+
+    async def save_vault_note(
+        self,
+        title: str,
+        markdown_text: str,
+        *,
+        folder: str = "notes",
+    ) -> tuple[str, int]:
+        """Save a user-authored Markdown note into `<knowledge_dir>/pages/<folder>/`."""
+        folder_dir = _safe_domain_dir(folder or "notes")
+        slug = _safe_slug(title or "note")
+        nonce = hashlib.sha256(
+            f"{folder_dir}:{title}:{datetime.datetime.now(datetime.UTC).isoformat()}".encode()
+        ).hexdigest()[:8]
+        target = (self._pages_dir / folder_dir / f"{slug}-{nonce}.md").resolve()
+        if self._pages_dir.resolve() not in target.parents:
+            target = self._pages_dir / "notes" / f"note-{nonce}.md"
+
+        def _write() -> None:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = target.with_suffix(".md.tmp")
+            tmp.write_text(markdown_text, encoding="utf-8")
+            tmp.replace(target)
+
+        await anyio.to_thread.run_sync(_write)
+        rel_path = str(target.relative_to(self._root))
+        word_count = len(markdown_text.split())
+        return rel_path, word_count
+
     async def delete_markdown(self, relative_or_abs_path: str) -> bool:
         """Safely remove an archived Markdown file if it lives inside `<knowledge_dir>`."""
         candidate = Path(relative_or_abs_path)

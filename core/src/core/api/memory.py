@@ -132,6 +132,21 @@ class RefreshPageRequest(BaseModel):
     url: str = Field(min_length=4, max_length=2048)
 
 
+class UpdateArchivedPageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    markdown: str = Field(min_length=1, max_length=500_000)
+    title: str | None = Field(default=None, max_length=240)
+
+
+class CreateVaultNoteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=240)
+    markdown: str = Field(min_length=1, max_length=500_000)
+    folder: str = Field(default="notes", min_length=1, max_length=64)
+
+
 class PageLinkItem(BaseModel):
     label: str
     url: str
@@ -579,6 +594,47 @@ async def refresh_archived_page(
 
     doc, archived = await store.archive_web_page(primary.page)
     return await _build_page_detail_enriched(store, doc, archived.markdown_text, from_cache=False)
+
+
+@router.post(
+    "/pages/note",
+    response_model=ArchivedPageDetailResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_vault_note(
+    request: Request,
+    body: CreateVaultNoteRequest,
+) -> ArchivedPageDetailResponse:
+    """Create a new user-authored Markdown note directly in the offline Vault archive."""
+    store = _get_memory_store(request)
+    doc, md_text = await store.create_vault_note(
+        title=body.title,
+        markdown_text=body.markdown,
+        folder=body.folder,
+    )
+    return await _build_page_detail_enriched(store, doc, md_text, from_cache=True)
+
+
+@router.put("/pages/{doc_id}", response_model=ArchivedPageDetailResponse)
+async def update_archived_page(
+    request: Request,
+    doc_id: str,
+    body: UpdateArchivedPageRequest,
+) -> ArchivedPageDetailResponse:
+    """Save user edits directly to an archived Markdown page or Vault note and re-index memory."""
+    store = _get_memory_store(request)
+    updated = await store.update_archived_markdown(
+        doc_id,
+        markdown_text=body.markdown,
+        title=body.title,
+    )
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Archived Markdown page '{doc_id}' not found",
+        )
+    doc, md_text = updated
+    return await _build_page_detail_enriched(store, doc, md_text, from_cache=True)
 
 
 @router.get("/pages/{doc_id}", response_model=ArchivedPageDetailResponse)

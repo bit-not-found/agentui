@@ -327,6 +327,179 @@ def _builtin_templates() -> list[MarkdownTemplateSpec]:
                 max_width_px=820,
             ),
         ),
+        MarkdownTemplateSpec(
+            id="technical-manual",
+            name="The Technical Manual",
+            tagline="Engineering spec & docs handbook",
+            description=(
+                "Stripe & Rust-book inspired technical docs: crisp sans headings, "
+                "numbered sections and figures, sharp code blocks, and specification tables."
+            ),
+            category="technical",
+            icon="code",
+            accent="#0ea5e9",
+            paper_default="light",
+            supports_paper_texture=False,
+            order=70,
+            builtin=True,
+            layout=MarkdownTemplateLayout(
+                header_style="magazine_hero",
+                columns=1,
+                drop_cap=False,
+                section_counters=True,
+                sidenotes=False,
+                ornamental_hr="───",
+                pull_quotes=False,
+                running_header=True,
+                chapter_breaks=False,
+                indent_paragraphs=False,
+                image_treatment="academic_fig",
+            ),
+            typography=MarkdownTemplateTypography(
+                font_family='Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+                heading_font='Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+                base_size_px=15.5,
+                line_height=1.68,
+                max_width_px=840,
+            ),
+            custom_css=(
+                '.reader-article-shell[data-template="technical-manual"] .reader-prose h2 '
+                "{ padding-bottom: 6px; border-bottom: 1px solid var(--paper-rule); }"
+            ),
+        ),
+        MarkdownTemplateSpec(
+            id="vintage-manuscript",
+            name="The Vintage Manuscript",
+            tagline="Typewriter & literary field notes",
+            description=(
+                "Classic draft manuscript feel: crisp typewriter monospace prose, "
+                "warm cream paper, underlined headings, marginalia notes, and fleuron breaks."
+            ),
+            category="classic",
+            icon="feather",
+            accent="#9a3412",
+            paper_default="sepia",
+            supports_paper_texture=True,
+            order=80,
+            builtin=True,
+            layout=MarkdownTemplateLayout(
+                header_style="book_titlepage",
+                columns=1,
+                drop_cap=False,
+                section_counters=False,
+                sidenotes=True,
+                ornamental_hr="— ✦ —",
+                pull_quotes=False,
+                running_header=True,
+                chapter_breaks=True,
+                indent_paragraphs=True,
+                image_treatment="newsprint_bw",
+            ),
+            typography=MarkdownTemplateTypography(
+                font_family=(
+                    '"Courier Prime", "IBM Plex Mono", "Courier New", ui-monospace, monospace'
+                ),
+                heading_font='"Courier Prime", "Courier New", ui-monospace, monospace',
+                base_size_px=15.0,
+                line_height=1.88,
+                max_width_px=720,
+            ),
+            custom_css=(
+                '.reader-article-shell[data-template="vintage-manuscript"] .reader-prose h2 '
+                "{ text-transform: uppercase; letter-spacing: 0.12em; "
+                "text-decoration: underline; text-underline-offset: 6px; }"
+            ),
+        ),
+        MarkdownTemplateSpec(
+            id="executive-brief",
+            name="The Executive Brief",
+            tagline="Boardroom strategy & research memo",
+            description=(
+                "Clean consulting & intelligence brief layout: structured left-bar header, "
+                "numbered sections, authoritative charcoal typography, and highlighted quotes."
+            ),
+            category="editorial",
+            icon="briefcase",
+            accent="#4338ca",
+            paper_default="light",
+            supports_paper_texture=False,
+            order=90,
+            builtin=True,
+            layout=MarkdownTemplateLayout(
+                header_style="academic_abstract",
+                columns=1,
+                drop_cap=False,
+                section_counters=True,
+                sidenotes=False,
+                ornamental_hr="▪  ▪  ▪",
+                pull_quotes=True,
+                running_header=True,
+                chapter_breaks=False,
+                indent_paragraphs=False,
+                image_treatment="academic_fig",
+            ),
+            typography=MarkdownTemplateTypography(
+                font_family='Inter, "Helvetica Neue", -apple-system, sans-serif',
+                heading_font='Inter, "Helvetica Neue", sans-serif',
+                base_size_px=15.5,
+                line_height=1.68,
+                max_width_px=820,
+            ),
+            custom_css=(
+                '.reader-article-shell[data-template="executive-brief"] .tpl-acad-header '
+                "{ text-align: left; border-left: 4px solid var(--tpl-accent); "
+                "padding-left: 18px; }\n"
+                '.reader-article-shell[data-template="executive-brief"] .tpl-acad-abstract '
+                "{ max-width: 100%; margin: 14px 0 0; border-top: 2px solid var(--tpl-accent); "
+                "border-bottom: 1px solid var(--paper-rule); }\n"
+                '.reader-article-shell[data-template="executive-brief"] .tpl-acad-abstract-label '
+                "{ text-align: left; color: var(--tpl-accent); }"
+            ),
+        ),
+        MarkdownTemplateSpec(
+            id="kyoto-monograph",
+            name="The Kyoto Monograph",
+            tagline="Minimalist gallery & essay catalog",
+            description=(
+                "Serene exhibition catalog and long-form monograph with generous margins, "
+                "literary serif typography, drop caps, quiet dotted dividers, and pull-quotes."
+            ),
+            category="editorial",
+            icon="zen",
+            accent="#64748b",
+            paper_default="light",
+            supports_paper_texture=True,
+            order=100,
+            builtin=True,
+            layout=MarkdownTemplateLayout(
+                header_style="magazine_hero",
+                columns=1,
+                drop_cap=True,
+                section_counters=False,
+                sidenotes=True,
+                ornamental_hr="·  ·  ·",
+                pull_quotes=True,
+                running_header=True,
+                chapter_breaks=False,
+                indent_paragraphs=False,
+                image_treatment="magazine_hover",
+            ),
+            typography=MarkdownTemplateTypography(
+                font_family='"Georgia", "Palatino Linotype", "Hiragino Mincho ProN", serif',
+                heading_font='"Georgia", "Palatino Linotype", serif',
+                base_size_px=16.5,
+                line_height=1.9,
+                max_width_px=680,
+            ),
+            custom_css=(
+                '.reader-article-shell[data-template="kyoto-monograph"] .tpl-mag-hero '
+                "{ text-align: center; padding: 14px 0 28px; }\n"
+                '.reader-article-shell[data-template="kyoto-monograph"] .tpl-mag-byline '
+                "{ justify-content: center; }\n"
+                '.reader-article-shell[data-template="kyoto-monograph"] .reader-prose h2 '
+                "{ font-weight: 500; letter-spacing: 0.04em; }"
+            ),
+        ),
     ]
 
 

@@ -3347,7 +3347,8 @@
       line-height: 1.24;
       margin: 4px 0 14px;
       padding-bottom: 12px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      border-bottom: 1px solid var(--paper-rule, rgba(255, 255, 255, 0.08));
+      color: var(--paper-ink, var(--text));
     }
 
     .reader-pane.fullpage .reader-prose h2 {
@@ -3355,27 +3356,27 @@
       font-weight: 650;
       letter-spacing: -0.018em;
       margin: 28px 0 10px;
-      color: #f5f7fb;
+      color: var(--paper-ink, #f5f7fb);
     }
 
     .reader-pane.fullpage .reader-prose h3 {
       font-size: 1.12em;
       margin: 20px 0 8px;
-      color: #e9edf7;
+      color: var(--paper-ink, #e9edf7);
     }
 
     .reader-pane.fullpage .reader-prose p {
       margin: 0 0 15px;
-      color: #d6dae4;
+      color: var(--paper-prose, #d6dae4);
     }
 
     .reader-pane.fullpage .reader-prose li {
       margin-bottom: 7px;
-      color: #d6dae4;
+      color: var(--paper-prose, #d6dae4);
     }
 
     .reader-pane.fullpage .reader-prose table tbody tr:nth-child(even) {
-      background: rgba(255, 255, 255, 0.018);
+      background: rgba(127, 127, 127, 0.045);
     }
 
     /* Right Collapsible Inspector Rail (Outline + Linked Mentions + Page Links) */
@@ -3694,27 +3695,103 @@
     .reader-preview-wrap[data-paper="light"] {
       --paper-outer: #eceff4;
       --paper-bg: #ffffff;
-      --paper-ink: #111318;
-      --paper-prose: #232730;
-      --paper-muted: #5d6474;
-      --paper-rule: rgba(17, 24, 39, 0.15);
-      --paper-code-bg: #f5f6fa;
-      --paper-quote-bg: rgba(17, 24, 39, 0.035);
-      --paper-link: #4f46e5;
+      --paper-ink: #0a0b0e;
+      --paper-prose: #13151a;
+      --paper-muted: #3d4350;
+      --paper-rule: rgba(10, 11, 14, 0.16);
+      --paper-code-bg: #f4f5f9;
+      --paper-quote-bg: rgba(10, 11, 14, 0.04);
+      --paper-link: #3730a3;
       --paper-sheet-shadow: 0 12px 38px rgba(15, 23, 42, 0.09);
     }
 
     .reader-preview-wrap[data-paper="sepia"] {
       --paper-outer: #e9e2d2;
       --paper-bg: #fbf8f1;
-      --paper-ink: #1c1711;
-      --paper-prose: #2c241b;
-      --paper-muted: #6e5f4d;
-      --paper-rule: rgba(72, 54, 34, 0.22);
+      --paper-ink: #120e0a;
+      --paper-prose: #1c1712;
+      --paper-muted: #504436;
+      --paper-rule: rgba(72, 54, 34, 0.24);
       --paper-code-bg: #f3ede0;
-      --paper-quote-bg: rgba(139, 90, 43, 0.06);
-      --paper-link: #8f4719;
+      --paper-quote-bg: rgba(139, 90, 43, 0.065);
+      --paper-link: #7c3a12;
       --paper-sheet-shadow: 0 12px 40px rgba(68, 49, 25, 0.12);
+    }
+
+    .reader-editor-filename {
+      background: #171922;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text);
+      width: 155px;
+      outline: none;
+    }
+
+    .reader-editor-filename:focus {
+      border-color: rgba(167, 139, 250, 0.7);
+    }
+
+    .reader-embedded-pdf {
+      width: 100%;
+      height: 100%;
+      flex: 1;
+      border: none;
+      border-radius: 0;
+      background: #1a1b22;
+      display: block;
+    }
+
+    .reader-embedded-img-wrap {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: #0f1015;
+    }
+
+    .reader-embedded-img-wrap img {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 8px;
+      object-fit: contain;
+    }
+
+    /* Full-bleed viewer for PDFs and images (fills 100% of space right under top toolbar) */
+    .reader-pane.is-embed-view .reader-scroll {
+      padding: 0 !important;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .reader-pane.is-embed-view .reader-article-shell {
+      max-width: none !important;
+      width: 100% !important;
+      height: 100% !important;
+      flex: 1;
+      margin: 0 !important;
+      padding: 0 !important;
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      display: flex;
+      flex-direction: column;
+      background: transparent;
+    }
+
+    .reader-pane.is-embed-view #readerBody {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
     }
 
     .reader-preview-wrap .reader-scroll {
@@ -4483,6 +4560,46 @@
       filter: grayscale(100%) contrast(1.06) brightness(0.92) sepia(12%);
     }
 
+    .reader-preview-wrap[data-paper="dark"] .reader-article-shell[data-template="technical-manual"],
+    .reader-preview-wrap[data-paper="midnight"] .reader-article-shell[data-template="technical-manual"] {
+      --paper-bg: #11151d;
+      --paper-ink: #f0f5fc;
+      --paper-prose: #d2dceb;
+      --paper-muted: #8b9bb4;
+      --paper-rule: rgba(56, 189, 248, 0.2);
+      --tpl-accent: #38bdf8;
+    }
+
+    .reader-preview-wrap[data-paper="dark"] .reader-article-shell[data-template="vintage-manuscript"],
+    .reader-preview-wrap[data-paper="midnight"] .reader-article-shell[data-template="vintage-manuscript"] {
+      --paper-bg: #181512;
+      --paper-ink: #f2e8d8;
+      --paper-prose: #dcd0be;
+      --paper-muted: #a1927d;
+      --paper-rule: rgba(235, 212, 180, 0.2);
+      --tpl-accent: #e07a5f;
+    }
+
+    .reader-preview-wrap[data-paper="dark"] .reader-article-shell[data-template="executive-brief"],
+    .reader-preview-wrap[data-paper="midnight"] .reader-article-shell[data-template="executive-brief"] {
+      --paper-bg: #11131b;
+      --paper-ink: #f1f3fa;
+      --paper-prose: #d4d9e8;
+      --paper-muted: #8d96b0;
+      --paper-rule: rgba(129, 140, 248, 0.22);
+      --tpl-accent: #818cf8;
+    }
+
+    .reader-preview-wrap[data-paper="dark"] .reader-article-shell[data-template="kyoto-monograph"],
+    .reader-preview-wrap[data-paper="midnight"] .reader-article-shell[data-template="kyoto-monograph"] {
+      --paper-bg: #141518;
+      --paper-ink: #f0f0f2;
+      --paper-prose: #d5d6dc;
+      --paper-muted: #9698a4;
+      --paper-rule: rgba(255, 255, 255, 0.12);
+      --tpl-accent: #94a3b8;
+    }
+
     /* ---------------- Template Switcher & Typography Popovers ---------------- */
     .reader-popover-anchor {
       position: relative;
@@ -4675,6 +4792,301 @@
     .icon-btn.is-active {
       background: rgba(139, 92, 246, 0.22);
       color: #ede9fe;
+    }
+
+    /* ---------------- Obsidian Command Palette, Slash Menu, WikiLinks & Inline Editing ---------------- */
+    .md-wikilink {
+      color: #a78bfa !important;
+      background: rgba(139, 92, 246, 0.12);
+      padding: 1px 6px;
+      border-radius: 5px;
+      text-decoration: none !important;
+      font-weight: 550;
+      border-bottom: 1px dashed rgba(167, 139, 250, 0.55);
+      transition: background 0.12s ease;
+    }
+
+    .md-wikilink:hover {
+      background: rgba(139, 92, 246, 0.24);
+    }
+
+    .reader-preview-wrap[data-paper="light"] .md-wikilink,
+    .reader-preview-wrap[data-paper="sepia"] .md-wikilink {
+      color: #5b21b6 !important;
+      background: rgba(109, 40, 217, 0.09);
+      border-bottom-color: rgba(109, 40, 217, 0.45);
+    }
+
+    .md-checkbox.interactive {
+      cursor: pointer;
+      transition: transform 0.1s ease, border-color 0.12s ease;
+    }
+
+    .md-checkbox.interactive:hover {
+      transform: scale(1.1);
+      border-color: #a78bfa;
+    }
+
+    /* Direct WYSIWYG inline editing directly on the rendered publication canvas */
+    #readerBody[contenteditable="true"] {
+      outline: none;
+      caret-color: var(--tpl-accent, #a78bfa);
+      cursor: text;
+    }
+
+    #readerBody[contenteditable="true"]:focus {
+      outline: none;
+    }
+
+    /* Caret-anchored floating / slash command & [[ wikilink menu directly on the page */
+    .reader-page-slash-menu {
+      position: absolute;
+      width: 290px;
+      max-width: calc(100% - 24px);
+      max-height: 290px;
+      overflow-y: auto;
+      padding: 6px;
+      border-radius: 10px;
+      background: #1a1c24;
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 16px 44px rgba(0, 0, 0, 0.65);
+      z-index: 85;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-family: var(--font-sans);
+    }
+
+    .reader-page-slash-menu[hidden] {
+      display: none;
+    }
+
+    /* Live Studio Formatting Ribbon */
+    .reader-format-bar {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      flex-wrap: wrap;
+      padding: 5px 10px;
+      border-bottom: 1px solid var(--border);
+      background: #101219;
+      flex-shrink: 0;
+    }
+
+    .reader-fmt-btn {
+      padding: 3px 7px;
+      border-radius: 5px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      font-family: var(--font-mono);
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+
+    .reader-fmt-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .reader-fmt-sep {
+      width: 1px;
+      height: 14px;
+      background: var(--border);
+      margin: 0 3px;
+    }
+
+    /* Floating Slash Command (/) & WikiLink ([[) Menus inside Editor */
+    .reader-editor-body-wrap {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .reader-slash-menu {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: 14px;
+      max-height: 270px;
+      overflow-y: auto;
+      padding: 6px;
+      border-radius: 10px;
+      background: #1a1c24;
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 16px 42px rgba(0, 0, 0, 0.65);
+      z-index: 70;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .reader-slash-menu[hidden] {
+      display: none;
+    }
+
+    .reader-slash-head {
+      padding: 4px 8px 6px;
+      font-size: 10.5px;
+      font-weight: 650;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 3px;
+    }
+
+    .reader-slash-item {
+      width: 100%;
+      text-align: left;
+      padding: 6px 9px;
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--text-soft);
+      cursor: pointer;
+    }
+
+    .reader-slash-item:hover,
+    .reader-slash-item.active {
+      background: rgba(139, 92, 246, 0.2);
+      color: #ffffff;
+    }
+
+    .reader-slash-desc {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+    }
+
+    /* Obsidian Command Palette (Ctrl+P) — inspired by reference screenshot */
+    .cmd-palette-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 110;
+      background: rgba(0, 0, 0, 0.45);
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding-top: 10vh;
+    }
+
+    .cmd-palette-backdrop[hidden] {
+      display: none;
+    }
+
+    .cmd-palette-modal {
+      width: min(640px, 92vw);
+      background: #1e2026;
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      border-radius: 12px;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.72);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .cmd-palette-input-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+    }
+
+    .cmd-palette-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #f3f5fa;
+      font-size: 15px;
+      font-family: var(--font-sans);
+    }
+
+    .cmd-palette-input::placeholder {
+      color: #7c8396;
+    }
+
+    .cmd-palette-clear {
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      color: #1e2026;
+      font-size: 12px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .cmd-palette-clear:hover {
+      background: rgba(255, 255, 255, 0.28);
+    }
+
+    .cmd-palette-list {
+      max-height: min(62vh, 450px);
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .cmd-palette-item {
+      width: 100%;
+      text-align: left;
+      padding: 9px 12px;
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      color: #d9dde8;
+      font-size: 13.5px;
+      cursor: pointer;
+    }
+
+    .cmd-palette-item:hover,
+    .cmd-palette-item.active {
+      background: #2c2f3a;
+      color: #ffffff;
+    }
+
+    .cmd-palette-cat {
+      color: #9ba3b8;
+      font-weight: 500;
+    }
+
+    .cmd-palette-kbd {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      color: #9ba3b8;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .cmd-palette-empty {
+      padding: 18px 14px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
     }
 
     /* ---------------- Clean Print / PDF Export (@media print) ---------------- */
@@ -5525,7 +5937,7 @@
     <!-- Native Split-Pane + Expandable Full-Page Markdown Publication Studio & Reader -->
     <aside id="readerPane" class="reader-pane" aria-label="Local Markdown Reader" hidden>
       <style id="readerDynamicTemplateStyle"></style>
-      <input id="readerMdFileInput" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>
+      <input id="readerMdFileInput" type="file" accept=".md,.markdown,.txt,.docx,.xlsx,.pptx,.pdf,.csv,.tsv,.json,.html,.xml,.yaml,.yml,.py,.js,.ts,.png,.jpg,.jpeg,.webp,.gif" hidden>
 
       <!-- Full-Page Top Multi-Tab Strip (shown in full-page mode) -->
       <div id="readerTopTabs" class="reader-top-tabs">
@@ -5659,9 +6071,14 @@
             <span class="reader-vault-title">
               Vault Archive <span id="readerVaultCount" class="inspector-count">0</span>
             </span>
-            <button id="readerVaultRefreshBtn" class="icon-btn" type="button" title="Reload archived pages">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path><path d="M21 3v5h-5"></path></svg>
-            </button>
+            <div style="display:flex; gap:3px; align-items:center;">
+              <button id="readerVaultNewMdBtn" class="icon-btn" type="button" title="Start a new Markdown (.md) file from scratch">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
+              </button>
+              <button id="readerVaultRefreshBtn" class="icon-btn" type="button" title="Reload archived pages">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path><path d="M21 3v5h-5"></path></svg>
+              </button>
+            </div>
           </div>
           <div class="reader-vault-search-wrap">
             <input id="readerVaultSearch" class="reader-vault-search" type="search" placeholder="Filter vault pages…" aria-label="Filter archived pages">
@@ -5704,8 +6121,12 @@
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 8 22 12 18 16"></polyline><polyline points="6 8 2 12 6 16"></polyline><line x1="2" y1="12" x2="22" y2="12"></line></svg>
               </button>
 
-              <button id="readerStudioBtn" class="icon-btn" type="button" title="Toggle Split-Screen Live Markdown Editor Studio">
+              <button id="readerStudioBtn" class="icon-btn" type="button" title="Toggle Split-Screen Live Markdown Editor Studio (Ctrl+E)">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+              </button>
+
+              <button id="readerCmdPaletteBtn" class="icon-btn" type="button" title="Command Palette (Ctrl+P)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
               </button>
 
               <button id="readerStyleBtn" class="icon-btn" type="button" title="Paper tone, grain texture, font size, line height & width">
@@ -5755,20 +6176,45 @@
           <div class="reader-studio-split">
             <section id="readerEditorPane" class="reader-editor-pane" aria-label="Live Markdown Studio Editor">
               <div class="reader-editor-head">
-                <span class="reader-editor-title">
-                  Live Studio <span id="readerDraftBadge" class="reader-draft-badge">Synced</span>
-                </span>
+                <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+                  <input id="readerEditorFilename" class="reader-editor-filename" type="text" value="untitled.md" aria-label="Markdown filename" title="Edit .md filename">
+                  <span id="readerDraftBadge" class="reader-draft-badge">Synced</span>
+                </div>
                 <div class="reader-editor-actions">
-                  <button id="readerInsertFrontmatterBtn" class="btn-sm" type="button" title="Insert YAML frontmatter block for mastheads & headers">+ Frontmatter</button>
+                  <button id="readerSaveFileBtn" class="btn-sm primary" type="button" title="Save .md file to your local Files library">Save</button>
+                  <button id="readerDownloadMdBtn" class="icon-btn" type="button" title="Download edited .md file">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                  </button>
+                  <button id="readerInsertFrontmatterBtn" class="btn-sm" type="button" title="Insert YAML frontmatter block for mastheads & headers">+ Meta</button>
                   <button id="readerResetDraftBtn" class="btn-sm" type="button" title="Revert edits back to original source">Reset</button>
                   <button id="readerCloseStudioBtn" class="icon-btn" type="button" title="Collapse editor into Reading Mode">✕</button>
                 </div>
               </div>
-              <textarea id="readerMarkdownEditor" class="reader-md-textarea" spellcheck="false" placeholder="Write or edit Markdown here — changes transform live on the right…"></textarea>
+              <div id="readerFormatBar" class="reader-format-bar" role="toolbar" aria-label="Markdown formatting tools">
+                <button type="button" class="reader-fmt-btn" data-md-fmt="bold" title="Bold (Ctrl+B)"><strong>B</strong></button>
+                <button type="button" class="reader-fmt-btn" data-md-fmt="italic" title="Italic (Ctrl+I)"><em>I</em></button>
+                <button type="button" class="reader-fmt-btn" data-md-fmt="highlight" title="Highlight ==text==">==Hi==</button>
+                <button type="button" class="reader-fmt-btn" data-md-fmt="code" title="Inline Code">`Code`</button>
+                <span class="reader-fmt-sep"></span>
+                <button type="button" class="reader-fmt-btn" data-md-fmt="h2" title="Insert Heading 2">H2</button>
+                <button type="button" class="reader-fmt-btn" data-md-fmt="quote" title="Pull-Quote / Blockquote">“Quote</button>
+                <button type="button" class="reader-fmt-btn" data-md-fmt="callout" title="Insert Callout Card">[!Note]</button>
+                <button type="button" class="reader-fmt-btn" data-md-fmt="task" title="Insert Task Checklist">☑ Task</button>
+                <button type="button" class="reader-fmt-btn" data-md-fmt="table" title="Insert GFM Table">Table</button>
+                <span class="reader-fmt-sep"></span>
+                <button type="button" class="reader-fmt-btn" data-md-fmt="wikilink" title="Link another Vault note [[Title]]">[[Link]]</button>
+                <button type="button" class="reader-fmt-btn" data-md-fmt="sidenote" title="Insert Sidenote / Footnote">[^Note]</button>
+                <button type="button" class="reader-fmt-btn" data-md-fmt="slash" title="Open Slash Commands (type /)">/ Cmd</button>
+              </div>
+              <div class="reader-editor-body-wrap">
+                <textarea id="readerMarkdownEditor" class="reader-md-textarea" spellcheck="false" placeholder="Write Markdown here — type / for Slash Commands, [[ for WikiLinks, Ctrl+P for Command Palette, Ctrl+S to save…"></textarea>
+                <div id="readerSlashMenu" class="reader-slash-menu" hidden></div>
+              </div>
             </section>
 
             <div id="readerPreviewWrap" class="reader-preview-wrap" data-paper="dark" data-texture="off">
               <div class="reader-paper-grain" aria-hidden="true"></div>
+              <div id="readerPageSlashMenu" class="reader-page-slash-menu" hidden></div>
               <div id="readerDropOverlay" class="reader-drop-overlay" hidden>
                 <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
                 <strong>Drop a Markdown (.md) file to open &amp; transform</strong>
@@ -5818,6 +6264,17 @@
             <div id="readerLinksList" class="inspector-links-list"></div>
           </div>
         </aside>
+      </div>
+
+      <!-- Obsidian-style Command Palette (Ctrl+P) -->
+      <div id="readerCommandPalette" class="cmd-palette-backdrop" hidden>
+        <div class="cmd-palette-modal" role="dialog" aria-label="Markdown Command Palette">
+          <div class="cmd-palette-input-row">
+            <input id="cmdPaletteInput" class="cmd-palette-input" type="text" placeholder="Select a command… (or type a note title to jump)" autocomplete="off">
+            <button id="cmdPaletteClearBtn" class="cmd-palette-clear" type="button" title="Close (Esc)">✕</button>
+          </div>
+          <div id="cmdPaletteList" class="cmd-palette-list"></div>
+        </div>
       </div>
     </aside>
   </div>
@@ -5923,6 +6380,7 @@
         <span id="filesHeadCount" class="tag">0 files</span>
       </div>
       <div class="skills-head-actions">
+        <button id="filesNewMdBtn" class="btn-sm" type="button" title="Create a new Markdown file from scratch in Live Studio">+ New .md</button>
         <button id="filesUploadQuickBtn" class="btn-sm primary" type="button">+ Upload File</button>
         <button class="icon-btn" type="button" data-close-dialog="filesDialog" aria-label="Close">✕</button>
       </div>
@@ -6250,6 +6708,7 @@
     const readerToc = document.getElementById("readerToc");
     const readerVaultSidebar = document.getElementById("readerVaultSidebar");
     const readerVaultCount = document.getElementById("readerVaultCount");
+    const readerVaultNewMdBtn = document.getElementById("readerVaultNewMdBtn");
     const readerVaultRefreshBtn = document.getElementById("readerVaultRefreshBtn");
     const readerVaultSearch = document.getElementById("readerVaultSearch");
     const readerVaultTree = document.getElementById("readerVaultTree");
@@ -6263,6 +6722,7 @@
     const readerThemeDarkBtn = document.getElementById("readerThemeDarkBtn");
     const readerWideBtn = document.getElementById("readerWideBtn");
     const readerStudioBtn = document.getElementById("readerStudioBtn");
+    const readerCmdPaletteBtn = document.getElementById("readerCmdPaletteBtn");
     const readerStyleBtn = document.getElementById("readerStyleBtn");
     const readerPrintBtn = document.getElementById("readerPrintBtn");
     const readerFullFindInput = document.getElementById("readerFullFindInput");
@@ -6275,12 +6735,22 @@
     const readerFullCopyBtn = document.getElementById("readerFullCopyBtn");
     const readerFullExternalLink = document.getElementById("readerFullExternalLink");
     const readerEditorPane = document.getElementById("readerEditorPane");
+    const readerEditorFilename = document.getElementById("readerEditorFilename");
+    const readerSaveFileBtn = document.getElementById("readerSaveFileBtn");
+    const readerDownloadMdBtn = document.getElementById("readerDownloadMdBtn");
     const readerDraftBadge = document.getElementById("readerDraftBadge");
     const readerInsertFrontmatterBtn = document.getElementById("readerInsertFrontmatterBtn");
     const readerResetDraftBtn = document.getElementById("readerResetDraftBtn");
     const readerCloseStudioBtn = document.getElementById("readerCloseStudioBtn");
     const readerMarkdownEditor = document.getElementById("readerMarkdownEditor");
+    const readerFormatBar = document.getElementById("readerFormatBar");
+    const readerSlashMenu = document.getElementById("readerSlashMenu");
+    const readerCommandPalette = document.getElementById("readerCommandPalette");
+    const cmdPaletteInput = document.getElementById("cmdPaletteInput");
+    const cmdPaletteClearBtn = document.getElementById("cmdPaletteClearBtn");
+    const cmdPaletteList = document.getElementById("cmdPaletteList");
     const readerPreviewWrap = document.getElementById("readerPreviewWrap");
+    const readerPageSlashMenu = document.getElementById("readerPageSlashMenu");
     const readerDropOverlay = document.getElementById("readerDropOverlay");
     const readerArticleShell = document.getElementById("readerArticleShell");
     const readerTemplateHeader = document.getElementById("readerTemplateHeader");
@@ -6369,6 +6839,7 @@
     const filesDialog = document.getElementById("filesDialog");
     const filesHeadCount = document.getElementById("filesHeadCount");
     const filesUploadQuickBtn = document.getElementById("filesUploadQuickBtn");
+    const filesNewMdBtn = document.getElementById("filesNewMdBtn");
     const exportActiveChatBar = document.getElementById("exportActiveChatBar");
     const filesSearchInput = document.getElementById("filesSearchInput");
     const filesFilterAll = document.getElementById("filesFilterAll");
@@ -6585,6 +7056,18 @@
         return `\u0000LINK${idx}\u0000`;
       });
 
+      // Obsidian [[WikiLinks]] and [[Target|Alias]]
+      const wikiSpans = [];
+      s = s.replace(/\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g, (_, target, alias) => {
+        const cleanTarget = target.trim();
+        const label = (alias || target).trim();
+        const idx = wikiSpans.length;
+        wikiSpans.push(
+          `<a class="md-wikilink" href="#" data-wikilink="${escapeHtml(cleanTarget)}" title="Open linked note: ${escapeHtml(cleanTarget)}">${label}</a>`
+        );
+        return `\u0000WIKI${idx}\u0000`;
+      });
+
       // Bold, italic, strikethrough, Obsidian highlight ==text==
       s = s.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
       s = s.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
@@ -6603,6 +7086,7 @@
       });
 
       // Restore protected spans
+      s = s.replace(/\u0000WIKI(\d+)\u0000/g, (_, idx) => wikiSpans[Number(idx)] || "");
       s = s.replace(/\u0000LINK(\d+)\u0000/g, (_, idx) => linkSpans[Number(idx)] || "");
       s = s.replace(/\u0000IMG(\d+)\u0000/g, (_, idx) => imgSpans[Number(idx)] || "");
       s = s.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeSpans[Number(idx)] || "");
@@ -6669,6 +7153,7 @@
       const lines = filteredLines;
       const out = [];
       const seenSlugs = new Map();
+      let taskCounter = 0;
       let i = 0;
 
       const CALLOUT_META = {
@@ -6814,9 +7299,10 @@
             if (taskMatch) {
               hasTask = true;
               const checked = taskMatch[1].toLowerCase() === "x";
+              const tIdx = taskCounter++;
               items.push(
                 `<li class="md-task-item${checked ? " is-done" : ""}">` +
-                  `<span class="md-checkbox${checked ? " checked" : ""}" aria-hidden="true">${checked ? "✓" : ""}</span>` +
+                  `<span class="md-checkbox interactive${checked ? " checked" : ""}" role="checkbox" aria-checked="${checked ? "true" : "false"}" data-task-idx="${tIdx}" title="Click to toggle task">${checked ? "✓" : ""}</span>` +
                   `<span>${renderInlineMarkdown(escapeHtml(taskMatch[2]), citationsByIndex)}</span>` +
                 `</li>`
               );
@@ -10487,6 +10973,14 @@
           return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"></path><path d="M6 12v5c3 3 9 3 12 0v-5"></path></svg>';
         case "zine":
           return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>';
+        case "code":
+          return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>';
+        case "feather":
+          return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"></path><line x1="16" y1="8" x2="2" y2="22"></line><line x1="17.5" y1="15" x2="9" y2="15"></line></svg>';
+        case "briefcase":
+          return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></svg>';
+        case "zen":
+          return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="M12 3v18"></path></svg>';
         default:
           return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"></path></svg>';
       }
@@ -10874,7 +11368,53 @@
       readerVaultTree.innerHTML = "";
       const needle = String(filterText || "").trim().toLowerCase();
       const pages = Array.isArray(archivePagesCache) ? archivePagesCache : [];
-      readerVaultCount.textContent = String(pages.length);
+      const mdFiles = (Array.isArray(filesCache) ? filesCache : []).filter((f) => {
+        const fmt = (f.file_format || "").toLowerCase();
+        const nm = (f.filename || "").toLowerCase();
+        return fmt === "md" || fmt === "txt" || /\.(md|markdown|txt)$/.test(nm);
+      });
+      readerVaultCount.textContent = String(pages.length + mdFiles.length);
+
+      const filteredMdFiles = needle
+        ? mdFiles.filter((f) => (f.filename || "").toLowerCase().includes(needle))
+        : mdFiles;
+
+      if (filteredMdFiles.length) {
+        const filesKey = "__my_md_files__";
+        const isCollapsed = !needle && readerCollapsedDomains.has(filesKey);
+        const fFolderBtn = document.createElement("button");
+        fFolderBtn.type = "button";
+        fFolderBtn.className = `vault-folder-btn${isCollapsed ? "" : " expanded"}`;
+        fFolderBtn.innerHTML =
+          `<span class="vault-folder-chevron">▸</span>` +
+          `<span class="vault-folder-name" style="color:#c4b5fd;">My Markdown Files</span>` +
+          `<span class="vault-folder-count">${filteredMdFiles.length}</span>`;
+        fFolderBtn.addEventListener("click", () => {
+          if (readerCollapsedDomains.has(filesKey)) readerCollapsedDomains.delete(filesKey);
+          else readerCollapsedDomains.add(filesKey);
+          renderReaderVaultTree(readerVaultSearch.value);
+        });
+        readerVaultTree.append(fFolderBtn);
+
+        if (!isCollapsed) {
+          const itemsWrap = document.createElement("div");
+          itemsWrap.className = "vault-folder-items";
+          const activeFileId = readerCurrentDoc ? readerCurrentDoc.file_id : "";
+          for (const f of filteredMdFiles) {
+            const pBtn = document.createElement("button");
+            pBtn.type = "button";
+            pBtn.className = `vault-page-btn${f.id === activeFileId ? " active" : ""}`;
+            pBtn.title = `${f.filename} (${f.size_label || ""})`;
+            const titleSpan = document.createElement("span");
+            titleSpan.className = "vault-page-title";
+            titleSpan.textContent = f.filename;
+            pBtn.append(titleSpan);
+            pBtn.addEventListener("click", () => openStoredFileInReader(f));
+            itemsWrap.append(pBtn);
+          }
+          readerVaultTree.append(itemsWrap);
+        }
+      }
 
       const filtered = needle
         ? pages.filter(
@@ -10885,14 +11425,16 @@
           )
         : pages;
 
-      if (!filtered.length) {
+      if (!filtered.length && !filteredMdFiles.length) {
         readerVaultTree.innerHTML = `<div class="inspector-empty">${
           needle
-            ? "No archived pages match that filter."
-            : "Your offline Markdown vault is empty. Open any web link to archive it here."
+            ? "No archived pages or Markdown files match that filter."
+            : "Your vault is empty. Click + to write a new Markdown file or open any web link."
         }</div>`;
         return;
       }
+
+      if (!filtered.length) return;
 
       const activeId = readerCurrentDoc ? readerCurrentDoc.id : "";
       const activeDomain = readerCurrentDoc
@@ -11328,6 +11870,30 @@
 
     function renderReaderBodyOnly() {
       if (!readerCurrentDoc) return;
+      const isEmbed =
+        (readerCurrentDoc.embed_kind === "pdf" || readerCurrentDoc.embed_kind === "image") &&
+        Boolean(readerCurrentDoc.embed_url);
+      readerPane.classList.toggle("is-embed-view", isEmbed);
+
+      if (readerCurrentDoc.embed_kind === "pdf" && readerCurrentDoc.embed_url) {
+        readerHeroCallout.hidden = true;
+        readerTemplateHeader.hidden = true;
+        readerTemplateColophon.hidden = true;
+        readerBody.contentEditable = "false";
+        readerBody.className = "";
+        readerBody.innerHTML = `<iframe class="reader-embedded-pdf" src="${escapeHtml(readerCurrentDoc.embed_url)}" title="${escapeHtml(readerCurrentDoc.title || "PDF Preview")}"></iframe>`;
+        return;
+      }
+      if (readerCurrentDoc.embed_kind === "image" && readerCurrentDoc.embed_url) {
+        readerHeroCallout.hidden = true;
+        readerTemplateHeader.hidden = true;
+        readerTemplateColophon.hidden = true;
+        readerBody.contentEditable = "false";
+        readerBody.className = "";
+        readerBody.innerHTML = `<div class="reader-embedded-img-wrap"><img src="${escapeHtml(readerCurrentDoc.embed_url)}" alt="${escapeHtml(readerCurrentDoc.title || "Image")}"></div>`;
+        return;
+      }
+
       const tpl = getActiveMarkdownTemplate();
       const lay = tpl.layout || {};
       const parsed = parseMarkdownFrontmatter(readerCurrentDoc.markdown || readerCurrentDoc.body_markdown || "");
@@ -11338,6 +11904,7 @@
         readerHeroCallout.hidden = true;
         readerTemplateHeader.hidden = true;
         readerTemplateColophon.hidden = true;
+        readerBody.contentEditable = "false";
         readerBody.className = "";
         readerBody.innerHTML = "";
         const pre = document.createElement("pre");
@@ -11350,29 +11917,44 @@
           renderReaderHeroCallout(readerCurrentDoc);
         }
         let displayMd = prepareReaderDisplayMarkdown(rawBody);
+        let strippedLeadingH1 = "";
         if (usedCustomHeader) {
           // Avoid duplicate H1 when the publication masthead/titlepage/hero already renders the title
-          displayMd = displayMd.replace(/^#\s+[^\n]+\n+/, "");
+          const h1Match = displayMd.match(/^(#\s+[^\n]+)\n+/);
+          if (h1Match) {
+            strippedLeadingH1 = h1Match[1];
+            displayMd = displayMd.slice(h1Match[0].length);
+          }
         }
+        readerCurrentDoc._strippedLeadingH1 = strippedLeadingH1;
         readerBody.className = "md-content reader-prose";
-        readerBody.innerHTML = renderMarkdown(displayMd, null, { sidenotes: Boolean(lay.sidenotes) });
+        readerBody.innerHTML = renderMarkdown(displayMd, null, { sidenotes: Boolean(lay.sidenotes) }) || "<p><br></p>";
+        readerBody.contentEditable = "true";
+        readerBody.spellcheck = true;
       }
     }
 
     function renderReaderDocument(doc, { updateTabs = true } = {}) {
       // Restore any locally edited Studio draft saved in localStorage for this doc
+      // (skip & purge any stale corrupted binary draft from earlier uploads)
       const key = readerTabKey(doc);
       const drafts = loadStudioDraftsMap();
-      if (key && drafts[key] && typeof drafts[key].markdown === "string") {
+      const draftEntry = !doc.embed_kind && key ? drafts[key] : null;
+      const draftText = draftEntry && typeof draftEntry.markdown === "string" ? draftEntry.markdown : "";
+      const draftCorrupted = draftText.startsWith("PK") || draftText.includes("\u0000");
+      if (draftCorrupted && key) {
+        clearStudioDraftForKey(key);
+      }
+      if (!doc.embed_kind && draftText && !draftCorrupted && !doc._skipDraftRestore) {
         if (!doc._originalMarkdown) doc._originalMarkdown = doc.markdown;
-        doc.markdown = drafts[key].markdown;
+        doc.markdown = draftText;
         const parsedDraft = parseMarkdownFrontmatter(doc.markdown);
         doc.body_markdown = parsedDraft.body;
         if (parsedDraft.meta.title) doc.title = parsedDraft.meta.title;
         readerDraftBadge.textContent = "Saved locally";
       } else {
         doc._originalMarkdown = doc._originalMarkdown || doc.markdown;
-        readerDraftBadge.textContent = "Synced";
+        readerDraftBadge.textContent = doc.file_id ? "Saved in Files" : "Synced";
       }
 
       readerCurrentDoc = doc;
@@ -11380,14 +11962,35 @@
       readerDomainBadge.textContent = (dom[0] || "M").toUpperCase();
       readerTitle.textContent = doc.title || dom;
       readerTitle.title = doc.title || doc.url || "";
+
       const hasWebUrl = Boolean(doc.url && doc.url.startsWith("http"));
-      readerExternalLink.href = hasWebUrl ? safeUrl(doc.url) : "#";
-      readerFullExternalLink.href = hasWebUrl ? safeUrl(doc.url) : "#";
-      readerExternalLink.hidden = !hasWebUrl;
-      readerFullExternalLink.hidden = !hasWebUrl;
+      const externalHref = hasWebUrl
+        ? safeUrl(doc.url)
+        : doc.embed_url
+          ? doc.embed_url
+          : doc.external_url
+            ? doc.external_url
+            : doc.file_id
+              ? `/api/files/${encodeURIComponent(doc.file_id)}/content?inline=true`
+              : "";
+      const externalTitle = hasWebUrl
+        ? "Open original webpage externally"
+        : doc.embed_kind === "pdf"
+          ? "Open PDF in new browser tab"
+          : "Open file in new browser tab";
+      readerExternalLink.href = externalHref || "#";
+      readerFullExternalLink.href = externalHref || "#";
+      readerExternalLink.title = externalTitle;
+      readerFullExternalLink.title = externalTitle;
+      readerExternalLink.hidden = !externalHref;
+      readerFullExternalLink.hidden = !externalHref;
       readerBreadcrumbDomain.textContent = dom;
       readerBreadcrumbTitle.textContent = doc.title || dom;
       readerBreadcrumbTitle.title = doc.title || doc.url || "";
+      if (readerEditorFilename) {
+        const defaultFn = doc.markdown_path || `${(doc.title || "untitled").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48)}.md`;
+        readerEditorFilename.value = defaultFn.split("/").pop() || "untitled.md";
+      }
 
       readerSourceTag.textContent = doc.is_local_file
         ? "Local .md Studio"
@@ -11450,6 +12053,8 @@
       readerFullCopyBtn.disabled = true;
       readerFullAskBtn.disabled = true;
       readerExportBtn.disabled = true;
+      readerPane.classList.remove("is-embed-view");
+      readerBody.contentEditable = "false";
       readerBody.className = "";
       readerBody.innerHTML = `
         <div class="reader-state-box">
@@ -11465,6 +12070,8 @@
       readerHeroCallout.hidden = true;
       readerSourceTag.textContent = "Unavailable locally";
       readerSourceTag.className = "tag";
+      readerPane.classList.remove("is-embed-view");
+      readerBody.contentEditable = "false";
       readerBody.className = "";
       readerBody.innerHTML = `
         <div class="reader-state-box">
@@ -11725,81 +12332,345 @@
       else openLocalReaderByDocId(entry.value, { pushHistory: false });
     }
 
-    function openLocalStudioMarkdownDoc(markdownText, { filename = "untitled.md", openStudio = false } = {}) {
-      const parsed = parseMarkdownFrontmatter(markdownText);
+    function openLocalStudioMarkdownDoc(
+      markdownText,
+      { filename = "untitled.md", openStudio = false, fileId = null, domain = "studio", embedKind = null, embedUrl = null } = {}
+    ) {
+      const parsed = parseMarkdownFrontmatter(markdownText || "");
       const cleanName = String(filename || "untitled.md").trim();
       const firstH1 = (parsed.body.match(/^#\s+(.+)$/m) || [])[1];
       const title = parsed.meta.title || firstH1 || cleanName.replace(/\.(md|markdown|txt)$/i, "");
       const words = parsed.body.trim() ? parsed.body.trim().split(/\s+/).length : 0;
+      const docId = fileId
+        ? `file:${fileId}`
+        : `local:${cleanName.toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}-${Date.now().toString(36)}`;
       const doc = {
-        id: `local:${cleanName.toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}-${Date.now().toString(36)}`,
+        id: docId,
+        file_id: fileId || null,
         url: "",
-        domain: "studio",
+        domain,
         title,
         published_at: parsed.meta.date || new Date().toISOString().slice(0, 10),
         word_count: words,
         reading_time_minutes: Math.max(1, Math.round(words / 220)),
         markdown_path: cleanName,
         frontmatter: parsed.meta,
-        markdown: markdownText,
+        markdown: markdownText || "",
         body_markdown: parsed.body,
         outline: [],
         outgoing_links: [],
         related_pages: [],
         from_cache: true,
         is_local_file: true,
+        embed_kind: embedKind,
+        embed_url: embedUrl,
       };
       readerPane.hidden = false;
       if (!readerFullPage) setReaderFullPage(true);
       renderReaderDocument(doc);
-      saveStudioDraftForKey(readerTabKey(doc), markdownText);
-      if (openStudio) setReaderStudioOpen(true);
+      if (!embedKind) saveStudioDraftForKey(readerTabKey(doc), markdownText || "");
+      if (openStudio && !embedKind) setReaderStudioOpen(true);
+      else if (embedKind && readerStudioOpen) setReaderStudioOpen(false);
     }
 
     function createStarterStudioNote() {
       const today = new Date().toISOString().slice(0, 10);
       const sample = `---
-title: "The Craft of Local-First Reading"
-subtitle: "Transforming plain Markdown into newspapers, books, magazines, and scholarly monographs"
-author: "Local Studio"
+title: "Untitled Document"
+subtitle: ""
+author: "Me"
 date: "${today}"
-issue_number: "Vol. I · No. 1"
-category: "Editorial"
-abstract: "Plain Markdown is an ideal durable archival format. When paired with declarative publication templates and YAML frontmatter, the same source text transforms seamlessly across classic print, literary book, magazine feature, academic paper, and indie zine layouts."
-tags: [markdown, typography, local-first]
+category: "Notes"
+tags: [markdown]
 ---
 
-# The Craft of Local-First Reading
+# Untitled Document
 
-Good typography disappears until you notice how effortlessly you have been reading.[^1] When every webpage, research note, or essay is saved as clean local Markdown, you own both the words and the lens through which you read them.
+Start writing your Markdown document here. Switch templates above to preview it as a **Newspaper**, **Book**, **Magazine**, **Academic Paper**, **Technical Manual**, **Executive Brief**, or **Brutalist Zine**.
 
-> Typography is what language looks like — and layout is how an idea invites you to slow down and pay attention.
-
-## Why Templates Matter
-
-Switching between **The Broadsheet**, **The Penguin Classic**, **The Editorial Magazine**, **The Academic Paper**, and **The Brutalist Zine** does more than swap colors. Each template restructures columns, drop caps, section counters, running headers, and marginalia automatically.
-
----
-
-## Live Studio Features
-
-- Edit this Markdown directly on the left and watch the publication update in real time.
-- Drag and drop any \`.md\` file from your computer right onto this window.
-- Toggle **Cotton / Newsprint Grain**, adjust **Font Size**, **Line Height**, and **Reading Width**, or hit **Print** for a clean PDF.
-
-[^1]: Sidenotes appear automatically in the right margin in Book and Magazine templates, and gracefully fall back to footnotes on narrow viewports.
+> Tip: Click **Save** in the editor header to save this file permanently into your Files library.
 `;
       openLocalStudioMarkdownDoc(sample, {
-        filename: `studio-note-${today}.md`,
+        filename: `note-${today}.md`,
         openStudio: true,
+        domain: "files",
       });
     }
 
     async function handleImportedMarkdownFile(file) {
       if (!file) return;
+      const fname = file.name || "imported.md";
+      const isPlainMarkdown = /\.(md|markdown|txt)$/i.test(fname);
+
+      // Binary & structured documents (.docx, .xlsx, .pptx, .pdf, .csv, .json, images, code)
+      // MUST go through /api/files/upload so the server parses them properly instead of reading raw bytes!
+      if (!isPlainMarkdown) {
+        try {
+          const fd = new FormData();
+          fd.append("file", file, fname);
+          if (conversationId) fd.append("conversation_id", conversationId);
+          fd.append("incognito", incognitoMode ? "true" : "false");
+          const resp = await fetch("/api/files/upload", { method: "POST", body: fd });
+          if (!resp.ok) return;
+          const info = await resp.json();
+          await loadFilesList();
+          await openStoredFileInReader(info);
+        } catch (_) {}
+        return;
+      }
+
       try {
         const text = await file.text();
-        openLocalStudioMarkdownDoc(text, { filename: file.name || "imported.md", openStudio: false });
+        let savedFileId = null;
+        // Persist imported .md file into local Files library so it can be edited & reopened anytime
+        if (!incognitoMode) {
+          try {
+            const resp = await fetch("/api/files/markdown", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ filename: fname, content: text, incognito: false }),
+            });
+            if (resp.ok) {
+              const info = await resp.json();
+              savedFileId = info.id;
+              loadFilesList();
+            }
+          } catch (_) {}
+        }
+        openLocalStudioMarkdownDoc(text, {
+          filename: fname,
+          fileId: savedFileId,
+          domain: "files",
+          openStudio: true,
+        });
+      } catch (_) {}
+    }
+
+    async function saveCurrentReaderMarkdownToFiles({ silent = false } = {}) {
+      if (!readerCurrentDoc || readerCurrentDoc.embed_kind) return;
+      const content = readerStudioOpen ? readerMarkdownEditor.value : (readerCurrentDoc.markdown || "");
+      const parsed = parseMarkdownFrontmatter(content);
+      const firstH1 = (parsed.body.match(/^#\s+(.+)$/m) || [])[1];
+      const derivedTitle = parsed.meta.title || firstH1 || readerCurrentDoc.title || "Untitled";
+
+      // 1. If this document is an Archived Web Page or Vault Note -> save directly back to the Archive & re-index Memorilla!
+      const isArchiveDoc =
+        !readerCurrentDoc.is_local_file &&
+        !readerCurrentDoc.file_id &&
+        Boolean(readerCurrentDoc.id) &&
+        !String(readerCurrentDoc.id).startsWith("local:") &&
+        !String(readerCurrentDoc.id).startsWith("file:");
+
+      readerSaveFileBtn.disabled = true;
+      readerDraftBadge.textContent = "Saving…";
+      try {
+        if (isArchiveDoc) {
+          const resp = await fetch(`/api/memory/pages/${encodeURIComponent(readerCurrentDoc.id)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ markdown: content, title: derivedTitle }),
+          });
+          if (!resp.ok) {
+            const err = await resp.json().catch(() => ({}));
+            readerDraftBadge.textContent = err.detail || `Save failed (${resp.status})`;
+            return;
+          }
+          const updated = await resp.json();
+          clearStudioDraftForKey(readerTabKey(readerCurrentDoc));
+          updated._originalMarkdown = updated.markdown;
+          const editingOnPage = silent || document.activeElement === readerBody;
+          if (editingOnPage) {
+            readerCurrentDoc.title = updated.title;
+            readerCurrentDoc.word_count = updated.word_count;
+            readerCurrentDoc.reading_time_minutes = updated.reading_time_minutes;
+            readerCurrentDoc.outline = updated.outline;
+            readerCurrentDoc.outgoing_links = updated.outgoing_links;
+            readerCurrentDoc.related_pages = updated.related_pages;
+            readerCurrentDoc._originalMarkdown = updated.markdown;
+            renderReaderInspector(readerCurrentDoc);
+          } else {
+            renderReaderDocument(updated);
+          }
+          readerDraftBadge.textContent = "Saved to Archive";
+          await loadArchivePages();
+          if (readerFullPage) renderReaderVaultTree(readerVaultSearch.value);
+          return;
+        }
+
+        // 2. Otherwise save to the Files library (update existing file_id or create new .md file)
+        let filename = (readerEditorFilename && readerEditorFilename.value.trim()) || readerCurrentDoc.markdown_path || "untitled.md";
+        if (!/\.(md|markdown|txt|json|csv|yaml|yml|py|js|ts|html|css)$/i.test(filename)) {
+          filename = `${filename}.md`;
+          if (readerEditorFilename) readerEditorFilename.value = filename;
+        }
+        let resp;
+        if (readerCurrentDoc.file_id) {
+          resp = await fetch(`/api/files/${encodeURIComponent(readerCurrentDoc.file_id)}/content`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ content, filename }),
+          });
+        } else {
+          resp = await fetch("/api/files/markdown", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              filename,
+              content,
+              conversation_id: conversationId || null,
+              incognito: incognitoMode,
+            }),
+          });
+        }
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          readerDraftBadge.textContent = err.detail || `Save failed (${resp.status})`;
+          return;
+        }
+        const saved = await resp.json();
+        readerCurrentDoc.file_id = saved.id;
+        readerCurrentDoc.markdown_path = saved.filename;
+        readerCurrentDoc._originalMarkdown = content;
+        clearStudioDraftForKey(readerTabKey(readerCurrentDoc));
+        readerDraftBadge.textContent = "Saved to Files";
+        await loadFilesList();
+        if (readerFullPage) renderReaderVaultTree(readerVaultSearch.value);
+        if (filesDialog.open) renderFilesDialog();
+      } catch (err) {
+        readerDraftBadge.textContent = err.message || "Save error";
+      } finally {
+        readerSaveFileBtn.disabled = false;
+      }
+    }
+
+    async function saveCurrentNoteToVaultArchive(folder = "notes") {
+      if (!readerCurrentDoc || readerCurrentDoc.embed_kind) return;
+      const content = readerStudioOpen ? readerMarkdownEditor.value : (readerCurrentDoc.markdown || "");
+      const parsed = parseMarkdownFrontmatter(content);
+      const firstH1 = (parsed.body.match(/^#\s+(.+)$/m) || [])[1];
+      const title = parsed.meta.title || firstH1 || readerCurrentDoc.title || "Untitled Note";
+      readerDraftBadge.textContent = "Archiving…";
+      try {
+        const resp = await fetch("/api/memory/pages/note", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title, markdown: content, folder }),
+        });
+        if (!resp.ok) {
+          readerDraftBadge.textContent = `Archive failed (${resp.status})`;
+          return;
+        }
+        const saved = await resp.json();
+        clearStudioDraftForKey(readerTabKey(readerCurrentDoc));
+        saved._originalMarkdown = saved.markdown;
+        renderReaderDocument(saved);
+        readerDraftBadge.textContent = "Saved to Vault";
+        await loadArchivePages();
+        if (readerFullPage) renderReaderVaultTree(readerVaultSearch.value);
+      } catch (_) {
+        readerDraftBadge.textContent = "Archive error";
+      }
+    }
+
+    function downloadCurrentReaderMarkdown() {
+      if (!readerCurrentDoc) return;
+      const content = readerStudioOpen ? readerMarkdownEditor.value : (readerCurrentDoc.markdown || "");
+      let filename = (readerEditorFilename && readerEditorFilename.value.trim()) || readerCurrentDoc.markdown_path || "document.md";
+      if (!filename.includes(".")) filename += ".md";
+      const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    async function openStoredFileInReader(fileObj) {
+      if (!fileObj || !fileObj.id) return;
+      filesDialog.close();
+      const fmt = (fileObj.file_format || "").toLowerCase();
+      const lowerName = (fileObj.filename || "").toLowerCase();
+      const inlineUrl = `/api/files/${encodeURIComponent(fileObj.id)}/content?inline=true`;
+
+      if (fmt === "pdf" || lowerName.endsWith(".pdf")) {
+        openLocalStudioMarkdownDoc("", {
+          filename: fileObj.filename,
+          fileId: fileObj.id,
+          domain: "files",
+          embedKind: "pdf",
+          embedUrl: inlineUrl,
+        });
+        return;
+      }
+      if (fmt === "image" || /\.(png|jpe?g|webp|gif|svg)$/.test(lowerName)) {
+        openLocalStudioMarkdownDoc("", {
+          filename: fileObj.filename,
+          fileId: fileObj.id,
+          domain: "files",
+          embedKind: "image",
+          embedUrl: inlineUrl,
+        });
+        return;
+      }
+
+      try {
+        const resp = await fetch(`/api/files/${encodeURIComponent(fileObj.id)}`);
+        if (!resp.ok) return;
+        const detail = await resp.json();
+        const isMarkdown = fmt === "md" || /\.(md|markdown)$/.test(lowerName);
+        const isPlainTxt = fmt === "txt" || lowerName.endsWith(".txt");
+        const isCodeOrJson =
+          fmt === "json" ||
+          fmt === "code" ||
+          /\.(json|yaml|yml|py|js|ts|tsx|jsx|html|css|sql|sh|xml|toml)$/.test(lowerName);
+        const isStructuredDoc =
+          fmt === "docx" ||
+          fmt === "xlsx" ||
+          fmt === "pptx" ||
+          fmt === "csv" ||
+          fmt === "tsv" ||
+          /\.(docx|xlsx|pptx|csv|tsv)$/.test(lowerName);
+        const isEditableFile = isMarkdown || isPlainTxt || isCodeOrJson;
+
+        let content = (detail.extracted_text || "").trim();
+        const prettyTitle = detail.filename.replace(/\.(docx|xlsx|pptx|csv|tsv|md|markdown|txt)$/i, "").replace(/[_-]+/g, " ");
+
+        if (isCodeOrJson) {
+          const ext = (lowerName.split(".").pop() || "code").replace(/[^a-z0-9]/g, "");
+          content = `# ${detail.filename}\n\n\`\`\`${ext}\n${content}\n\`\`\`\n`;
+        } else if (isStructuredDoc) {
+          if (!content) {
+            content = `# ${prettyTitle}\n\n_No extractable text found in this document — click the external link icon above to download/open it._`;
+          } else if (!/^#\s+/.test(content)) {
+            content = `# ${prettyTitle}\n\n${content}`;
+          }
+        } else if (!isMarkdown && !isPlainTxt) {
+          content = `# ${detail.filename}\n\n> Format: ${(detail.file_format || "file").toUpperCase()} · ${detail.size_label}\n\n${content || "_No text preview available — click the external link icon above to download this file._"}`;
+        }
+
+        // Purge any stale broken localStorage draft before rendering a freshly extracted binary doc
+        if (isStructuredDoc) {
+          clearStudioDraftForKey(`file:${detail.id}`);
+        }
+
+        openLocalStudioMarkdownDoc(content, {
+          filename: isStructuredDoc ? `${prettyTitle.replace(/\s+/g, "_")}.md` : detail.filename,
+          fileId: isEditableFile ? detail.id : null,
+          domain: "files",
+          openStudio: isMarkdown,
+        });
+        if (!isEditableFile && readerCurrentDoc) {
+          readerCurrentDoc.external_url = inlineUrl;
+          readerExternalLink.href = inlineUrl;
+          readerFullExternalLink.href = inlineUrl;
+          readerExternalLink.hidden = false;
+          readerFullExternalLink.hidden = false;
+          readerExternalLink.title = "Open / download original file";
+          readerFullExternalLink.title = "Open / download original file";
+        }
       } catch (_) {}
     }
 
@@ -11902,6 +12773,1526 @@ Switching between **The Broadsheet**, **The Penguin Classic**, **The Editorial M
     readerStudioBtn.addEventListener("click", () => setReaderStudioOpen(!readerStudioOpen));
     readerCloseStudioBtn.addEventListener("click", () => setReaderStudioOpen(false));
     readerNewDocBtn.addEventListener("click", createStarterStudioNote);
+    readerVaultNewMdBtn.addEventListener("click", createStarterStudioNote);
+    readerSaveFileBtn.addEventListener("click", saveCurrentReaderMarkdownToFiles);
+    readerDownloadMdBtn.addEventListener("click", downloadCurrentReaderMarkdown);
+
+    // ---------------- Obsidian Workflow: Slash Commands (/), WikiLinks ([[), Format Bar & Command Palette (Ctrl+P) ----------------
+    const EDITOR_SLASH_COMMANDS = [
+      { key: "h1", label: "Heading 1", desc: "# Title", insert: "# " },
+      { key: "h2", label: "Heading 2", desc: "## Section", insert: "## " },
+      { key: "h3", label: "Heading 3", desc: "### Subsection", insert: "### " },
+      { key: "callout", label: "Callout: Note", desc: "> [!NOTE]", insert: "> [!NOTE] Note\n> " },
+      { key: "tip", label: "Callout: Tip", desc: "> [!TIP]", insert: "> [!TIP] Tip\n> " },
+      { key: "warning", label: "Callout: Warning", desc: "> [!WARNING]", insert: "> [!WARNING] Watch out\n> " },
+      { key: "quote", label: "Pull-Quote / Blockquote", desc: "> Quote", insert: "> " },
+      { key: "task", label: "Task Checklist", desc: "- [ ] Item", insert: "- [ ] " },
+      { key: "table", label: "Markdown Table", desc: "2-col GFM table", insert: "| Column 1 | Column 2 |\n| --- | --- |\n| Value 1 | Value 2 |\n" },
+      { key: "code", label: "Code Block", desc: "```lang", insert: "```python\n\n```" },
+      { key: "sidenote", label: "Sidenote / Footnote", desc: "[^1] marginalia", insert: "[^note]\n\n[^note]: Sidenote text here." },
+      { key: "hr", label: "Ornamental Divider", desc: "---", insert: "\n---\n\n" },
+      { key: "wikilink", label: "Internal WikiLink", desc: "[[Page Title]]", insert: "[[" },
+      { key: "image", label: "Image Figure", desc: "![Caption](url)", insert: "![Image caption](https://)" },
+      {
+        key: "date",
+        label: "Insert Today's Date",
+        desc: "YYYY-MM-DD",
+        insert: () => new Date().toISOString().slice(0, 10),
+      },
+      {
+        key: "frontmatter",
+        label: "YAML Frontmatter Block",
+        desc: "--- metadata ---",
+        run: () => readerInsertFrontmatterBtn.click(),
+      },
+    ];
+
+    let slashMenuState = null; // { mode: "slash"|"wiki", startPos, query, items, activeIdx }
+
+    function closeEditorSlashMenu() {
+      slashMenuState = null;
+      readerSlashMenu.hidden = true;
+      readerSlashMenu.innerHTML = "";
+    }
+
+    function insertTextInEditor(textToInsert, { replaceFrom = null, replaceTo = null, cursorOffset = null } = {}) {
+      const ed = readerMarkdownEditor;
+      const start = replaceFrom !== null ? replaceFrom : ed.selectionStart;
+      const end = replaceTo !== null ? replaceTo : ed.selectionEnd;
+      const val = ed.value;
+      ed.value = val.slice(0, start) + textToInsert + val.slice(end);
+      const nextPos = cursorOffset !== null ? start + cursorOffset : start + textToInsert.length;
+      ed.setSelectionRange(nextPos, nextPos);
+      ed.focus();
+      ed.dispatchEvent(new Event("input"));
+    }
+
+    function wrapEditorSelection(before, after, placeholder = "text") {
+      const ed = readerMarkdownEditor;
+      const start = ed.selectionStart;
+      const end = ed.selectionEnd;
+      const selected = ed.value.slice(start, end) || placeholder;
+      const replacement = `${before}${selected}${after}`;
+      ed.value = ed.value.slice(0, start) + replacement + ed.value.slice(end);
+      ed.setSelectionRange(start + before.length, start + before.length + selected.length);
+      ed.focus();
+      ed.dispatchEvent(new Event("input"));
+    }
+
+    function applySlashMenuSelection(idx) {
+      if (!slashMenuState || !slashMenuState.items.length) return;
+      const chosen = slashMenuState.items[idx] || slashMenuState.items[0];
+      const { mode, startPos } = slashMenuState;
+      const curPos = readerMarkdownEditor.selectionStart;
+      closeEditorSlashMenu();
+
+      if (mode === "wiki") {
+        insertTextInEditor(`[[${chosen.title}]]`, { replaceFrom: startPos, replaceTo: curPos });
+        return;
+      }
+      if (chosen.run) {
+        insertTextInEditor("", { replaceFrom: startPos, replaceTo: curPos });
+        chosen.run();
+        return;
+      }
+      const snippet = typeof chosen.insert === "function" ? chosen.insert() : chosen.insert;
+      insertTextInEditor(snippet, { replaceFrom: startPos, replaceTo: curPos });
+      if (snippet === "[[") {
+        detectEditorSlashOrWikiTrigger();
+      }
+    }
+
+    function renderEditorSlashMenu() {
+      if (!slashMenuState || !slashMenuState.items.length) {
+        closeEditorSlashMenu();
+        return;
+      }
+      const { mode, items, activeIdx } = slashMenuState;
+      readerSlashMenu.innerHTML = "";
+      const head = document.createElement("div");
+      head.className = "reader-slash-head";
+      head.innerHTML =
+        `<span>${mode === "wiki" ? "Link Vault Note / File" : "Slash Commands"}</span>` +
+        `<span>↑↓ · Enter · Esc</span>`;
+      readerSlashMenu.append(head);
+
+      items.forEach((item, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `reader-slash-item${idx === activeIdx ? " active" : ""}`;
+        btn.innerHTML =
+          `<span>${escapeHtml(mode === "wiki" ? item.title : item.label)}</span>` +
+          `<span class="reader-slash-desc">${escapeHtml(mode === "wiki" ? item.meta : item.desc)}</span>`;
+        btn.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          applySlashMenuSelection(idx);
+        });
+        readerSlashMenu.append(btn);
+      });
+      readerSlashMenu.hidden = false;
+    }
+
+    function detectEditorSlashOrWikiTrigger() {
+      const ed = readerMarkdownEditor;
+      const pos = ed.selectionStart;
+      if (pos !== ed.selectionEnd) {
+        closeEditorSlashMenu();
+        return;
+      }
+      const before = ed.value.slice(0, pos);
+      const lineStart = before.lastIndexOf("\n") + 1;
+      const lineText = before.slice(lineStart);
+
+      // 1. Check [[WikiLink]] trigger
+      const wikiMatch = lineText.match(/\[\[([^\]\n]*)$/);
+      if (wikiMatch) {
+        const q = wikiMatch[1].trim().toLowerCase();
+        const startPos = pos - wikiMatch[0].length;
+        const candidates = [];
+        for (const p of archivePagesCache || []) {
+          candidates.push({
+            title: p.title || p.source_ref,
+            meta: (p.metadata && p.metadata.domain) || "archive",
+          });
+        }
+        for (const f of filesCache || []) {
+          if (/\.(md|markdown|txt)$/i.test(f.filename || "")) {
+            candidates.push({ title: f.filename.replace(/\.(md|markdown|txt)$/i, ""), meta: "files" });
+          }
+        }
+        const filtered = candidates
+          .filter((c) => !q || c.title.toLowerCase().includes(q) || c.meta.toLowerCase().includes(q))
+          .slice(0, 10);
+        if (!filtered.length && q) {
+          filtered.push({ title: wikiMatch[1].trim(), meta: "create new note" });
+        }
+        slashMenuState = { mode: "wiki", startPos, query: q, items: filtered, activeIdx: 0 };
+        renderEditorSlashMenu();
+        return;
+      }
+
+      // 2. Check /slash command trigger (at line start or after whitespace)
+      const slashMatch = lineText.match(/(?:^|\s)(\/([a-z0-9_-]*))$/i);
+      if (slashMatch) {
+        const q = (slashMatch[2] || "").toLowerCase();
+        const startPos = pos - slashMatch[1].length;
+        const filtered = EDITOR_SLASH_COMMANDS.filter(
+          (c) => !q || c.key.includes(q) || c.label.toLowerCase().includes(q)
+        ).slice(0, 10);
+        if (filtered.length) {
+          slashMenuState = { mode: "slash", startPos, query: q, items: filtered, activeIdx: 0 };
+          renderEditorSlashMenu();
+          return;
+        }
+      }
+
+      closeEditorSlashMenu();
+    }
+
+    readerFormatBar.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-md-fmt]");
+      if (!btn) return;
+      const action = btn.getAttribute("data-md-fmt");
+      if (action === "bold") wrapEditorSelection("**", "**", "bold text");
+      else if (action === "italic") wrapEditorSelection("*", "*", "italic text");
+      else if (action === "highlight") wrapEditorSelection("==", "==", "highlighted");
+      else if (action === "code") wrapEditorSelection("`", "`", "code");
+      else if (action === "h2") insertTextInEditor("\n## Heading\n");
+      else if (action === "quote") insertTextInEditor("\n> Pull quote here\n");
+      else if (action === "callout") insertTextInEditor("\n> [!NOTE] Note\n> Key detail here.\n");
+      else if (action === "task") insertTextInEditor("\n- [ ] Task item\n");
+      else if (action === "table") insertTextInEditor("\n| Column 1 | Column 2 |\n| --- | --- |\n| Value 1 | Value 2 |\n");
+      else if (action === "wikilink") {
+        insertTextInEditor("[[");
+        detectEditorSlashOrWikiTrigger();
+      } else if (action === "sidenote") {
+        insertTextInEditor("[^1]\n\n[^1]: Marginalia note.");
+      } else if (action === "slash") {
+        insertTextInEditor("/");
+        detectEditorSlashOrWikiTrigger();
+      }
+    });
+
+    readerMarkdownEditor.addEventListener("keyup", (e) => {
+      if (["ArrowUp", "ArrowDown", "Enter", "Escape", "Tab"].includes(e.key)) return;
+      detectEditorSlashOrWikiTrigger();
+    });
+
+    readerMarkdownEditor.addEventListener("keydown", (e) => {
+      // Navigate Slash / WikiLink menu when open
+      if (slashMenuState && !readerSlashMenu.hidden) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          slashMenuState.activeIdx = (slashMenuState.activeIdx + 1) % slashMenuState.items.length;
+          renderEditorSlashMenu();
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          slashMenuState.activeIdx =
+            (slashMenuState.activeIdx - 1 + slashMenuState.items.length) % slashMenuState.items.length;
+          renderEditorSlashMenu();
+          return;
+        }
+        if (e.key === "Enter" || e.key === "Tab") {
+          e.preventDefault();
+          applySlashMenuSelection(slashMenuState.activeIdx);
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          closeEditorSlashMenu();
+          return;
+        }
+      }
+
+      // Obsidian / Markdown editor keyboard shortcuts
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveCurrentReaderMarkdownToFiles();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        wrapEditorSelection("**", "**", "bold");
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i") {
+        e.preventDefault();
+        wrapEditorSelection("*", "*", "italic");
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "h") {
+        e.preventDefault();
+        wrapEditorSelection("==", "==", "highlight");
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        e.stopPropagation();
+        wrapEditorSelection("[", "](https://)", "link text");
+        return;
+      }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        insertTextInEditor("  ");
+        return;
+      }
+      // Smart list & task continuation on Enter
+      if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        const pos = readerMarkdownEditor.selectionStart;
+        const val = readerMarkdownEditor.value;
+        const lineStart = val.lastIndexOf("\n", pos - 1) + 1;
+        const currentLine = val.slice(lineStart, pos);
+        const taskM = currentLine.match(/^(\s*[-*+]\s+\[(?: |x|X)\]\s+)(.*)$/);
+        const bulletM = !taskM && currentLine.match(/^(\s*[-*+]\s+)(.*)$/);
+        const numM = !taskM && !bulletM && currentLine.match(/^(\s*)(\d+)\.\s+(.*)$/);
+        if (taskM) {
+          e.preventDefault();
+          if (!taskM[2].trim()) {
+            insertTextInEditor("\n", { replaceFrom: lineStart, replaceTo: pos });
+          } else {
+            insertTextInEditor(`\n${taskM[1].replace(/\[[xX]\]/, "[ ]")}`);
+          }
+          return;
+        }
+        if (bulletM) {
+          e.preventDefault();
+          if (!bulletM[2].trim()) {
+            insertTextInEditor("\n", { replaceFrom: lineStart, replaceTo: pos });
+          } else {
+            insertTextInEditor(`\n${bulletM[1]}`);
+          }
+          return;
+        }
+        if (numM) {
+          e.preventDefault();
+          if (!numM[3].trim()) {
+            insertTextInEditor("\n", { replaceFrom: lineStart, replaceTo: pos });
+          } else {
+            insertTextInEditor(`\n${numM[1]}${Number(numM[2]) + 1}. `);
+          }
+          return;
+        }
+      }
+    });
+
+    // ---------------- Obsidian Command Palette (Ctrl+P) ----------------
+    let cmdPaletteItems = [];
+    let cmdPaletteActiveIdx = 0;
+
+    function buildCommandPaletteCommands(queryText = "") {
+      const q = String(queryText || "").trim().toLowerCase();
+      const cmds = [
+        {
+          cat: "Editor",
+          label: "Toggle Live Studio split view",
+          kbd: "Ctrl + E",
+          run: () => setReaderStudioOpen(!readerStudioOpen),
+        },
+        {
+          cat: "Editor",
+          label: "Save changes to Archive / Files",
+          kbd: "Ctrl + S",
+          run: () => saveCurrentReaderMarkdownToFiles(),
+        },
+        {
+          cat: "Archive",
+          label: "Save current note into Vault Archive",
+          kbd: "",
+          run: () => saveCurrentNoteToVaultArchive("notes"),
+        },
+        {
+          cat: "File",
+          label: "New Markdown note from scratch",
+          kbd: "Ctrl + N",
+          run: () => createStarterStudioNote(),
+        },
+        {
+          cat: "File",
+          label: "Import .md file from computer",
+          kbd: "",
+          run: () => readerMdFileInput.click(),
+        },
+        {
+          cat: "File",
+          label: "Download current .md file",
+          kbd: "",
+          run: () => downloadCurrentReaderMarkdown(),
+        },
+        {
+          cat: "Theme",
+          label: "Toggle Dark / Bright paper mode",
+          kbd: "Ctrl + Shift + D",
+          run: () => toggleReaderThemeDarkMode(),
+        },
+        {
+          cat: "Theme",
+          label: "Toggle Cotton / Newsprint paper grain",
+          kbd: "",
+          run: () => {
+            readerPaperTexture = !readerPaperTexture;
+            applyReaderTypography();
+          },
+        },
+        {
+          cat: "View",
+          label: "Toggle Full-Width reading canvas",
+          kbd: "",
+          run: () => {
+            readerWideMode = !readerWideMode;
+            applyReaderTypography();
+          },
+        },
+        {
+          cat: "View",
+          label: "Toggle Left Vault sidebar",
+          kbd: "Ctrl + \\",
+          run: () => {
+            readerVaultOpen = !readerVaultOpen;
+            syncReaderRailsAndFullscreen();
+          },
+        },
+        {
+          cat: "View",
+          label: "Toggle Right Outline & Linked Mentions rail",
+          kbd: "",
+          run: () => {
+            readerInspectorOpen = !readerInspectorOpen;
+            syncReaderRailsAndFullscreen();
+          },
+        },
+        {
+          cat: "View",
+          label: "Collapse all sidebars (Full Screen)",
+          kbd: "",
+          run: () => {
+            readerVaultOpen = false;
+            readerInspectorOpen = false;
+            syncReaderRailsAndFullscreen();
+          },
+        },
+        {
+          cat: "View",
+          label: "Toggle Raw Markdown / Formatted view",
+          kbd: "",
+          run: () => toggleReaderRawMode(),
+        },
+        {
+          cat: "Tabs",
+          label: "Close current tab",
+          kbd: "Ctrl + W",
+          run: () => {
+            if (readerActiveTabKey) closeReaderTab(readerActiveTabKey);
+          },
+        },
+        {
+          cat: "Tabs",
+          label: "Close all other tabs",
+          kbd: "",
+          run: () => {
+            if (!readerActiveTabKey) return;
+            for (let i = readerTabs.length - 1; i >= 0; i--) {
+              if (readerTabs[i].key !== readerActiveTabKey) readerTabs.splice(i, 1);
+            }
+            renderReaderTabs();
+          },
+        },
+        {
+          cat: "Insert",
+          label: "Insert YAML frontmatter block",
+          kbd: "",
+          run: () => {
+            if (!readerStudioOpen) setReaderStudioOpen(true);
+            readerInsertFrontmatterBtn.click();
+          },
+        },
+        {
+          cat: "Insert",
+          label: "Insert Callout block (> [!NOTE])",
+          kbd: "",
+          run: () => {
+            if (!readerStudioOpen) setReaderStudioOpen(true);
+            insertTextInEditor("\n> [!NOTE] Note\n> Key insight here.\n");
+          },
+        },
+        {
+          cat: "Insert",
+          label: "Insert Markdown table",
+          kbd: "",
+          run: () => {
+            if (!readerStudioOpen) setReaderStudioOpen(true);
+            insertTextInEditor("\n| Column 1 | Column 2 |\n| --- | --- |\n| Value 1 | Value 2 |\n");
+          },
+        },
+        {
+          cat: "Archive",
+          label: "Refresh webpage from live source",
+          kbd: "",
+          run: () => refreshReaderDocLive(),
+        },
+        {
+          cat: "Export",
+          label: "Print / Save Styled Publication PDF",
+          kbd: "",
+          run: () => window.print(),
+        },
+        {
+          cat: "Export",
+          label: "Export as Word Document (.docx)",
+          kbd: "",
+          run: () => readerCurrentDoc && exportMarkdownContent(readerCurrentDoc.markdown, "docx", readerExportBtn),
+        },
+        {
+          cat: "Export",
+          label: "Export as PDF Document (.pdf)",
+          kbd: "",
+          run: () => readerCurrentDoc && exportMarkdownContent(readerCurrentDoc.markdown, "pdf", readerExportBtn),
+        },
+        {
+          cat: "AI",
+          label: "Ask AI to refine or summarize this document",
+          kbd: "",
+          run: () => askChatAboutReaderDoc(),
+        },
+      ];
+
+      // Add every loaded publication template dynamically!
+      for (const tpl of readerTemplatesCache || []) {
+        cmds.push({
+          cat: "Template",
+          label: `Switch to ${tpl.name}`,
+          kbd: tpl.id === readerActiveTemplateId ? "Active" : "",
+          run: () => applyMarkdownTemplate(tpl.id, { applyDefaults: true }),
+        });
+      }
+
+      // Add Quick-Switcher items for Archived Pages & Local .md Files when searching
+      if (q.length >= 2) {
+        for (const p of archivePagesCache || []) {
+          cmds.push({
+            cat: "Open Archive",
+            label: p.title || p.source_ref,
+            kbd: (p.metadata && p.metadata.domain) || "vault",
+            run: () => openLocalReaderByDocId(p.id, { titleHint: p.title, urlHint: p.source_ref }),
+          });
+        }
+        for (const f of filesCache || []) {
+          if (/\.(md|markdown|txt)$/i.test(f.filename || "")) {
+            cmds.push({
+              cat: "Open File",
+              label: f.filename,
+              kbd: ".md",
+              run: () => openStoredFileInReader(f),
+            });
+          }
+        }
+      }
+
+      if (!q) return cmds;
+      return cmds.filter((c) => `${c.cat}: ${c.label} ${c.kbd}`.toLowerCase().includes(q));
+    }
+
+    function renderCommandPalette() {
+      cmdPaletteItems = buildCommandPaletteCommands(cmdPaletteInput.value);
+      if (cmdPaletteActiveIdx >= cmdPaletteItems.length) cmdPaletteActiveIdx = 0;
+      cmdPaletteList.innerHTML = "";
+      if (!cmdPaletteItems.length) {
+        cmdPaletteList.innerHTML = '<div class="cmd-palette-empty">No matching commands or notes.</div>';
+        return;
+      }
+      cmdPaletteItems.slice(0, 40).forEach((item, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `cmd-palette-item${idx === cmdPaletteActiveIdx ? " active" : ""}`;
+        btn.innerHTML =
+          `<span><span class="cmd-palette-cat">${escapeHtml(item.cat)}:</span> ${escapeHtml(item.label)}</span>` +
+          (item.kbd ? `<span class="cmd-palette-kbd">${escapeHtml(item.kbd)}</span>` : "");
+        btn.addEventListener("click", () => {
+          closeCommandPalette();
+          item.run();
+        });
+        cmdPaletteList.append(btn);
+      });
+      const activeEl = cmdPaletteList.querySelector(".cmd-palette-item.active");
+      if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
+    }
+
+    function openCommandPalette() {
+      if (readerPane.hidden) return;
+      readerTransformPopover.hidden = true;
+      readerStylePopover.hidden = true;
+      readerExportMenu.hidden = true;
+      cmdPaletteInput.value = "";
+      cmdPaletteActiveIdx = 0;
+      readerCommandPalette.hidden = false;
+      renderCommandPalette();
+      cmdPaletteInput.focus();
+    }
+
+    function closeCommandPalette() {
+      readerCommandPalette.hidden = true;
+    }
+
+    readerCmdPaletteBtn.addEventListener("click", openCommandPalette);
+    cmdPaletteClearBtn.addEventListener("click", () => {
+      if (cmdPaletteInput.value) {
+        cmdPaletteInput.value = "";
+        cmdPaletteActiveIdx = 0;
+        renderCommandPalette();
+        cmdPaletteInput.focus();
+      } else {
+        closeCommandPalette();
+      }
+    });
+    readerCommandPalette.addEventListener("click", (e) => {
+      if (e.target === readerCommandPalette) closeCommandPalette();
+    });
+    cmdPaletteInput.addEventListener("input", () => {
+      cmdPaletteActiveIdx = 0;
+      renderCommandPalette();
+    });
+    cmdPaletteInput.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (cmdPaletteItems.length) {
+          cmdPaletteActiveIdx = (cmdPaletteActiveIdx + 1) % Math.min(cmdPaletteItems.length, 40);
+          renderCommandPalette();
+        }
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (cmdPaletteItems.length) {
+          const len = Math.min(cmdPaletteItems.length, 40);
+          cmdPaletteActiveIdx = (cmdPaletteActiveIdx - 1 + len) % len;
+          renderCommandPalette();
+        }
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        const chosen = cmdPaletteItems[cmdPaletteActiveIdx];
+        if (chosen) {
+          closeCommandPalette();
+          chosen.run();
+        }
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        closeCommandPalette();
+      }
+    });
+
+    // ---------------- Interactive Task Checkboxes, [[WikiLinks]] & Inline Block Editing ----------------
+    function toggleTaskCheckboxInCurrentDoc(targetIdx) {
+      if (!readerCurrentDoc || readerCurrentDoc.embed_kind) return;
+      const lines = (readerCurrentDoc.markdown || "").split("\n");
+      let count = 0;
+      let changed = false;
+      for (let i = 0; i < lines.length; i++) {
+        const m = lines[i].match(/^(\s*[-*+]\s+\[)( |x|X)(\]\s+.*)$/);
+        if (m) {
+          if (count === targetIdx) {
+            const nextMark = m[2].toLowerCase() === "x" ? " " : "x";
+            lines[i] = `${m[1]}${nextMark}${m[3]}`;
+            changed = true;
+            break;
+          }
+          count += 1;
+        }
+      }
+      if (!changed) return;
+      const nextMd = lines.join("\n");
+      readerCurrentDoc.markdown = nextMd;
+      readerCurrentDoc.body_markdown = parseMarkdownFrontmatter(nextMd).body;
+      if (readerStudioOpen) readerMarkdownEditor.value = nextMd;
+      saveStudioDraftForKey(readerTabKey(readerCurrentDoc), nextMd);
+      renderReaderBodyOnly();
+      saveCurrentReaderMarkdownToFiles();
+    }
+
+    function openWikiLinkTarget(targetTitle) {
+      const needle = String(targetTitle || "").trim().toLowerCase();
+      if (!needle) return;
+      const pageHit = (archivePagesCache || []).find(
+        (p) => (p.title || "").trim().toLowerCase() === needle || (p.title || "").toLowerCase().includes(needle)
+      );
+      if (pageHit) {
+        openLocalReaderByDocId(pageHit.id, { titleHint: pageHit.title, urlHint: pageHit.source_ref });
+        return;
+      }
+      const fileHit = (filesCache || []).find((f) => {
+        const stem = (f.filename || "").replace(/\.(md|markdown|txt)$/i, "").toLowerCase();
+        return stem === needle || stem.includes(needle);
+      });
+      if (fileHit) {
+        openStoredFileInReader(fileHit);
+        return;
+      }
+      // Obsidian-style: if linked note doesn't exist yet, create it right away!
+      const today = new Date().toISOString().slice(0, 10);
+      const md = `---\ntitle: "${targetTitle.replace(/"/g, '\\"')}"\ndate: "${today}"\ncategory: "Notes"\n---\n\n# ${targetTitle}\n\n`;
+      openLocalStudioMarkdownDoc(md, {
+        filename: `${targetTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48) || "note"}.md`,
+        openStudio: true,
+        domain: "notes",
+      });
+    }
+
+    // ---------------- Direct WYSIWYG Inline Page Editing, Live Tag Triggers & Caret / Slash Menu ----------------
+    let pageSlashState = null; // { mode: "slash"|"wiki", textNode, startOffset, endOffset, items, activeIdx }
+    let pageInlineSyncTimer = null;
+    let pageAutoPersistTimer = null;
+
+    const PAGE_INLINE_SLASH_OPTIONS = [
+      { key: "h1", label: "Heading 1", desc: "# Title", kind: "block", tag: "h1" },
+      { key: "h2", label: "Heading 2", desc: "## Section", kind: "block", tag: "h2" },
+      { key: "h3", label: "Heading 3", desc: "### Subsection", kind: "block", tag: "h3" },
+      { key: "h4", label: "Heading 4", desc: "#### Sub-heading", kind: "block", tag: "h4" },
+      { key: "p", label: "Paragraph", desc: "Plain text", kind: "block", tag: "p" },
+      { key: "bullet", label: "Bullet List", desc: "- Item", kind: "list", ordered: false },
+      { key: "number", label: "Numbered List", desc: "1. Item", kind: "list", ordered: true },
+      { key: "task", label: "Task Checklist", desc: "- [ ] To-do", kind: "task" },
+      { key: "quote", label: "Pull-Quote / Blockquote", desc: "> Quote", kind: "block", tag: "blockquote" },
+      { key: "note", label: "Callout: Note", desc: "> [!NOTE]", kind: "callout", ctype: "note", title: "Note" },
+      { key: "tip", label: "Callout: Tip", desc: "> [!TIP]", kind: "callout", ctype: "tip", title: "Tip" },
+      { key: "important", label: "Callout: Important", desc: "> [!IMPORTANT]", kind: "callout", ctype: "important", title: "Important" },
+      { key: "warning", label: "Callout: Warning", desc: "> [!WARNING]", kind: "callout", ctype: "warning", title: "Warning" },
+      { key: "caution", label: "Callout: Caution", desc: "> [!CAUTION]", kind: "callout", ctype: "caution", title: "Caution" },
+      { key: "code", label: "Code Block", desc: "```code", kind: "code", lang: "code" },
+      { key: "table", label: "Table", desc: "| Col 1 | Col 2 |", kind: "table" },
+      { key: "hr", label: "Ornamental Divider", desc: "---", kind: "hr" },
+      { key: "sidenote", label: "Sidenote / Marginalia", desc: "[^note]", kind: "sidenote" },
+      { key: "image", label: "Image Figure", desc: "![Caption](url)", kind: "image" },
+      { key: "wikilink", label: "WikiLink [[Note]]", desc: "Link vault note", kind: "wikilink" },
+      { key: "bold", label: "Bold Text", desc: "**bold**", kind: "inline", html: "<strong>bold</strong>" },
+      { key: "italic", label: "Italic Text", desc: "*italic*", kind: "inline", html: "<em>italic</em>" },
+      { key: "highlight", label: "Highlight", desc: "==highlight==", kind: "inline", html: '<mark class="md-highlight">highlight</mark>' },
+      { key: "inlinecode", label: "Inline Code", desc: "`code`", kind: "inline", html: "<code>code</code>" },
+      { key: "date", label: "Today's Date", desc: "YYYY-MM-DD", kind: "date" },
+    ];
+
+    function closePageSlashMenu() {
+      pageSlashState = null;
+      readerPageSlashMenu.hidden = true;
+      readerPageSlashMenu.innerHTML = "";
+    }
+
+    function placeCaretInside(el, atEnd = true) {
+      if (!el) return;
+      const sel = window.getSelection();
+      if (!sel) return;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      range.collapse(!atEnd);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+
+    function placeCaretAfterNode(node) {
+      if (!node || !node.parentNode) return;
+      const sel = window.getSelection();
+      if (!sel) return;
+      const space = document.createTextNode("\u00A0");
+      if (node.nextSibling) node.parentNode.insertBefore(space, node.nextSibling);
+      else node.parentNode.appendChild(space);
+      const range = document.createRange();
+      range.setStart(space, 1);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+
+    function getActivePageBlock(node) {
+      let cur = node && node.nodeType === Node.TEXT_NODE ? node.parentNode : node;
+      while (cur && cur !== readerBody) {
+        if (
+          cur.parentNode === readerBody &&
+          /^(P|DIV|H1|H2|H3|H4|H5|BLOCKQUOTE|UL|OL|PRE)$/.test(cur.tagName)
+        ) {
+          return cur;
+        }
+        if (cur.tagName === "LI") return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    }
+
+    function serializeInlineDomToMd(node) {
+      if (!node) return "";
+      if (node.nodeType === Node.TEXT_NODE) {
+        return (node.nodeValue || "").replace(/\u00A0/g, " ");
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return "";
+      const tag = node.tagName;
+      if (tag === "BR") return "\n";
+      if (tag === "STRONG" || tag === "B") {
+        const inner = Array.from(node.childNodes).map(serializeInlineDomToMd).join("").trim();
+        return inner ? `**${inner}**` : "";
+      }
+      if (tag === "EM" || tag === "I") {
+        const inner = Array.from(node.childNodes).map(serializeInlineDomToMd).join("").trim();
+        return inner ? `*${inner}*` : "";
+      }
+      if (tag === "DEL" || tag === "S") {
+        const inner = Array.from(node.childNodes).map(serializeInlineDomToMd).join("").trim();
+        return inner ? `~~${inner}~~` : "";
+      }
+      if (tag === "MARK") {
+        const inner = Array.from(node.childNodes).map(serializeInlineDomToMd).join("").trim();
+        return node.classList.contains("md-highlight") ? (inner ? `==${inner}==` : "") : inner;
+      }
+      if (tag === "CODE") {
+        return `\`${(node.textContent || "").replace(/`/g, "")}\``;
+      }
+      if (tag === "A") {
+        if (node.dataset && node.dataset.wikilink) {
+          const target = node.dataset.wikilink;
+          const label = (node.textContent || "").trim();
+          return label && label !== target ? `[[${target}|${label}]]` : `[[${target}]]`;
+        }
+        const href = node.getAttribute("href") || "";
+        const clone = node.cloneNode(true);
+        clone.querySelectorAll(".md-ext-arrow").forEach((el) => el.remove());
+        const label = (clone.textContent || "").trim();
+        if (href && href !== "#" && label) return `[${label}](${href})`;
+        return label;
+      }
+      if (tag === "IMG") {
+        const src = node.getAttribute("src") || "";
+        const alt = node.getAttribute("alt") || "";
+        return src ? `![${alt}](${src})` : "";
+      }
+      if (tag === "SUP" && node.classList.contains("md-footnote-ref")) {
+        const m = (node.textContent || "").match(/\[([^\]]+)\]/);
+        return m ? `[^${m[1]}]` : (node.textContent || "");
+      }
+      if (node.classList && node.classList.contains("md-ext-arrow")) return "";
+      return Array.from(node.childNodes).map(serializeInlineDomToMd).join("");
+    }
+
+    function serializeReaderBodyToMarkdown() {
+      const blocks = [];
+      const collectedNotes = [];
+
+      const visitBlock = (el) => {
+        if (!el) return;
+        if (el.nodeType === Node.TEXT_NODE) {
+          const txt = (el.nodeValue || "").replace(/\u00A0/g, " ").trim();
+          if (txt) blocks.push(txt);
+          return;
+        }
+        if (el.nodeType !== Node.ELEMENT_NODE) return;
+        const tag = el.tagName;
+
+        if (/^H[1-5]$/.test(tag)) {
+          const lvl = Number(tag[1]);
+          const txt = Array.from(el.childNodes).map(serializeInlineDomToMd).join("").trim();
+          if (txt) blocks.push(`${"#".repeat(lvl)} ${txt}`);
+          return;
+        }
+        if (tag === "HR") {
+          blocks.push("---");
+          return;
+        }
+        if (tag === "BLOCKQUOTE") {
+          const txt = Array.from(el.childNodes).map(serializeInlineDomToMd).join("").trim();
+          if (txt) {
+            blocks.push(
+              txt
+                .split("\n")
+                .map((l) => `> ${l}`)
+                .join("\n")
+            );
+          }
+          return;
+        }
+        if (el.classList.contains("md-callout")) {
+          const typeClass = Array.from(el.classList).find((c) => c.startsWith("md-callout-") && c !== "md-callout");
+          const kind = (typeClass ? typeClass.replace("md-callout-", "") : "note").toUpperCase();
+          const titleEl = el.querySelector(".md-callout-title span:last-child");
+          const bodyEl = el.querySelector(".md-callout-body");
+          const titleTxt = titleEl ? titleEl.textContent.trim() : kind;
+          const bodyTxt = bodyEl ? Array.from(bodyEl.childNodes).map(serializeInlineDomToMd).join("").trim() : "";
+          const outLines = [`> [!${kind}] ${titleTxt}`];
+          if (bodyTxt) {
+            bodyTxt.split("\n").forEach((l) => outLines.push(`> ${l}`));
+          }
+          blocks.push(outLines.join("\n"));
+          return;
+        }
+        if (el.classList.contains("code-block")) {
+          const langEl = el.querySelector(".code-block-head span");
+          const codeEl = el.querySelector("pre code");
+          const lang = langEl && langEl.textContent !== "code" ? langEl.textContent.trim() : "";
+          const code = codeEl ? codeEl.textContent.replace(/\n$/, "") : "";
+          blocks.push(`\`\`\`${lang}\n${code}\n\`\`\``);
+          return;
+        }
+        if (el.classList.contains("table-wrap") || tag === "TABLE") {
+          const tbl = tag === "TABLE" ? el : el.querySelector("table");
+          if (!tbl) return;
+          const ths = Array.from(tbl.querySelectorAll("thead th")).map((th) =>
+            Array.from(th.childNodes).map(serializeInlineDomToMd).join("").trim().replace(/\|/g, "\\|")
+          );
+          const trs = Array.from(tbl.querySelectorAll("tbody tr")).map((tr) =>
+            Array.from(tr.querySelectorAll("td")).map((td) =>
+              Array.from(td.childNodes).map(serializeInlineDomToMd).join("").trim().replace(/\|/g, "\\|")
+            )
+          );
+          if (ths.length) {
+            const lines = [
+              `| ${ths.join(" | ")} |`,
+              `| ${ths.map(() => "---").join(" | ")} |`,
+              ...trs.map((r) => `| ${r.join(" | ")} |`),
+            ];
+            blocks.push(lines.join("\n"));
+          }
+          return;
+        }
+        if (tag === "FIGURE") {
+          const img = el.querySelector("img");
+          const cap = el.querySelector("figcaption");
+          const src = img ? img.getAttribute("src") || "" : "";
+          const alt = (cap ? cap.textContent : img ? img.getAttribute("alt") : "") || "";
+          if (src) blocks.push(`![${alt.trim()}](${src})`);
+          return;
+        }
+        if (tag === "UL" || tag === "OL") {
+          const isOrd = tag === "OL";
+          const lines = [];
+          let idx = 1;
+          for (const li of Array.from(el.children)) {
+            if (li.tagName !== "LI") continue;
+            if (li.classList.contains("md-task-item")) {
+              const cb = li.querySelector(".md-checkbox");
+              const checked = cb && cb.classList.contains("checked");
+              const textSpan = li.querySelector("span:last-child");
+              const txt = textSpan ? Array.from(textSpan.childNodes).map(serializeInlineDomToMd).join("").trim() : "";
+              lines.push(`- [${checked ? "x" : " "}] ${txt}`);
+            } else {
+              const txt = Array.from(li.childNodes).map(serializeInlineDomToMd).join("").trim();
+              if (txt) lines.push(isOrd ? `${idx++}. ${txt}` : `- ${txt}`);
+            }
+          }
+          if (lines.length) blocks.push(lines.join("\n"));
+          return;
+        }
+        if (tag === "ASIDE" && el.classList.contains("md-sidenote")) {
+          const strong = el.querySelector("strong");
+          const idM = strong ? strong.textContent.match(/\[([^\]]+)\]/) : null;
+          const noteId = idM ? idM[1] : String(collectedNotes.length + 1);
+          const clone = el.cloneNode(true);
+          const sEl = clone.querySelector("strong");
+          if (sEl) sEl.remove();
+          const noteBody = Array.from(clone.childNodes).map(serializeInlineDomToMd).join("").trim();
+          if (noteBody) collectedNotes.push(`[^${noteId}]: ${noteBody}`);
+          return;
+        }
+        if (tag === "SECTION" && el.classList.contains("md-footnotes-block")) {
+          el.querySelectorAll("li").forEach((li) => {
+            const strong = li.querySelector("strong");
+            const idM = strong ? strong.textContent.match(/\[([^\]]+)\]/) : null;
+            const noteId = idM ? idM[1] : String(collectedNotes.length + 1);
+            const clone = li.cloneNode(true);
+            const sEl = clone.querySelector("strong");
+            if (sEl) sEl.remove();
+            const noteBody = Array.from(clone.childNodes).map(serializeInlineDomToMd).join("").trim();
+            if (noteBody) collectedNotes.push(`[^${noteId}]: ${noteBody}`);
+          });
+          return;
+        }
+        if (tag === "P" || tag === "DIV") {
+          const txt = Array.from(el.childNodes).map(serializeInlineDomToMd).join("").trim();
+          if (txt) blocks.push(txt);
+        }
+      };
+
+      Array.from(readerBody.childNodes).forEach(visitBlock);
+      if (collectedNotes.length) blocks.push(collectedNotes.join("\n"));
+
+      // Preserve original YAML frontmatter and any auto-hidden leading # Title header
+      const origRaw = (readerCurrentDoc && readerCurrentDoc.markdown) || "";
+      const fmMatch = origRaw.match(/^(---\s*\n[\s\S]*?\n---\s*\n+)/);
+      const fmPrefix = fmMatch ? fmMatch[1] : "";
+      const h1Prefix =
+        readerCurrentDoc && readerCurrentDoc._strippedLeadingH1
+          ? `${readerCurrentDoc._strippedLeadingH1}\n\n`
+          : "";
+      return `${fmPrefix}${h1Prefix}${blocks.join("\n\n").trim()}\n`;
+    }
+
+    function syncInlinePageEditsToDoc({ saveNow = false } = {}) {
+      if (!readerCurrentDoc || readerRawMode || readerCurrentDoc.embed_kind) return;
+      const nextMd = serializeReaderBodyToMarkdown();
+      readerCurrentDoc.markdown = nextMd;
+      const parsed = parseMarkdownFrontmatter(nextMd);
+      readerCurrentDoc.body_markdown = parsed.body;
+      const words = parsed.body.trim() ? parsed.body.trim().split(/\s+/).length : 0;
+      readerCurrentDoc.word_count = words;
+      readerCurrentDoc.reading_time_minutes = Math.max(1, Math.round(words / 220));
+      readerWordCount.textContent = `${readerCurrentDoc.reading_time_minutes} min · ${words.toLocaleString()} words`;
+      if (readerStudioOpen && document.activeElement !== readerMarkdownEditor) {
+        readerMarkdownEditor.value = nextMd;
+      }
+      saveStudioDraftForKey(readerTabKey(readerCurrentDoc), nextMd);
+      readerDraftBadge.textContent = "Saved locally";
+
+      if (pageAutoPersistTimer) clearTimeout(pageAutoPersistTimer);
+      if (saveNow) {
+        saveCurrentReaderMarkdownToFiles({ silent: true });
+      } else {
+        pageAutoPersistTimer = setTimeout(() => {
+          pageAutoPersistTimer = null;
+          if (readerCurrentDoc && !readerCurrentDoc.embed_kind) {
+            saveCurrentReaderMarkdownToFiles({ silent: true });
+          }
+        }, 1600);
+      }
+    }
+
+    function scheduleInlinePageSync() {
+      if (pageInlineSyncTimer) clearTimeout(pageInlineSyncTimer);
+      pageInlineSyncTimer = setTimeout(() => {
+        pageInlineSyncTimer = null;
+        syncInlinePageEditsToDoc({ saveNow: false });
+      }, 180);
+    }
+
+    function tryApplyLiveInlineMarkdownTag(textNode, caretOffset) {
+      if (!textNode || textNode.nodeType !== Node.TEXT_NODE) return false;
+      const text = textNode.nodeValue || "";
+      const before = text.slice(0, caretOffset);
+      const after = text.slice(caretOffset);
+
+      const patterns = [
+        { re: /\*\*([^*\n]+)\*\*$/, build: (m) => { const el = document.createElement("strong"); el.textContent = m[1]; return el; } },
+        { re: /(?:^|[^*])\*([^*\n]+)\*$/, offsetLead: true, build: (m) => { const el = document.createElement("em"); el.textContent = m[1]; return el; } },
+        { re: /==([^=\n]+)==$/, build: (m) => { const el = document.createElement("mark"); el.className = "md-highlight"; el.textContent = m[1]; return el; } },
+        { re: /~~([^~\n]+)~~$/, build: (m) => { const el = document.createElement("del"); el.textContent = m[1]; return el; } },
+        { re: /`([^`\n]+)`$/, build: (m) => { const el = document.createElement("code"); el.textContent = m[1]; return el; } },
+        {
+          re: /\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]$/,
+          build: (m) => {
+            const a = document.createElement("a");
+            a.className = "md-wikilink";
+            a.href = "#";
+            a.dataset.wikilink = m[1].trim();
+            a.textContent = (m[2] || m[1]).trim();
+            return a;
+          },
+        },
+        {
+          re: /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)$/,
+          build: (m) => {
+            const a = document.createElement("a");
+            a.className = "md-ext-link";
+            a.href = safeUrl(m[2]);
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.innerHTML = `${escapeHtml(m[1])}<span class="md-ext-arrow" aria-hidden="true">↗</span>`;
+            return a;
+          },
+        },
+      ];
+
+      for (const pat of patterns) {
+        const m = before.match(pat.re);
+        if (!m) continue;
+        const matchText = pat.offsetLead && m[0].length > m[1].length + 2 ? m[0].slice(1) : m[0];
+        const prefixText = before.slice(0, before.length - matchText.length);
+        const newEl = pat.build(m);
+        const parent = textNode.parentNode;
+        if (!parent) return false;
+        const frag = document.createDocumentFragment();
+        if (prefixText) frag.appendChild(document.createTextNode(prefixText));
+        frag.appendChild(newEl);
+        const trail = document.createTextNode(after || "\u00A0");
+        frag.appendChild(trail);
+        parent.replaceChild(frag, textNode);
+        const sel = window.getSelection();
+        if (sel) {
+          const r = document.createRange();
+          r.setStart(trail, after ? 0 : 1);
+          r.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(r);
+        }
+        return true;
+      }
+      return false;
+    }
+
+    function tryApplyLiveBlockMarkdownTag(textNode, caretOffset) {
+      const block = getActivePageBlock(textNode);
+      if (!block || block.tagName === "PRE" || block.closest(".code-block")) return false;
+      const fullText = (block.textContent || "").replace(/\u00A0/g, " ");
+
+      // Heading triggers (# , ## , ### , #### )
+      const hM = fullText.match(/^(#{1,4})\s(.*)$/);
+      if (hM && block.tagName !== `H${hM[1].length}`) {
+        const h = document.createElement(`h${hM[1].length}`);
+        h.textContent = hM[2] || "";
+        if (!h.textContent) h.innerHTML = "<br>";
+        block.replaceWith(h);
+        placeCaretInside(h, true);
+        return true;
+      }
+
+      // Callout triggers ([!NOTE] , [!TIP] , [!WARNING] , [!IMPORTANT] , [!CAUTION] )
+      const callM = fullText.match(/^(?:>\s*)?\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|INFO)\]\s(.*)$/i);
+      if (callM) {
+        const kind = callM[1].toLowerCase();
+        const icons = { note: "ℹ", info: "ℹ", tip: "✦", important: "◆", warning: "⚠", caution: "⛔" };
+        const cls = kind === "info" ? "md-callout-note" : `md-callout-${kind}`;
+        const box = document.createElement("div");
+        box.className = `md-callout ${cls}`;
+        box.innerHTML =
+          `<div class="md-callout-title"><span>${icons[kind] || "ℹ"}</span><span>${escapeHtml(kind.charAt(0).toUpperCase() + kind.slice(1))}</span></div>` +
+          `<div class="md-callout-body">${callM[2] ? escapeHtml(callM[2]) : "<br>"}</div>`;
+        block.replaceWith(box);
+        placeCaretInside(box.querySelector(".md-callout-body"), true);
+        return true;
+      }
+
+      // Blockquote trigger (> )
+      const qM = fullText.match(/^>\s(.*)$/);
+      if (qM && block.tagName !== "BLOCKQUOTE") {
+        const bq = document.createElement("blockquote");
+        bq.textContent = qM[1] || "";
+        if (!bq.textContent) bq.innerHTML = "<br>";
+        block.replaceWith(bq);
+        placeCaretInside(bq, true);
+        return true;
+      }
+
+      // Task list trigger (- [ ]  or [] )
+      const tM = fullText.match(/^(?:[-*+]\s+\[( |x|X)\]|\[ \])\s(.*)$/);
+      if (tM) {
+        const checked = (tM[1] || " ").toLowerCase() === "x";
+        const ul = document.createElement("ul");
+        ul.className = "md-task-list";
+        const nextIdx = readerBody.querySelectorAll("[data-task-idx]").length;
+        ul.innerHTML =
+          `<li class="md-task-item${checked ? " is-done" : ""}">` +
+            `<span class="md-checkbox interactive${checked ? " checked" : ""}" role="checkbox" aria-checked="${checked ? "true" : "false"}" data-task-idx="${nextIdx}" contenteditable="false">${checked ? "✓" : ""}</span>` +
+            `<span>${tM[2] ? escapeHtml(tM[2]) : "<br>"}</span>` +
+          `</li>`;
+        block.replaceWith(ul);
+        placeCaretInside(ul.querySelector("span:last-child"), true);
+        return true;
+      }
+
+      // Bullet list trigger (-  or * )
+      const ulM = fullText.match(/^[-*]\s(.*)$/);
+      if (ulM && block.tagName !== "LI") {
+        const ul = document.createElement("ul");
+        const li = document.createElement("li");
+        li.textContent = ulM[1] || "";
+        if (!li.textContent) li.innerHTML = "<br>";
+        ul.appendChild(li);
+        block.replaceWith(ul);
+        placeCaretInside(li, true);
+        return true;
+      }
+
+      // Numbered list trigger (1. )
+      const olM = fullText.match(/^1\.\s(.*)$/);
+      if (olM && block.tagName !== "LI") {
+        const ol = document.createElement("ol");
+        const li = document.createElement("li");
+        li.textContent = olM[1] || "";
+        if (!li.textContent) li.innerHTML = "<br>";
+        ol.appendChild(li);
+        block.replaceWith(ol);
+        placeCaretInside(li, true);
+        return true;
+      }
+
+      // Ornamental divider trigger (--- )
+      if (/^---\s$/.test(fullText)) {
+        const hr = document.createElement("hr");
+        const p = document.createElement("p");
+        p.innerHTML = "<br>";
+        block.replaceWith(hr, p);
+        placeCaretInside(p, false);
+        return true;
+      }
+
+      // Fenced code block trigger (```lang )
+      const codeM = fullText.match(/^```([a-zA-Z0-9_+-]*)\s$/);
+      if (codeM) {
+        const lang = codeM[1] || "code";
+        const wrap = document.createElement("div");
+        wrap.className = "code-block";
+        wrap.innerHTML =
+          `<div class="code-block-head" contenteditable="false"><span>${escapeHtml(lang)}</span></div>` +
+          `<pre><code><br></code></pre>`;
+        block.replaceWith(wrap);
+        placeCaretInside(wrap.querySelector("code"), false);
+        return true;
+      }
+
+      return false;
+    }
+
+    function positionPageSlashMenuAtCaret() {
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return;
+      const range = sel.getRangeAt(0).cloneRange();
+      range.collapse(true);
+      let rect = range.getBoundingClientRect();
+      if (!rect || (rect.width === 0 && rect.height === 0 && rect.top === 0)) {
+        const blk = getActivePageBlock(sel.anchorNode);
+        if (blk) rect = blk.getBoundingClientRect();
+      }
+      if (!rect) return;
+      const wrapRect = readerPreviewWrap.getBoundingClientRect();
+      let top = rect.bottom - wrapRect.top + 6;
+      let left = rect.left - wrapRect.left;
+      const menuH = 290;
+      if (top + menuH > wrapRect.height && rect.top - wrapRect.top > menuH) {
+        top = Math.max(8, rect.top - wrapRect.top - menuH - 6);
+      }
+      left = Math.max(12, Math.min(left, Math.max(12, wrapRect.width - 304)));
+      readerPageSlashMenu.style.top = `${top}px`;
+      readerPageSlashMenu.style.left = `${left}px`;
+    }
+
+    function applyPageSlashChoice(idx) {
+      if (!pageSlashState || !pageSlashState.items.length) return;
+      const chosen = pageSlashState.items[idx] || pageSlashState.items[0];
+      const { mode, textNode, startOffset, endOffset } = pageSlashState;
+      closePageSlashMenu();
+
+      if (!textNode || !textNode.parentNode) return;
+      // Strip the /query or [[query from the text node cleanly
+      const raw = textNode.nodeValue || "";
+      const before = raw.slice(0, startOffset);
+      const after = raw.slice(endOffset);
+      textNode.nodeValue = before + after;
+      const sel = window.getSelection();
+      if (sel) {
+        const r = document.createRange();
+        r.setStart(textNode, before.length);
+        r.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      }
+
+      if (mode === "wiki") {
+        const a = document.createElement("a");
+        a.className = "md-wikilink";
+        a.href = "#";
+        a.dataset.wikilink = chosen.title;
+        a.textContent = chosen.title;
+        const r = sel.getRangeAt(0);
+        r.insertNode(a);
+        placeCaretAfterNode(a);
+        scheduleInlinePageSync();
+        return;
+      }
+
+      const block = getActivePageBlock(textNode);
+      const remaining = block ? (block.textContent || "").replace(/\u00A0/g, " ").trim() : "";
+
+      if (chosen.kind === "block" && block) {
+        const el = document.createElement(chosen.tag);
+        el.textContent = remaining || "";
+        if (!el.textContent) el.innerHTML = "<br>";
+        block.replaceWith(el);
+        placeCaretInside(el, true);
+      } else if (chosen.kind === "list" && block) {
+        const list = document.createElement(chosen.ordered ? "ol" : "ul");
+        const li = document.createElement("li");
+        li.textContent = remaining || "";
+        if (!li.textContent) li.innerHTML = "<br>";
+        list.appendChild(li);
+        block.replaceWith(list);
+        placeCaretInside(li, true);
+      } else if (chosen.kind === "task" && block) {
+        const ul = document.createElement("ul");
+        ul.className = "md-task-list";
+        const nextIdx = readerBody.querySelectorAll("[data-task-idx]").length;
+        ul.innerHTML =
+          `<li class="md-task-item">` +
+            `<span class="md-checkbox interactive" role="checkbox" aria-checked="false" data-task-idx="${nextIdx}" contenteditable="false"></span>` +
+            `<span>${remaining ? escapeHtml(remaining) : "<br>"}</span>` +
+          `</li>`;
+        block.replaceWith(ul);
+        placeCaretInside(ul.querySelector("span:last-child"), true);
+      } else if (chosen.kind === "callout" && block) {
+        const icons = { note: "ℹ", tip: "✦", important: "◆", warning: "⚠", caution: "⛔" };
+        const box = document.createElement("div");
+        box.className = `md-callout md-callout-${chosen.ctype}`;
+        box.innerHTML =
+          `<div class="md-callout-title"><span>${icons[chosen.ctype] || "ℹ"}</span><span>${escapeHtml(chosen.title)}</span></div>` +
+          `<div class="md-callout-body">${remaining ? escapeHtml(remaining) : "<br>"}</div>`;
+        block.replaceWith(box);
+        placeCaretInside(box.querySelector(".md-callout-body"), true);
+      } else if (chosen.kind === "code" && block) {
+        const wrap = document.createElement("div");
+        wrap.className = "code-block";
+        wrap.innerHTML =
+          `<div class="code-block-head" contenteditable="false"><span>${escapeHtml(chosen.lang || "code")}</span></div>` +
+          `<pre><code>${remaining ? escapeHtml(remaining) : "<br>"}</code></pre>`;
+        block.replaceWith(wrap);
+        placeCaretInside(wrap.querySelector("code"), true);
+      } else if (chosen.kind === "table" && block) {
+        const wrap = document.createElement("div");
+        wrap.className = "table-wrap";
+        wrap.innerHTML =
+          `<table><thead><tr><th>Column 1</th><th>Column 2</th></tr></thead>` +
+          `<tbody><tr><td>Value 1</td><td>Value 2</td></tr></tbody></table>`;
+        const nextP = document.createElement("p");
+        nextP.innerHTML = "<br>";
+        block.replaceWith(wrap, nextP);
+        placeCaretInside(wrap.querySelector("th"), true);
+      } else if (chosen.kind === "hr" && block) {
+        const hr = document.createElement("hr");
+        const p = document.createElement("p");
+        p.innerHTML = remaining ? escapeHtml(remaining) : "<br>";
+        block.replaceWith(hr, p);
+        placeCaretInside(p, true);
+      } else if (chosen.kind === "sidenote" && block) {
+        const noteNum = readerBody.querySelectorAll(".md-sidenote").length + 1;
+        const sup = document.createElement("sup");
+        sup.className = "md-footnote-ref";
+        sup.textContent = `[${noteNum}]`;
+        const r = sel.getRangeAt(0);
+        r.insertNode(sup);
+        const aside = document.createElement("aside");
+        aside.className = "md-sidenote";
+        aside.innerHTML = `<strong>[${noteNum}]</strong> Sidenote text`;
+        block.insertAdjacentElement("afterend", aside);
+        placeCaretInside(aside, true);
+      } else if (chosen.kind === "image" && block) {
+        const url = window.prompt("Image URL (https://…):", "https://");
+        if (url && safeUrl(url) !== "#") {
+          const fig = document.createElement("figure");
+          fig.className = "md-figure";
+          fig.innerHTML =
+            `<img src="${escapeHtml(safeUrl(url))}" alt="Figure" loading="lazy" referrerpolicy="no-referrer">` +
+            `<figcaption>Image caption</figcaption>`;
+          block.replaceWith(fig);
+          placeCaretInside(fig.querySelector("figcaption"), true);
+        }
+      } else if (chosen.kind === "wikilink") {
+        const r = sel.getRangeAt(0);
+        const tn = document.createTextNode("[[");
+        r.insertNode(tn);
+        r.setStart(tn, 2);
+        r.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(r);
+        detectPageSlashOrWikiTrigger();
+        return;
+      } else if (chosen.kind === "inline") {
+        const tmp = document.createElement("span");
+        tmp.innerHTML = chosen.html;
+        const el = tmp.firstChild;
+        if (el) {
+          const r = sel.getRangeAt(0);
+          r.insertNode(el);
+          placeCaretInside(el, true);
+        }
+      } else if (chosen.kind === "date") {
+        const tn = document.createTextNode(new Date().toISOString().slice(0, 10));
+        const r = sel.getRangeAt(0);
+        r.insertNode(tn);
+        placeCaretAfterNode(tn);
+      }
+
+      scheduleInlinePageSync();
+    }
+
+    function renderPageSlashMenu() {
+      if (!pageSlashState || !pageSlashState.items.length) {
+        closePageSlashMenu();
+        return;
+      }
+      const { mode, items, activeIdx } = pageSlashState;
+      readerPageSlashMenu.innerHTML = "";
+      const head = document.createElement("div");
+      head.className = "reader-slash-head";
+      head.innerHTML =
+        `<span>${mode === "wiki" ? "Link Note / Archive" : "Insert Markdown Tag"}</span>` +
+        `<span>↑↓ · Enter</span>`;
+      readerPageSlashMenu.append(head);
+
+      items.forEach((item, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `reader-slash-item${idx === activeIdx ? " active" : ""}`;
+        btn.innerHTML =
+          `<span>${escapeHtml(mode === "wiki" ? item.title : item.label)}</span>` +
+          `<span class="reader-slash-desc">${escapeHtml(mode === "wiki" ? item.meta : item.desc)}</span>`;
+        btn.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          applyPageSlashChoice(idx);
+        });
+        readerPageSlashMenu.append(btn);
+      });
+
+      readerPageSlashMenu.hidden = false;
+      positionPageSlashMenuAtCaret();
+      const activeEl = readerPageSlashMenu.querySelector(".reader-slash-item.active");
+      if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
+    }
+
+    function detectPageSlashOrWikiTrigger() {
+      if (!readerCurrentDoc || readerRawMode || readerCurrentDoc.embed_kind) {
+        closePageSlashMenu();
+        return;
+      }
+      const sel = window.getSelection();
+      if (!sel || !sel.isCollapsed || !sel.rangeCount) {
+        closePageSlashMenu();
+        return;
+      }
+      const node = sel.anchorNode;
+      if (!node || node.nodeType !== Node.TEXT_NODE || !readerBody.contains(node)) {
+        closePageSlashMenu();
+        return;
+      }
+      const offset = sel.anchorOffset;
+      const before = (node.nodeValue || "").slice(0, offset).replace(/\u00A0/g, " ");
+
+      // 1. Check [[WikiLink]] trigger directly on page
+      const wikiM = before.match(/\[\[([^\]\n]*)$/);
+      if (wikiM) {
+        const q = wikiM[1].trim().toLowerCase();
+        const startOffset = offset - wikiM[0].length;
+        const candidates = [];
+        for (const p of archivePagesCache || []) {
+          candidates.push({
+            title: p.title || p.source_ref,
+            meta: (p.metadata && p.metadata.domain) || "archive",
+          });
+        }
+        for (const f of filesCache || []) {
+          if (/\.(md|markdown|txt)$/i.test(f.filename || "")) {
+            candidates.push({ title: f.filename.replace(/\.(md|markdown|txt)$/i, ""), meta: "files" });
+          }
+        }
+        const filtered = candidates
+          .filter((c) => !q || c.title.toLowerCase().includes(q) || c.meta.toLowerCase().includes(q))
+          .slice(0, 10);
+        if (!filtered.length && q) {
+          filtered.push({ title: wikiM[1].trim(), meta: "create note" });
+        }
+        pageSlashState = { mode: "wiki", textNode: node, startOffset, endOffset: offset, items: filtered, activeIdx: 0 };
+        renderPageSlashMenu();
+        return;
+      }
+
+      // 2. Check /slash command trigger (at line start or after space)
+      const slashM = before.match(/(?:^|\s)(\/([a-z0-9_-]*))$/i);
+      if (slashM) {
+        const q = (slashM[2] || "").toLowerCase();
+        const startOffset = offset - slashM[1].length;
+        const filtered = PAGE_INLINE_SLASH_OPTIONS.filter(
+          (o) => !q || o.key.includes(q) || o.label.toLowerCase().includes(q) || o.desc.toLowerCase().includes(q)
+        );
+        if (filtered.length) {
+          pageSlashState = { mode: "slash", textNode: node, startOffset, endOffset: offset, items: filtered, activeIdx: 0 };
+          renderPageSlashMenu();
+          return;
+        }
+      }
+
+      closePageSlashMenu();
+    }
+
+    readerBody.addEventListener("input", () => {
+      if (!readerCurrentDoc || readerRawMode || readerCurrentDoc.embed_kind) return;
+      const sel = window.getSelection();
+      if (sel && sel.isCollapsed && sel.anchorNode && sel.anchorNode.nodeType === Node.TEXT_NODE) {
+        const transformedBlock = tryApplyLiveBlockMarkdownTag(sel.anchorNode, sel.anchorOffset);
+        if (!transformedBlock) {
+          tryApplyLiveInlineMarkdownTag(sel.anchorNode, sel.anchorOffset);
+        }
+      }
+      detectPageSlashOrWikiTrigger();
+      scheduleInlinePageSync();
+    });
+
+    readerBody.addEventListener("keydown", (e) => {
+      if (!readerCurrentDoc || readerRawMode || readerCurrentDoc.embed_kind) return;
+
+      // Navigate caret-anchored / slash menu or [[ wikilink menu
+      if (pageSlashState && !readerPageSlashMenu.hidden) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          pageSlashState.activeIdx = (pageSlashState.activeIdx + 1) % pageSlashState.items.length;
+          renderPageSlashMenu();
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          pageSlashState.activeIdx =
+            (pageSlashState.activeIdx - 1 + pageSlashState.items.length) % pageSlashState.items.length;
+          renderPageSlashMenu();
+          return;
+        }
+        if (e.key === "Enter" || e.key === "Tab") {
+          e.preventDefault();
+          applyPageSlashChoice(pageSlashState.activeIdx);
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          closePageSlashMenu();
+          return;
+        }
+      }
+
+      // Keyboard formatting & save shortcuts directly on the page
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        syncInlinePageEditsToDoc({ saveNow: true });
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        document.execCommand("bold");
+        scheduleInlinePageSync();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i") {
+        e.preventDefault();
+        document.execCommand("italic");
+        scheduleInlinePageSync();
+        return;
+      }
+
+      // Backspace at start of Heading or Blockquote cleanly converts back to a normal paragraph
+      if (e.key === "Backspace") {
+        const sel = window.getSelection();
+        if (sel && sel.isCollapsed && sel.anchorOffset === 0) {
+          const block = getActivePageBlock(sel.anchorNode);
+          if (block && /^(H1|H2|H3|H4|BLOCKQUOTE)$/.test(block.tagName)) {
+            const range = sel.getRangeAt(0);
+            const preRange = document.createRange();
+            preRange.selectNodeContents(block);
+            preRange.setEnd(range.startContainer, range.startOffset);
+            if (preRange.toString().length === 0) {
+              e.preventDefault();
+              const p = document.createElement("p");
+              p.innerHTML = block.innerHTML || "<br>";
+              block.replaceWith(p);
+              placeCaretInside(p, false);
+              scheduleInlinePageSync();
+            }
+          }
+        }
+      }
+    });
+
+    readerBody.addEventListener("blur", () => {
+      setTimeout(() => {
+        if (document.activeElement !== readerBody && !readerPageSlashMenu.contains(document.activeElement)) {
+          closePageSlashMenu();
+        }
+      }, 150);
+    });
     readerImportMdBtn.addEventListener("click", () => readerMdFileInput.click());
     readerMdFileInput.addEventListener("change", async () => {
       const f = readerMdFileInput.files && readerMdFileInput.files[0];
@@ -12004,8 +14395,7 @@ Switching between **The Broadsheet**, **The Penguin Classic**, **The Editorial M
       readerDropOverlay.hidden = true;
       const files = e.dataTransfer && e.dataTransfer.files;
       if (!files || !files.length) return;
-      const mdFile = Array.from(files).find((f) => /\.(md|markdown|txt)$/i.test(f.name || "")) || files[0];
-      if (mdFile) await handleImportedMarkdownFile(mdFile);
+      await handleImportedMarkdownFile(files[0]);
     });
 
     // Paper tone, grain texture, full-width, theme dark mode, and typography sliders
@@ -12178,6 +14568,18 @@ Switching between **The Broadsheet**, **The Penguin Classic**, **The Editorial M
     });
 
     readerBody.addEventListener("click", async (e) => {
+      const taskBox = e.target.closest("[data-task-idx]");
+      if (taskBox) {
+        e.preventDefault();
+        toggleTaskCheckboxInCurrentDoc(Number(taskBox.getAttribute("data-task-idx")));
+        return;
+      }
+      const wiki = e.target.closest("[data-wikilink]");
+      if (wiki) {
+        e.preventDefault();
+        openWikiLinkTarget(wiki.getAttribute("data-wikilink"));
+        return;
+      }
       const btn = e.target.closest("[data-copy-code]");
       if (btn) {
         try {
@@ -12347,6 +14749,12 @@ Switching between **The Broadsheet**, **The Penguin Classic**, **The Editorial M
 
         const ctrls = document.createElement("div");
         ctrls.className = "panel-row-controls";
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "btn-sm primary";
+        openBtn.textContent = "Open";
+        openBtn.title = "View or edit this file in the native reader";
+        openBtn.addEventListener("click", () => openStoredFileInReader(f));
         const attachBtn = document.createElement("button");
         attachBtn.type = "button";
         attachBtn.className = "btn-sm";
@@ -12360,7 +14768,7 @@ Switching between **The Broadsheet**, **The Penguin Classic**, **The Editorial M
           promptInput.focus();
         });
         const dl = document.createElement("a");
-        dl.className = "btn-sm primary";
+        dl.className = "btn-sm";
         dl.style.textDecoration = "none";
         dl.href = f.download_url;
         dl.download = f.filename;
@@ -12376,7 +14784,7 @@ Switching between **The Broadsheet**, **The Penguin Classic**, **The Editorial M
             renderFilesDialog();
           }
         });
-        ctrls.append(attachBtn, dl, del);
+        ctrls.append(openBtn, attachBtn, dl, del);
         row.append(info, ctrls);
         filesDialogBody.append(row);
       }
@@ -12386,6 +14794,10 @@ Switching between **The Broadsheet**, **The Penguin Classic**, **The Editorial M
       await loadFilesList();
       renderFilesDialog();
       filesDialog.showModal();
+    });
+    filesNewMdBtn.addEventListener("click", () => {
+      filesDialog.close();
+      createStarterStudioNote();
     });
     filesUploadQuickBtn.addEventListener("click", () => {
       filesDialog.close();
@@ -12483,6 +14895,39 @@ Switching between **The Broadsheet**, **The Penguin Classic**, **The Editorial M
     stopBtn.addEventListener("click", stopActiveRun);
 
     window.addEventListener("keydown", (e) => {
+      // Obsidian-style Markdown Reader shortcuts when Reader is open
+      if (!readerPane.hidden && (e.ctrlKey || e.metaKey)) {
+        const keyLower = e.key.toLowerCase();
+        if (keyLower === "p") {
+          e.preventDefault();
+          if (readerCommandPalette.hidden) openCommandPalette();
+          else closeCommandPalette();
+          return;
+        }
+        if (keyLower === "e") {
+          e.preventDefault();
+          setReaderStudioOpen(!readerStudioOpen);
+          return;
+        }
+        if (e.key === "\\") {
+          e.preventDefault();
+          if (!readerFullPage) setReaderFullPage(true);
+          readerVaultOpen = !readerVaultOpen;
+          syncReaderRailsAndFullscreen();
+          return;
+        }
+        if (e.shiftKey && keyLower === "d") {
+          e.preventDefault();
+          toggleReaderThemeDarkMode();
+          return;
+        }
+        if (keyLower === "s" && readerFullPage && document.activeElement !== promptInput) {
+          e.preventDefault();
+          saveCurrentReaderMarkdownToFiles();
+          return;
+        }
+      }
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         startNewChat();
@@ -12495,6 +14940,18 @@ Switching between **The Broadsheet**, **The Penguin Classic**, **The Editorial M
         if (skillsDialog.open) skillsDialog.close();
         else openSkillsModal("library");
       } else if (e.key === "Escape") {
+        if (!readerCommandPalette.hidden) {
+          closeCommandPalette();
+          return;
+        }
+        if (slashMenuState && !readerSlashMenu.hidden) {
+          closeEditorSlashMenu();
+          return;
+        }
+        if (pageSlashState && !readerPageSlashMenu.hidden) {
+          closePageSlashMenu();
+          return;
+        }
         if (pendingDeleteConvId) {
           pendingDeleteConvId = null;
           renderConversationList(conversationsCache);

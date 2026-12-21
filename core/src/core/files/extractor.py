@@ -120,37 +120,109 @@ def _rows_to_markdown_table(rows: list[list[object]], *, max_rows: int = 80) -> 
     return "\n".join(lines)
 
 
+def _docx_paragraph_to_markdown(p: object) -> str:
+    """Convert a python-docx Paragraph into clean Markdown preserving inline bold/italic."""
+    from docx.text.paragraph import Paragraph
+
+    if not isinstance(p, Paragraph):
+        return ""
+    raw_txt = p.text.strip()
+    if not raw_txt:
+        return ""
+
+    # Preserve inline bold/italic runs when present without producing noisy markers
+    parts: list[str] = []
+    for run in p.runs:
+        rt = run.text
+        if not rt:
+            continue
+        stripped = rt.strip()
+        if not stripped:
+            parts.append(rt)
+            continue
+        lead = rt[: len(rt) - len(rt.lstrip())]
+        trail = rt[len(rt.rstrip()) :]
+        if run.bold and run.italic:
+            parts.append(f"{lead}***{stripped}***{trail}")
+        elif run.bold:
+            parts.append(f"{lead}**{stripped}**{trail}")
+        elif run.italic:
+            parts.append(f"{lead}*{stripped}*{trail}")
+        else:
+            parts.append(rt)
+    inline_txt = "".join(parts).strip() or raw_txt
+
+    style_name = (p.style.name if p.style else "").lower()
+    p_pr = p._p.pPr
+    has_num_pr = (
+        p_pr is not None
+        and p_pr.find("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}numPr")
+        is not None
+    )
+
+    if style_name.startswith("heading 1") or style_name == "title":
+        return f"# {raw_txt}"
+    if style_name.startswith("heading 2") or style_name == "subtitle":
+        return f"## {raw_txt}"
+    if style_name.startswith("heading 3"):
+        return f"### {raw_txt}"
+    if style_name.startswith("heading 4"):
+        return f"#### {raw_txt}"
+    if "quote" in style_name:
+        return f"> {inline_txt}"
+    if has_num_pr or "list" in style_name or "bullet" in style_name:
+        return f"- {inline_txt}"
+    return inline_txt
+
+
 def _extract_docx(raw: bytes) -> tuple[str, str]:
     from docx import Document
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
 
     doc = Document(io.BytesIO(raw))
     blocks: list[str] = []
     para_count = 0
-    for p in doc.paragraphs:
-        txt = p.text.strip()
-        if not txt:
-            continue
-        para_count += 1
-        style_name = (p.style.name if p.style else "").lower()
-        if style_name.startswith("heading 1") or style_name == "title":
-            blocks.append(f"# {txt}")
-        elif style_name.startswith("heading 2"):
-            blocks.append(f"## {txt}")
-        elif style_name.startswith("heading 3"):
-            blocks.append(f"### {txt}")
-        elif "list" in style_name or "bullet" in style_name:
-            blocks.append(f"- {txt}")
+    table_count = 0
+
+    # Walk body children in true document order (preserving interleaved paragraphs & tables)
+    body = doc.element.body
+    for child in body.iterchildren():
+        tag = child.tag.rsplit("}", 1)[-1]
+        if tag == "p":
+            para = Paragraph(child, doc)
+            md_line = _docx_paragraph_to_markdown(para)
+            if md_line:
+                para_count += 1
+                blocks.append(md_line)
+        elif tag == "tbl":
+            tbl = Table(child, doc)
+            table_count += 1
+            rows = [[cell.text.strip() for cell in row.cells] for row in tbl.rows]
+            md_tbl = _rows_to_markdown_table(rows, max_rows=60)
+            if md_tbl:
+                blocks.append(md_tbl)
+
+    # Fallback: capture any text inside drawing/textbox XML if body paragraphs were empty
+    if not blocks:
+        tx_ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"
+        loose = [el.text.strip() for el in body.iter(tx_ns) if el.text and el.text.strip()]
+        if loose:
+            blocks.append(" ".join(loose))
+            para_count = 1
+
+    # Join consecutive bullet lines with single newline; other blocks with blank line
+    out_lines: list[str] = []
+    for blk in blocks:
+        if out_lines and blk.startswith("- ") and out_lines[-1].startswith("- "):
+            out_lines.append(blk)
+        elif out_lines:
+            out_lines.append("")
+            out_lines.append(blk)
         else:
-            blocks.append(txt)
+            out_lines.append(blk)
 
-    table_count = len(doc.tables)
-    for t_idx, table in enumerate(doc.tables, 1):
-        rows = [[cell.text.strip() for cell in row.cells] for row in table.rows]
-        md_tbl = _rows_to_markdown_table(rows, max_rows=60)
-        if md_tbl:
-            blocks.append(f"### Table {t_idx}\n{md_tbl}")
-
-    text = "\n\n".join(blocks)[:_MAX_EXTRACTED_CHARS]
+    text = "\n".join(out_lines)[:_MAX_EXTRACTED_CHARS]
     summary = f"{para_count} paragraphs" + (
         f" · {table_count} table{'s' if table_count != 1 else ''}" if table_count else ""
     )

@@ -539,6 +539,88 @@ class MemoryStore:
         )
         return doc, archived
 
+    async def update_archived_markdown(
+        self,
+        doc_id: str,
+        *,
+        markdown_text: str,
+        title: str | None = None,
+    ) -> tuple[MemoryDocument, str] | None:
+        """Persist user edits to an archived webpage or vault note and re-index Memorilla."""
+        existing = await self.get_document(doc_id)
+        if existing is None or not existing.markdown_path:
+            return None
+
+        rel_path = await self._archive.write_markdown(existing.markdown_path, markdown_text)
+        body_clean = re.sub(r"^---\s*\n[\s\S]*?\n---\s*\n?", "", markdown_text).strip()
+        word_count = len(body_clean.split())
+        summary = body_clean[:260].replace("\n", " ").strip()
+        chunk_pairs = (
+            _split_text_chunks(body_clean) if body_clean else [("", title or existing.title)]
+        )
+
+        updated_meta = dict(existing.metadata or {})
+        updated_meta["word_count"] = word_count
+        updated_meta["user_edited"] = True
+        new_title = (title or "").strip() or existing.title
+
+        doc = await self.upsert_document(
+            kind=existing.kind,
+            title=new_title,
+            chunks=chunk_pairs,
+            source_ref=existing.source_ref,
+            markdown_path=rel_path,
+            conversation_id=existing.conversation_id,
+            summary=summary,
+            metadata=updated_meta,
+            importance=max(existing.importance, 1.25),
+        )
+        await self._refresh_archive_index()
+        logger.info("Updated archived markdown doc_id=%s words=%d", doc.id, word_count)
+        return doc, markdown_text
+
+    async def create_vault_note(
+        self,
+        *,
+        title: str,
+        markdown_text: str,
+        folder: str = "notes",
+    ) -> tuple[MemoryDocument, str]:
+        """Create a new user-authored Markdown note inside the local Vault archive."""
+        clean_title = title.strip() or "Untitled Note"
+        clean_folder = re.sub(r"[^a-z0-9._-]+", "-", (folder or "notes").strip().lower()).strip("-")
+        clean_folder = clean_folder or "notes"
+        rel_path, word_count = await self._archive.save_vault_note(
+            clean_title,
+            markdown_text,
+            folder=clean_folder,
+        )
+        body_clean = re.sub(r"^---\s*\n[\s\S]*?\n---\s*\n?", "", markdown_text).strip()
+        summary = body_clean[:260].replace("\n", " ").strip()
+        chunk_pairs = _split_text_chunks(body_clean) if body_clean else [("", clean_title)]
+        source_ref = f"vault://{rel_path}"
+
+        doc = await self.upsert_document(
+            kind="web_page",
+            title=clean_title,
+            chunks=chunk_pairs,
+            source_ref=source_ref,
+            markdown_path=rel_path,
+            summary=summary,
+            metadata={
+                "domain": clean_folder,
+                "word_count": word_count,
+                "is_vault_note": True,
+                "user_edited": True,
+            },
+            importance=1.3,
+        )
+        await self._refresh_archive_index()
+        logger.info(
+            "Created vault note doc_id=%s folder=%s words=%d", doc.id, clean_folder, word_count
+        )
+        return doc, markdown_text
+
     async def _refresh_archive_index(self) -> None:
         cursor = await self._db.conn.execute(
             """

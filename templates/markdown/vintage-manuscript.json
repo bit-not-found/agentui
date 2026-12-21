@@ -1,0 +1,35 @@
+{
+  "id": "vintage-manuscript",
+  "name": "The Vintage Manuscript",
+  "tagline": "Typewriter & literary field notes",
+  "description": "Classic draft manuscript and author's desk feel: crisp typewriter monospace prose, warm cotton paper, underlined chapter headings, marginalia notes, and fleuron breaks.",
+  "category": "classic",
+  "icon": "feather",
+  "accent": "#9a3412",
+  "paper_default": "sepia",
+  "supports_paper_texture": true,
+  "order": 80,
+  "builtin": true,
+  "layout": {
+    "header_style": "book_titlepage",
+    "columns": 1,
+    "drop_cap": false,
+    "section_counters": false,
+    "sidenotes": true,
+    "ornamental_hr": "— ✦ —",
+    "pull_quotes": false,
+    "running_header": true,
+    "chapter_breaks": true,
+    "indent_paragraphs": true,
+    "image_treatment": "newsprint_bw"
+  },
+  "typography": {
+    "font_family": "\"Courier Prime\", \"IBM Plex Mono\", \"Courier New\", ui-monospace, monospace",
+    "heading_font": "\"Courier Prime\", \"Courier New\", ui-monospace, monospace",
+    "mono_font": "\"Courier Prime\", \"Courier New\", ui-monospace, monospace",
+    "base_size_px": 15.0,
+    "line_height": 1.88,
+    "max_width_px": 720
+  },
+  "custom_css": ".reader-article-shell[data-template=\"vintage-manuscript\"] .reader-prose h2 { text-transform: uppercase; letter-spacing: 0.12em; text-decoration: underline; text-underline-offset: 6px; }"
+}

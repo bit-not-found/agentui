@@ -1,0 +1,35 @@
+{
+  "id": "kyoto-monograph",
+  "name": "The Kyoto Monograph",
+  "tagline": "Minimalist gallery & essay catalog",
+  "description": "Serene exhibition catalog and long-form monograph with generous margins, delicate typography, ornamental drop caps, quiet dotted dividers, and floating pull-quotes.",
+  "category": "editorial",
+  "icon": "zen",
+  "accent": "#64748b",
+  "paper_default": "light",
+  "supports_paper_texture": true,
+  "order": 100,
+  "builtin": true,
+  "layout": {
+    "header_style": "magazine_hero",
+    "columns": 1,
+    "drop_cap": true,
+    "section_counters": false,
+    "sidenotes": true,
+    "ornamental_hr": "·  ·  ·",
+    "pull_quotes": true,
+    "running_header": true,
+    "chapter_breaks": false,
+    "indent_paragraphs": false,
+    "image_treatment": "magazine_hover"
+  },
+  "typography": {
+    "font_family": "\"Georgia\", \"Palatino Linotype\", \"Hiragino Mincho ProN\", serif",
+    "heading_font": "\"Georgia\", \"Palatino Linotype\", serif",
+    "mono_font": "\"JetBrains Mono\", ui-monospace, monospace",
+    "base_size_px": 16.5,
+    "line_height": 1.9,
+    "max_width_px": 680
+  },
+  "custom_css": ".reader-article-shell[data-template=\"kyoto-monograph\"] .tpl-mag-hero { text-align: center; padding: 14px 0 28px; }\n.reader-article-shell[data-template=\"kyoto-monograph\"] .tpl-mag-byline { justify-content: center; }\n.reader-article-shell[data-template=\"kyoto-monograph\"] .reader-prose h2 { font-weight: 500; letter-spacing: 0.04em; }"
+}

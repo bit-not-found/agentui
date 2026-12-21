@@ -1,0 +1,35 @@
+{
+  "id": "executive-brief",
+  "name": "The Executive Brief",
+  "tagline": "Boardroom strategy & research memo",
+  "description": "Clean consulting & intelligence brief layout: crisp structured masthead, numbered key sections, authoritative charcoal typography, emphasized insight quotes, and crisp tables.",
+  "category": "editorial",
+  "icon": "briefcase",
+  "accent": "#4338ca",
+  "paper_default": "light",
+  "supports_paper_texture": false,
+  "order": 90,
+  "builtin": true,
+  "layout": {
+    "header_style": "academic_abstract",
+    "columns": 1,
+    "drop_cap": false,
+    "section_counters": true,
+    "sidenotes": false,
+    "ornamental_hr": "▪  ▪  ▪",
+    "pull_quotes": true,
+    "running_header": true,
+    "chapter_breaks": false,
+    "indent_paragraphs": false,
+    "image_treatment": "academic_fig"
+  },
+  "typography": {
+    "font_family": "Inter, \"Helvetica Neue\", -apple-system, sans-serif",
+    "heading_font": "Inter, \"Helvetica Neue\", sans-serif",
+    "mono_font": "\"JetBrains Mono\", ui-monospace, monospace",
+    "base_size_px": 15.5,
+    "line_height": 1.68,
+    "max_width_px": 820
+  },
+  "custom_css": ".reader-article-shell[data-template=\"executive-brief\"] .tpl-acad-header { text-align: left; border-left: 4px solid var(--tpl-accent); padding-left: 18px; }\n.reader-article-shell[data-template=\"executive-brief\"] .tpl-acad-abstract { max-width: 100%; margin: 14px 0 0; border-top: 2px solid var(--tpl-accent); border-bottom: 1px solid var(--paper-rule); }\n.reader-article-shell[data-template=\"executive-brief\"] .tpl-acad-abstract-label { text-align: left; color: var(--tpl-accent); }"
+}

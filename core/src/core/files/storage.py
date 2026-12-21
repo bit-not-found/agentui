@@ -248,6 +248,45 @@ class FileStore:
             created_at=now_ms,
         )
 
+    async def update_text_file(
+        self,
+        file_id: str,
+        *,
+        content: str,
+        filename: str | None = None,
+    ) -> StoredFileRecord | None:
+        """Overwrite a stored Markdown/text file on disk and refresh its SQLite metadata."""
+        rec = await self.get(file_id)
+        if rec is None:
+            return None
+        raw = content.encode("utf-8")
+        if len(raw) > self._max_bytes:
+            raise ValueError(
+                f"File exceeds maximum allowed size ({self._max_bytes // (1024 * 1024)} MB)."
+            )
+        new_name = sanitize_filename(filename, fallback=rec.filename) if filename else rec.filename
+        dest = rec.storage_path.resolve()
+        if self._root not in dest.parents:
+            raise PermissionError("Invalid file update path")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        await anyio.to_thread.run_sync(dest.write_bytes, raw)
+
+        digest = hashlib.sha256(raw).hexdigest()
+        words = len(content.split())
+        lines = len(content.splitlines())
+        summary = f"{lines} lines, {words} words"
+        async with self._db.write_lock:
+            await self._db.conn.execute(
+                """
+                UPDATE stored_files
+                SET filename = ?, size_bytes = ?, sha256 = ?, extracted_text = ?, summary = ?
+                WHERE id = ?
+                """,
+                (new_name, len(raw), digest, content[:500_000], summary, file_id),
+            )
+            await self._db.conn.commit()
+        return await self.get(file_id)
+
     async def get(self, file_id: str) -> StoredFileRecord | None:
         cur = await self._db.conn.execute("SELECT * FROM stored_files WHERE id = ?", (file_id,))
         row = await cur.fetchone()
