@@ -146,12 +146,22 @@ def detect_recency_need(query: str, dt: DateTimeContext) -> tuple[bool, str, flo
     live_patterns = [
         (r"\b(weather|forecast|temperature)\b", "live weather", 0.75),
         (
-            r"\b(stock|share|crypto|bitcoin|rand|usd|exchange)\s*(price|rate|market)?\b",
+            r"\b(stock|share|crypto|bitcoin|rand|usd|exchange)\s+(price|rate|market|value)\b"
+            r"|\b(bitcoin|crypto|stock|exchange)\s+price\b",
             "live price",
             0.65,
         ),
         (r"\b(today|tomorrow|tonight|yesterday)\b", "relative date", 0.75),
-        (r"\b(score|standings|match|game)\b", "sports/live score", 0.55),
+        (
+            r"\b(?:live\s+score|box\s+score|final\s+score|match\s+score|game\s+score|"
+            r"score\s+of\s+(?:the\s+)?(?:game|match)|"
+            r"who\s+won\s+(?:the\s+|last\s+night'?s\s+)?(?:game|match)|"
+            r"(?:nba|nfl|mlb|nhl|mls|epl|ufc|f1|premier\s+league|champions\s+league|la\s+liga|"
+            r"bundesliga|serie\s+a|world\s+cup)\s+(?:scores?|standings|results?|match|game)|"
+            r"(?:league\s+)?standings|leaderboard)\b",
+            "sports/live score",
+            0.60,
+        ),
     ]
     for pat, reason, conf in live_patterns:
         if re.search(pat, q):
@@ -177,11 +187,91 @@ def is_temporal_query(query: str) -> bool:
         r"\bweather\b",
         r"\bforecast\b",
         r"\bnews\b",
-        r"\bscore\b",
+        r"\b(?:live|final|box|match|game)\s+score\b",
         r"\bwhat\s+(day|date|time)\b",
     )
     q = query.lower()
     return any(re.search(p, q) for p in patterns)
+
+
+_COMPARISON_RE = re.compile(
+    r"\b(?:vs\.?|versus|compare|comparison|difference(?:s)?|better\s+than|alternative\s+to|"
+    r"pros\s+and\s+cons)\b",
+    re.IGNORECASE,
+)
+
+_CURRENT_ENTITY_REF_RE = re.compile(
+    r"\b(?:current|currently|standard|latest|new|newest|modern)\b",
+    re.IGNORECASE,
+)
+
+_CONVERSATIONAL_PREFIX_RE = re.compile(
+    r"^\s*(?:"
+    r"(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:tell\s+me|explain|compare|find|search(?:\s+for)?|look\s+up|show\s+me|give\s+me|list)\s+"
+    r"|please\s+(?:tell\s+me|explain|compare|find|search(?:\s+for)?|look\s+up|show\s+me|give\s+me|list)\s+"
+    r"|i\s+(?:want|need|'d\s+like)\s+to\s+(?:know|find|see|compare|learn)\s+(?:about\s+)?"
+    r"|(?:tell\s+me|show\s+me|give\s+me|find\s+me|search(?:\s+the\s+web|\s+online)?\s+for|look\s+up)\s+(?:about\s+)?"
+    r"|what\s+(?:is|are|'s)\s+(?:the\s+)?"
+    r"|how\s+(?:is|are|does|do)\s+"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def inject_comparison_year(
+    query: str,
+    dt: DateTimeContext,
+    *,
+    original_prompt: str = "",
+) -> str:
+    """Inject current year into comparison queries referencing current/standard/latest/new."""
+    cleaned = " ".join((query or "").split()).strip()
+    if not cleaned:
+        return ""
+    if re.search(r"\b20\d{2}\b", cleaned):
+        return cleaned
+    combined = f"{cleaned} {original_prompt}".strip()
+    if _COMPARISON_RE.search(combined) and _CURRENT_ENTITY_REF_RE.search(combined):
+        return f"{cleaned} {dt.year}"
+    return cleaned
+
+
+def sanitize_search_query(
+    query: str,
+    *,
+    dt: DateTimeContext | None = None,
+    max_words: int = 10,
+) -> str:
+    """Convert raw user sentences into a complete, standalone keyword query (no truncation)."""
+    eff_dt = dt or get_datetime_context()
+    cleaned = " ".join((query or "").split()).strip()
+    if not cleaned:
+        return ""
+    # Strip surrounding quotes and stacked conversational prefixes/trailing punctuation
+    cleaned = cleaned.strip("\"'`")
+    for _ in range(3):
+        updated = _CONVERSATIONAL_PREFIX_RE.sub("", cleaned).strip()
+        if updated == cleaned or not updated:
+            break
+        cleaned = updated
+    cleaned = re.sub(r"[?!]+$", "", cleaned).strip(" ,;:")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    words = cleaned.split()
+    if len(words) > max_words:
+        # Keep meaningful keywords instead of hard-chopping mid-sentence
+        keywords: list[str] = []
+        for w in words:
+            w_norm = re.sub(r"^[^\w]+|[^\w]+$", "", w).lower()
+            if not w_norm:
+                continue
+            if w_norm in _QUERY_STOPWORDS and len(words) > max_words:
+                continue
+            keywords.append(w.strip(",;:?!"))
+            if len(keywords) >= max_words:
+                break
+        cleaned = " ".join(keywords) if keywords else " ".join(words[:max_words])
+    cleaned = inject_comparison_year(cleaned, eff_dt, original_prompt=query)
+    return cleaned.strip()
 
 
 def enrich_temporal_query(query: str, dt: DateTimeContext, *, needs_fresh: bool) -> str:
@@ -198,7 +288,7 @@ def enrich_temporal_query(query: str, dt: DateTimeContext, *, needs_fresh: bool)
         return f"{query} {dt.month_name} {dt.year}"
     if needs_fresh and not has_year:
         return f"{query} {dt.year}"
-    return query
+    return inject_comparison_year(query, dt)
 
 
 def analyze_query(query: str, *, timezone_name: str | None = None) -> QueryAnalysis:
@@ -586,34 +676,46 @@ def decompose_search_queries(
             if p and len(p.strip()) >= 3
         ]
         if len(split_parts) >= 2:
-            lead_words = split_parts[0].split()
+            lead_clean = sanitize_search_query(split_parts[0], dt=eff_dt, max_words=8)
+            lead_words = lead_clean.split()
             prefix = " ".join(lead_words[:3]) if len(lead_words) >= 4 else ""
-            candidates.append(split_parts[0][:90])
+            if lead_clean:
+                candidates.append(lead_clean)
             for sub in split_parts[1:max_queries]:
+                sub_clean = sanitize_search_query(sub, dt=eff_dt, max_words=7)
+                if not sub_clean:
+                    continue
                 # Carry leading subject prefix into short trailing clauses (e.g. "and battery life")
-                if prefix and len(sub.split()) <= 3:
-                    candidates.append(f"{prefix} {sub}"[:90])
+                if prefix and len(sub_clean.split()) <= 3:
+                    candidates.append(
+                        sanitize_search_query(f"{prefix} {sub_clean}", dt=eff_dt, max_words=9)
+                    )
                 else:
-                    candidates.append(sub[:90])
+                    candidates.append(sub_clean)
 
     # 4. Broad discovery ("what's new in X", "best/top X") -> highlights + latest schedule/news
     elif _BROAD_DISCOVERY_RE.search(lower) and len(cleaned.split()) >= 3:
-        candidates.append(cleaned)
+        candidates.append(sanitize_search_query(cleaned, dt=eff_dt, max_words=9))
         candidates.append(build_followup_search_query(cleaned, dt=eff_dt))
 
     if not candidates:
-        return [cleaned]
+        return [sanitize_search_query(cleaned, dt=eff_dt, max_words=10)]
 
     deduped: list[str] = []
     seen: set[str] = set()
     for q in candidates:
-        norm = " ".join(q.lower().split())
+        q_clean = inject_comparison_year(
+            sanitize_search_query(q, dt=eff_dt, max_words=10),
+            eff_dt,
+            original_prompt=cleaned,
+        )
+        norm = " ".join(q_clean.lower().split())
         if norm and norm not in seen:
             seen.add(norm)
-            deduped.append(" ".join(q.split())[:100])
+            deduped.append(q_clean)
         if len(deduped) >= max_queries:
             break
-    return deduped or [cleaned]
+    return deduped or [sanitize_search_query(cleaned, dt=eff_dt, max_words=10)]
 
 
 def build_followup_search_query(

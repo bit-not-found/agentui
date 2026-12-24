@@ -60,6 +60,7 @@ class StatusPart(BaseModel):
 
 class CitationPart(BaseModel):
     type: Literal["citation"] = "citation"
+    id: str | None = None
     title: str
     source: str
     snippet: str = ""

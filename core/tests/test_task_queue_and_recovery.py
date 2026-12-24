@@ -487,10 +487,11 @@ async def test_smart_router_direct_chat_skips_tool_bloat_and_proactive_grounds_w
         events2 = _parse_sse(r2.text)
         assert any(n == "tool.call" and d["name"] == "web_search" for n, d in events2)
         assert any(n == "citation" for n, _ in events2)
-        # Only 1 LLM call (Loop 2 direct handoff with tools=None)
-        assert len(captured_payloads) == 2
-        assert "tools" not in captured_payloads[1]
-        assert "27°C" in captured_payloads[1]["messages"][-1]["content"]
+        # Query rewriter (temp=0.0) + Loop 2 direct handoff (tools=None)
+        assert len(captured_payloads) == 3
+        assert captured_payloads[1]["options"]["temperature"] == 0.0
+        assert "tools" not in captured_payloads[2]
+        assert "27°C" in captured_payloads[2]["messages"][-1]["content"]
         # Title strips `/search ` cleanly!
         slash_detail = (await client.get(f"/api/conversations/{conv_slash}")).json()
         assert slash_detail["title"] == "What is the weather tomorrow in Springs?"

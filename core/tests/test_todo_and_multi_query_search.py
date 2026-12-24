@@ -413,7 +413,34 @@ async def test_multi_query_search_with_agent2_missed_areas_and_todo_tracking(
                 sys_text = body["messages"][0]["content"]
                 user_text = body["messages"][-1]["content"]
 
-                if "Pass 1 (Initial Research Analyst)" in sys_text:
+                if "strict search query rewriter" in sys_text:
+                    assert body["options"]["temperature"] == 0.0
+                    chunks = [
+                        {
+                            "model": body["model"],
+                            "message": {
+                                "role": "assistant",
+                                "content": json.dumps(
+                                    {
+                                        "queries": [
+                                            "GTA 6 critic reviews metascore awards 2026",
+                                            "GTA 6 user score player backlash complaints 2026",
+                                            "GTA 6 sales figures launch performance 2026",
+                                        ]
+                                    }
+                                ),
+                            },
+                            "done": False,
+                        },
+                        {
+                            "model": body["model"],
+                            "message": {"role": "assistant", "content": ""},
+                            "done": True,
+                        },
+                    ]
+                    return httpx.Response(200, stream=_Stream(chunks))
+
+                if "Pass 1 (Initial Research Analyst" in sys_text:
                     chunks = [
                         {
                             "model": body["model"],
@@ -723,7 +750,34 @@ async def test_hows_gta6_with_memory_always_searches_first_and_runs_full_harness
                     ]
                     return httpx.Response(200, stream=_Stream(chunks))
 
-                if "Pass 1 (Initial Research Analyst)" in sys_text:
+                if "strict search query rewriter" in sys_text:
+                    assert body["options"]["temperature"] == 0.0
+                    chunks = [
+                        {
+                            "model": body["model"],
+                            "message": {
+                                "role": "assistant",
+                                "content": json.dumps(
+                                    {
+                                        "queries": [
+                                            "GTA 6 critic reviews metascore awards 2026",
+                                            "GTA 6 user score player backlash complaints 2026",
+                                            "GTA 6 sales figures launch performance 2026",
+                                        ]
+                                    }
+                                ),
+                            },
+                            "done": False,
+                        },
+                        {
+                            "model": body["model"],
+                            "message": {"role": "assistant", "content": ""},
+                            "done": True,
+                        },
+                    ]
+                    return httpx.Response(200, stream=_Stream(chunks))
+
+                if "Pass 1 (Initial Research Analyst" in sys_text:
                     chunks = [
                         {
                             "model": body["model"],

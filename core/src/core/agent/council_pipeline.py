@@ -16,13 +16,136 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from core.llm.adapter import ModelCapabilities, build_chat_payload
 from core.rag.query_analyzer import get_datetime_context
 from core.schemas import RunOptions
 
 _FENCE_JSON_RE = re.compile(r"```(?:json)?\s*(\{[\s\S]*?\})\s*```", re.IGNORECASE)
+_INLINE_CITE_ID_RE = re.compile(r"\[(\d{1,3})\]")
+
+
+@dataclass(frozen=True)
+class Stage1ResearchResult:
+    """Strict JSON output from the temperature=0.0 Stage 1 Research Agent."""
+
+    status: Literal["done", "missing"] = "done"
+    finding: str = ""
+    correction: str | None = None
+    source_ids: list[str] = field(default_factory=list)
+    retry_query: str | None = None
+
+    def to_json_dict(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "finding": self.finding,
+            "correction": self.correction,
+            "source_ids": list(self.source_ids),
+            "retry_query": self.retry_query,
+        }
+
+    def format_for_stage_drawer(self) -> str:
+        lines: list[str] = [f"Status: {self.status}"]
+        if self.finding:
+            lines.append(f"Finding: {self.finding}")
+        if self.correction:
+            lines.append(f"Correction: {self.correction}")
+        if self.source_ids:
+            cites = ", ".join(f"[{sid}]" for sid in self.source_ids)
+            lines.append(f"Sources: {cites}")
+        if self.retry_query:
+            lines.append(f"Retry Query: {self.retry_query}")
+        return "\n".join(lines).strip()
+
+
+def _normalize_optional_str(val: Any, *, max_len: int = 320) -> str | None:
+    if val is None:
+        return None
+    cleaned = " ".join(str(val).split()).strip()
+    if not cleaned or cleaned.lower() in {"null", "none", "n/a"}:
+        return None
+    return cleaned[:max_len]
+
+
+def parse_stage1_research_result(
+    raw_text: str,
+    *,
+    valid_source_ids: set[str] | None = None,
+) -> Stage1ResearchResult:
+    """Parse Stage 1 Research Agent strict JSON output (with clean fallback for prose)."""
+    cleaned = (raw_text or "").strip()
+    if not cleaned:
+        return Stage1ResearchResult()
+
+    candidates: list[str] = []
+    for match in _FENCE_JSON_RE.finditer(cleaned):
+        candidates.append(match.group(1))
+    if cleaned.startswith("{") and cleaned.endswith("}"):
+        candidates.insert(0, cleaned)
+    else:
+        first_b = cleaned.find("{")
+        last_b = cleaned.rfind("}")
+        if first_b != -1 and last_b > first_b:
+            candidates.append(cleaned[first_b : last_b + 1])
+
+    for cand in candidates:
+        try:
+            obj = json.loads(cand)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+
+        raw_status = str(obj.get("status") or "done").strip().lower()
+        status: Literal["done", "missing"] = "missing" if raw_status == "missing" else "done"
+        finding = " ".join(str(obj.get("finding") or "").split()).strip()[:900]
+        correction = _normalize_optional_str(obj.get("correction"), max_len=360)
+        retry_query = _normalize_optional_str(obj.get("retry_query"), max_len=120)
+
+        raw_ids = obj.get("source_ids")
+        source_ids: list[str] = []
+        if isinstance(raw_ids, list):
+            for item in raw_ids:
+                sid = str(item or "").strip().strip("[]")
+                if not sid or not sid.isdigit():
+                    continue
+                if valid_source_ids is not None and sid not in valid_source_ids:
+                    continue
+                if sid not in source_ids:
+                    source_ids.append(sid)
+
+        if not source_ids and finding:
+            for m in _INLINE_CITE_ID_RE.findall(finding):
+                if valid_source_ids is not None and m not in valid_source_ids:
+                    continue
+                if m not in source_ids:
+                    source_ids.append(m)
+
+        if status == "done":
+            retry_query = None
+        return Stage1ResearchResult(
+            status=status,
+            finding=finding,
+            correction=correction,
+            source_ids=source_ids,
+            retry_query=retry_query,
+        )
+
+    # Graceful fallback for non-JSON text (extracts cited canonical IDs without failing)
+    cited_ids: list[str] = []
+    for m in _INLINE_CITE_ID_RE.findall(cleaned):
+        if valid_source_ids is not None and m not in valid_source_ids:
+            continue
+        if m not in cited_ids:
+            cited_ids.append(m)
+    return Stage1ResearchResult(
+        status="done",
+        finding=cleaned[:900],
+        correction=None,
+        source_ids=cited_ids,
+        retry_query=None,
+    )
 
 
 @dataclass(frozen=True)
@@ -74,23 +197,45 @@ def build_pass1_draft_messages(
     *,
     user_question: str,
     pass1_dossier: str,
+    prior_assistant_text: str = "",
     timezone_name: str | None = None,
     incognito: bool = False,
 ) -> list[dict[str, Any]]:
-    """Build a focused Pass 1 prompt that extracts verified initial findings (never user-facing)."""
+    """Build Stage 1 Research Agent prompt (temp=0.0, strict JSON, zero <think>/stale traces)."""
     dt = get_datetime_context(timezone_name)
     privacy_note = " Off-the-record private session." if incognito else ""
     system = (
-        "You are Pass 1 (Initial Research Analyst) of a 3-pass sequential research council."
-        f"{privacy_note} Today is {dt.date} ({dt.day_name}).\n"
-        "Keep hidden thinking ultra-short (1-2 lines). Output a compact, high-signal findings "
-        "brief (5-8 concise bullets max, citing exact [N] source numbers) covering ONLY facts "
-        "explicitly backed by the sources below. Also note 1-2 gaps or claims that still need "
-        "deeper verification. Do NOT write 'Step 1/Step 2' instructions or 'Final Answer'."
+        "You are Pass 1 (Initial Research Analyst / Stage 1 Research Agent) of a multi-step "
+        f"research pipeline.{privacy_note} Today is {dt.date} ({dt.day_name}).\n"
+        "Analyze ONLY the numbered evidence sources below (using their exact canonical IDs) and "
+        "output STRICT JSON with NO prose outside the JSON object:\n"
+        "{\n"
+        '  "status": "done | missing",\n'
+        '  "finding": "short factual answer directly from evidence",\n'
+        '  "correction": "1-sentence correction if contradicting prior turn, else null",\n'
+        '  "source_ids": ["1", "2"],\n'
+        '  "retry_query": "targeted follow-up query if a detail is missing, else null"\n'
+        "}\n"
+        "RULES:\n"
+        "1. Include ONLY facts explicitly supported by the numbered sources below — NEVER guess.\n"
+        '2. `source_ids` MUST list ONLY the exact canonical IDs (e.g. ["1", "2"]) of the '
+        "winning sources that directly support `finding` or `correction`.\n"
+        "3. If the evidence contradicts the prior assistant turn, set `correction` to a crisp "
+        "1-sentence correction; otherwise set `correction` to null.\n"
+        '4. Set `status` to "missing" and provide ONE targeted standalone keyword `retry_query` '
+        "ONLY if a specific requested detail is completely missing from the evidence; otherwise "
+        'set `status` to "done" and `retry_query` to null.'
     )
+    user_sections: list[str] = [f"User Question:\n{user_question.strip()}"]
+    if prior_assistant_text.strip():
+        user_sections.append(
+            "Prior Assistant Turn (visible text only — check for contradictions against fresh "
+            f"evidence):\n{prior_assistant_text.strip()[:400]}"
+        )
+    user_sections.append(pass1_dossier)
     return [
         {"role": "system", "content": system},
-        {"role": "user", "content": pass1_dossier},
+        {"role": "user", "content": "\n\n".join(user_sections)},
     ]
 
 

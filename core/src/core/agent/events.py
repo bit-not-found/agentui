@@ -71,6 +71,7 @@ class ToolResultData(BaseModel):
 
 
 class CitationData(BaseModel):
+    id: str | None = None
     title: str
     source: str
     snippet: str = ""
@@ -208,10 +209,14 @@ class RunEvent(BaseModel):
         )
 
     @classmethod
-    def citation(cls, *, title: str, source: str, snippet: str = "") -> RunEvent:
+    def citation(
+        cls, *, title: str, source: str, snippet: str = "", id: str | None = None
+    ) -> RunEvent:
         return cls(
             event="citation",
-            data=CitationData(title=title, source=source, snippet=snippet).model_dump(),
+            data=CitationData(id=id, title=title, source=source, snippet=snippet).model_dump(
+                exclude_none=True
+            ),
         )
 
     @classmethod

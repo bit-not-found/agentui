@@ -9,11 +9,24 @@ CPU prefill times by:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from core.memory.extractor import summarize_older_messages
 from core.memory.store import MemoryStore
 from core.schemas import Message, TextPart, ToolCallPart, ToolResultPart
+
+_INLINE_THINK_BLOCK_RE = re.compile(r"<think>[\s\S]*?</think>", re.IGNORECASE)
+
+
+def strip_think_blocks(text: str) -> str:
+    """Remove any inline `<think>...</think>` blocks so stale reasoning never enters Stage 1."""
+    if not text:
+        return ""
+    cleaned = _INLINE_THINK_BLOCK_RE.sub("", text)
+    if "<think>" in cleaned.lower():
+        cleaned = re.split(r"<think>", cleaned, flags=re.IGNORECASE)[0]
+    return cleaned.strip()
 
 
 @dataclass(frozen=True)
@@ -59,7 +72,9 @@ def _strip_prior_tool_noise(
             if not text_parts:
                 # Skip pure tool-call-only assistant stub messages from earlier turns
                 continue
-            joined = "\n".join(p.text.strip() for p in text_parts)
+            joined = strip_think_blocks("\n".join(p.text.strip() for p in text_parts))
+            if not joined:
+                continue
             if len(joined) > max_prior_assistant_chars:
                 joined = joined[:max_prior_assistant_chars].rstrip() + "..."
             cleaned.append(msg.model_copy(update={"parts": [TextPart(text=joined)]}))

@@ -8,8 +8,9 @@ import time
 from dataclasses import dataclass
 
 from core.rag.chunker import TextChunk, _chunk_id, chunk_page
-from core.rag.extractor import ExtractedPage, normalize_domain
+from core.rag.extractor import ExtractedPage, is_boilerplate_snippet, normalize_domain
 from core.rag.search import SearchHit
+from core.rag.sources import SourceRegistry, strip_url_query_params
 from core.store.db import Database
 
 _STOPWORDS = {
@@ -68,7 +69,6 @@ _FRESH_KEYWORDS = {
     "temperature",
     "price",
     "stock",
-    "score",
     "release",
     "released",
     "update",
@@ -157,17 +157,19 @@ class WebRagStore:
         now = int(time.time() * 1000)
         chunks: list[TextChunk] = []
         for idx, hit in enumerate(hits):
-            if not hit.snippet.strip():
+            snip = hit.snippet.strip()
+            if not snip or is_boilerplate_snippet(snip):
                 continue
+            clean_url = strip_url_query_params(hit.url)
             chunks.append(
                 TextChunk(
-                    id=_chunk_id(hit.url, idx, is_snippet=True),
-                    url=hit.url,
-                    domain=normalize_domain(hit.url),
+                    id=_chunk_id(clean_url, idx, is_snippet=True),
+                    url=clean_url,
+                    domain=normalize_domain(clean_url),
                     title=hit.title,
                     heading="Search Summary",
                     chunk_index=idx,
-                    content=hit.snippet.strip(),
+                    content=snip,
                     is_snippet=True,
                     published_at=hit.published_at,
                     fetched_at=now,
@@ -314,6 +316,7 @@ class WebRagStore:
         max_per_domain: int = 2,
         max_chars: int = 5600,
         prefer_fresh: bool = False,
+        source_registry: SourceRegistry | None = None,
     ) -> list[RetrievedPassage]:
         """Hybrid BM25 + term coverage + phrase + freshness + diversity retrieval."""
         terms = extract_query_terms(query)
@@ -435,7 +438,7 @@ class WebRagStore:
         domain_counts: dict[str, int] = {}
         seen_content: set[str] = set()
         seen_ids: set[str] = set()
-        url_to_cid: dict[str, int] = {}
+        registry = source_registry if source_registry is not None else SourceRegistry()
         used_chars = 0
 
         def _try_select(cap_per_domain: int) -> None:
@@ -451,6 +454,8 @@ class WebRagStore:
                     continue
 
                 content = str(row["content"]).strip()
+                if not content or is_boilerplate_snippet(content):
+                    continue
                 fingerprint = content[:140].lower()
                 if fingerprint in seen_content:
                     continue
@@ -459,21 +464,28 @@ class WebRagStore:
                 if selected and projected > max_chars:
                     continue
 
-                url = str(row["url"])
-                cid = url_to_cid.setdefault(url, len(url_to_cid) + 1)
+                raw_url = str(row["url"])
+                published = str(row["published_at"]) if row["published_at"] else None
+                rec = registry.register(
+                    raw_url,
+                    title=str(row["title"]),
+                    snippet=content[:240],
+                    passage=content,
+                    published_at=published,
+                )
                 seen_ids.add(chunk_id)
                 seen_content.add(fingerprint)
                 domain_counts[domain] = domain_counts.get(domain, 0) + 1
                 used_chars = projected
                 selected.append(
                     RetrievedPassage(
-                        citation_id=cid,
-                        url=url,
-                        domain=domain,
-                        title=str(row["title"]),
+                        citation_id=rec.int_id,
+                        url=rec.url,
+                        domain=rec.domain,
+                        title=rec.title,
                         heading=str(row["heading"]),
                         content=content,
-                        published_at=str(row["published_at"]) if row["published_at"] else None,
+                        published_at=published,
                         fetched_at=int(row["fetched_at"]),
                         score=score,
                         is_snippet=bool(row["is_snippet"]),
@@ -527,7 +539,7 @@ def format_grounded_context(
         header = f"[{p.citation_id}] {p.title}"
         if p.heading and p.heading.lower() != p.title.lower():
             header += f" — {p.heading}"
-        meta = f"Source: {p.url}"
+        meta = f"Source: {p.domain}"
         if p.published_at:
             meta += f" | Published: {p.published_at}"
         lines.append(header)
@@ -544,6 +556,6 @@ def format_grounded_context(
     if follow_up_links:
         lines.append("Relevant deeper links discovered (use fetch_url to inspect if needed):")
         for text, url in follow_up_links[:5]:
-            lines.append(f"- {text}: {url}")
+            lines.append(f"- {text}: {strip_url_query_params(url)}")
 
     return "\n".join(lines).strip()

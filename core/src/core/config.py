@@ -58,6 +58,13 @@ class Settings(BaseSettings):
             "all enabled RAG/memory/web/media/council tools before answering complex turns"
         ),
     )
+    enable_query_rewriter: bool = Field(
+        default=True,
+        description=(
+            "Run a strict temperature=0.0 query rewriter pass before SearXNG so raw or "
+            "truncated user sentences are rewritten into 1-3 standalone keyword queries"
+        ),
+    )
     orchestrator_model: str | None = Field(
         default=None,
         description=(

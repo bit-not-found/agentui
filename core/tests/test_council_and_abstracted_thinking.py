@@ -705,8 +705,30 @@ async def test_three_pass_sequential_council_fact_checks_and_runs_independent_se
                 sys_text = body["messages"][0]["content"]
                 user_text = body["messages"][-1]["content"]
 
+                # Call 0: Strict temperature=0.0 Query Rewriter
+                if "strict search query rewriter" in sys_text:
+                    assert body["options"]["temperature"] == 0.0
+                    chunks = [
+                        {
+                            "model": body["model"],
+                            "message": {
+                                "role": "assistant",
+                                "content": json.dumps(
+                                    {"queries": ["GTA 6 critics vs players score discrepancy 2026"]}
+                                ),
+                            },
+                            "done": False,
+                        },
+                        {
+                            "model": body["model"],
+                            "message": {"role": "assistant", "content": ""},
+                            "done": True,
+                        },
+                    ]
+                    return httpx.Response(200, stream=_Stream(chunks))
+
                 # Call 1: Pass 1 (Initial Research Analyst) — produces a flawed initial brief!
-                if "Pass 1 (Initial Research Analyst)" in sys_text:
+                if "Pass 1 (Initial Research Analyst" in sys_text:
                     chunks = [
                         {
                             "model": body["model"],
@@ -916,8 +938,8 @@ async def test_three_pass_sequential_council_fact_checks_and_runs_independent_se
         assert resp.status_code == 200
         events = _parse_sse(resp.text)
 
-        # 1) All 3 sequential passes ran on the SAME num_ctx (zero Ollama weight reloads!)
-        assert len(fake_ollama.payloads) == 3
+        # 1) Query rewriter + all 3 sequential passes ran on SAME num_ctx (zero weight reloads!)
+        assert len(fake_ollama.payloads) == 4
         ctx_values = {p["options"]["num_ctx"] for p in fake_ollama.payloads}
         assert len(ctx_values) == 1
 

@@ -7986,22 +7986,31 @@
       return entry;
     }
 
-    function addSourceCard(ui, citation) {
-      if (!citation || !citation.source || ui.seenCitations.has(citation.source)) return;
-      ui.seenCitations.add(citation.source);
-      ui.citationCount += 1;
-      const idx = ui.citationCount;
-      ui.citationsByIndex.set(idx, citation);
+    function normalizeCitationKey(url) {
+      return String(url || "").trim().split("#")[0].split("?")[0].replace(/\/+$/, "").toLowerCase();
+    }
 
-      const dom = domainFromUrl(citation.source);
+    function addSourceCard(ui, citation) {
+      if (!citation || !citation.source) return;
+      const cleanUrl = String(citation.source).trim().split("#")[0].split("?")[0];
+      const normKey = normalizeCitationKey(cleanUrl);
+      if (!normKey || ui.seenCitations.has(normKey)) return;
+      ui.seenCitations.add(normKey);
+      const explicitId = citation.id !== undefined && citation.id !== null ? Number(citation.id) : NaN;
+      const idx = Number.isInteger(explicitId) && explicitId > 0 ? explicitId : (ui.citationCount + 1);
+      ui.citationCount = Math.max(ui.citationCount + 1, idx);
+      const normalizedCitation = { ...citation, id: String(idx), source: cleanUrl };
+      ui.citationsByIndex.set(idx, normalizedCitation);
+
+      const dom = domainFromUrl(cleanUrl);
       const card = document.createElement("a");
       card.className = "source-card";
-      card.href = safeUrl(citation.source);
+      card.href = safeUrl(cleanUrl);
       card.target = "_blank";
       card.rel = "noopener noreferrer";
 
-      const title = citation.title || dom;
-      const snippet = citation.snippet || citation.source;
+      const title = normalizedCitation.title || dom;
+      const snippet = normalizedCitation.snippet || cleanUrl;
       const monogram = (dom[0] || "W").toUpperCase();
 
       card.innerHTML = `
@@ -9860,8 +9869,9 @@
           statusText.textContent = session.statusText;
         }
       } else if (eventName === "citation") {
-        if (data.source && !session.seenCitations.has(data.source)) {
-          session.seenCitations.add(data.source);
+        const citNormKey = normalizeCitationKey(data.source);
+        if (citNormKey && !session.seenCitations.has(citNormKey)) {
+          session.seenCitations.add(citNormKey);
           session.citations.push(data);
           if (ui) {
             addSourceCard(ui, data);

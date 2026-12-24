@@ -28,13 +28,15 @@ import httpx
 
 from core.agent.approvals import ApprovalManager
 from core.agent.council_pipeline import (
+    Stage1ResearchResult,
     build_council_pass_payload,
     build_pass1_draft_messages,
     build_pass2_audit_messages,
     parse_pass2_audit,
+    parse_stage1_research_result,
 )
 from core.agent.events import RunEvent
-from core.agent.history import prepare_conversation_history
+from core.agent.history import prepare_conversation_history, strip_think_blocks
 from core.agent.orchestrator import (
     OrchestratorPlan,
     build_orchestrator_messages,
@@ -45,6 +47,12 @@ from core.agent.prompts import (
     build_council_chairperson_prompt,
     build_synthesis_system_prompt,
     build_system_prompt,
+)
+from core.agent.query_rewriter import (
+    build_query_rewriter_messages,
+    build_query_rewriter_payload,
+    parse_rewritten_queries,
+    rewrite_queries_deterministic,
 )
 from core.agent.router import ProactiveCall, route_user_turn
 from core.agent.task_queue import AgentTask, RunTaskQueue, run_heartbeat_loop
@@ -65,9 +73,11 @@ from core.memory.store import (
 )
 from core.rag.query_analyzer import (
     build_followup_search_query,
-    decompose_search_queries,
     get_datetime_context,
+    inject_comparison_year,
+    sanitize_search_query,
 )
+from core.rag.sources import SourceRegistry, normalize_source_url, strip_url_query_params
 from core.schemas import (
     AgentStagePart,
     CitationPart,
@@ -915,6 +925,58 @@ class RunManager:
         await task_queue.finish(pass_task, status="done", detail=f"Complete ({dur_ms}ms)")
         return "".join(chunks_buf).strip(), "".join(think_buf).strip(), dur_ms
 
+    async def _run_query_rewriter_pass(
+        self,
+        *,
+        active: ActiveRun,
+        model: str,
+        effective_num_ctx: int,
+        think_override: bool | None,
+        user_question: str,
+        recent_context: str,
+        emit: Callable[[RunEvent], Any],
+        task_queue: RunTaskQueue,
+        max_queries: int = 3,
+    ) -> list[str]:
+        """Run strict temperature=0.0 query rewriter producing 1-3 standalone keyword queries."""
+        dt = get_datetime_context(self._settings.timezone)
+        if not self._settings.enable_query_rewriter:
+            return rewrite_queries_deterministic(user_question, dt=dt, max_queries=max_queries)
+
+        rw_model = self._settings.orchestrator_model or model
+        rw_caps = await self._model_manager.get_capabilities(rw_model)
+        rw_messages = build_query_rewriter_messages(
+            user_question=user_question,
+            recent_context=recent_context,
+            timezone_name=self._settings.timezone,
+        )
+        rw_payload = build_query_rewriter_payload(
+            model=rw_model,
+            messages=rw_messages,
+            caps=rw_caps,
+            default_num_ctx=effective_num_ctx,
+            default_keep_alive=self._settings.default_keep_alive,
+            think_override=think_override,
+        )
+        raw_out, _rw_think, _dur = await self._run_contained_model_pass(
+            active=active,
+            payload=rw_payload,
+            emit=emit,
+            task_queue=task_queue,
+            task_title="Rewrite search queries",
+            task_detail="Converting request into standalone keyword queries (temp=0.0)",
+            stage_key="query_rewrite",
+            stage_title="Query Rewriter",
+            stream_to_stage=False,
+            timeout_seconds=min(self._settings.orchestrator_timeout_seconds, 25.0),
+        )
+        return parse_rewritten_queries(
+            raw_out,
+            fallback_question=user_question,
+            dt=dt,
+            max_queries=max_queries,
+        )
+
     async def _execute_run(
         self,
         *,
@@ -942,6 +1004,7 @@ class RunManager:
             else (preset.config.system_prompt or self._settings.default_system_prompt)
         )
 
+        source_registry = SourceRegistry()
         collected_citations: list[CitationPart] = []
         collected_media: list[MediaPart] = []
         collected_files: list[FilePart] = []
@@ -949,13 +1012,35 @@ class RunManager:
 
         async def emit(event: RunEvent) -> None:
             if event.event == "citation":
-                collected_citations.append(
-                    CitationPart(
-                        title=str(event.data.get("title") or ""),
-                        source=str(event.data.get("source") or ""),
-                        snippet=str(event.data.get("snippet") or ""),
+                raw_source = str(event.data.get("source") or "")
+                raw_title = str(event.data.get("title") or "")
+                raw_snippet = str(event.data.get("snippet") or "")
+                if raw_source:
+                    rec = source_registry.register(
+                        raw_source,
+                        title=raw_title,
+                        snippet=raw_snippet,
                     )
-                )
+                    event.data["id"] = rec.id
+                    event.data["source"] = rec.url
+                    event.data["title"] = rec.title
+                    collected_citations.append(
+                        CitationPart(
+                            id=rec.id,
+                            title=rec.title,
+                            source=rec.url,
+                            snippet=raw_snippet,
+                        )
+                    )
+                else:
+                    collected_citations.append(
+                        CitationPart(
+                            id=str(event.data["id"]) if event.data.get("id") else None,
+                            title=raw_title,
+                            source=raw_source,
+                            snippet=raw_snippet,
+                        )
+                    )
             elif event.event == "media":
                 try:
                     collected_media.append(
@@ -1354,13 +1439,56 @@ class RunManager:
                 and not route.reason.startswith(("slash_todo", "todo_", "file_access"))
             )
 
-            if route.orchestrate and self._settings.enable_fast_orchestrator and all_enabled_tools:
-                prior_msgs = [m for m in history if m.id != user_message.id][-2:]
-                recent_hint = " | ".join(
-                    f"{m.role}: {m.plain_text()[:120]}"
-                    for m in prior_msgs
-                    if m.plain_text().strip()
+            prior_msgs = [m for m in history if m.id != user_message.id][-2:]
+            recent_turn_context = " | ".join(
+                f"{m.role}: {strip_think_blocks(m.plain_text())[:140]}"
+                for m in prior_msgs
+                if strip_think_blocks(m.plain_text()).strip()
+            )
+            # Clean visible text of the immediately preceding assistant turn (no <think>/tools)
+            prior_assistant_text = ""
+            for m in reversed(prior_msgs):
+                if m.role == "assistant":
+                    vis_txt = strip_think_blocks(
+                        "\n".join(
+                            p.text.strip()
+                            for p in m.parts
+                            if isinstance(p, TextPart) and p.text.strip()
+                        )
+                    )
+                    if vis_txt:
+                        prior_assistant_text = vis_txt[:450]
+                        break
+
+            # Strict Query Rewriting for proactive `/search` commands: NEVER pass raw or
+            # truncated user sentences to SearXNG!
+            if (
+                use_proactive_exec
+                and route.reason == "slash_search_command"
+                and any(c.tool_name == "web_search" for c in planned_calls)
+            ):
+                rewritten_qs = await self._run_query_rewriter_pass(
+                    active=active,
+                    model=model,
+                    effective_num_ctx=effective_num_ctx,
+                    think_override=think_override,
+                    user_question=route.effective_user_text or user_plain_text,
+                    recent_context=recent_turn_context,
+                    emit=emit,
+                    task_queue=task_queue,
+                    max_queries=3,
                 )
+                if rewritten_qs:
+                    planned_calls = [
+                        ProactiveCall(
+                            tool_name="web_search",
+                            arguments={"query": rq, "deep": True},
+                        )
+                        for rq in rewritten_qs
+                    ]
+
+            if route.orchestrate and self._settings.enable_fast_orchestrator and all_enabled_tools:
+                recent_hint = recent_turn_context
                 existing_todos = await self._repo.list_todos(conversation_id)
                 pending_todos = [t for t in existing_todos if not t.done]
                 if pending_todos:
@@ -1393,10 +1521,24 @@ class RunManager:
                     if orch_plan.action == "direct":
                         orchestrator_chose_direct = True
                     elif orch_plan.action == "tools" and orch_plan.calls:
-                        planned_calls = [
-                            ProactiveCall(tool_name=c.tool_name, arguments=c.arguments)
-                            for c in orch_plan.calls
-                        ]
+                        eff_dt_orch = get_datetime_context(self._settings.timezone)
+                        eff_orig_q = route.effective_user_text or user_plain_text
+                        sanitized_orch_calls: list[ProactiveCall] = []
+                        for c in orch_plan.calls:
+                            c_args = dict(c.arguments)
+                            if c.tool_name == "web_search" and c_args.get("query"):
+                                raw_q = str(c_args["query"])
+                                clean_q = inject_comparison_year(
+                                    sanitize_search_query(raw_q, dt=eff_dt_orch, max_words=10)
+                                    or raw_q,
+                                    eff_dt_orch,
+                                    original_prompt=eff_orig_q,
+                                )
+                                c_args["query"] = clean_q
+                            sanitized_orch_calls.append(
+                                ProactiveCall(tool_name=c.tool_name, arguments=c_args)
+                            )
+                        planned_calls = sanitized_orch_calls
                         use_proactive_exec = True
                         if any(c.tool_name.startswith("media_") for c in orch_plan.calls):
                             active_skill_name = active_skill_name or "media-curator"
@@ -1412,9 +1554,15 @@ class RunManager:
                     if requires_live_search and not has_grounding_call:
                         orchestrator_chose_direct = False
                         eff_q = route.effective_user_text or user_plain_text
-                        sub_queries = decompose_search_queries(
-                            eff_q,
-                            dt=get_datetime_context(self._settings.timezone),
+                        sub_queries = await self._run_query_rewriter_pass(
+                            active=active,
+                            model=model,
+                            effective_num_ctx=effective_num_ctx,
+                            think_override=think_override,
+                            user_question=eff_q,
+                            recent_context=recent_turn_context,
+                            emit=emit,
+                            task_queue=task_queue,
                             max_queries=3,
                         )
                         search_calls = [
@@ -1484,13 +1632,21 @@ class RunManager:
             if (route.mode == "direct" or orchestrator_chose_direct) and recalled_archive_hits:
                 seen_arch_urls: set[str] = set()
                 for ahit in recalled_archive_hits:
-                    if ahit.source_ref in seen_arch_urls:
+                    norm_arch = normalize_source_url(ahit.source_ref)
+                    if not norm_arch or norm_arch in seen_arch_urls:
                         continue
-                    seen_arch_urls.add(ahit.source_ref)
+                    seen_arch_urls.add(norm_arch)
+                    rec = source_registry.register(
+                        ahit.source_ref,
+                        title=ahit.title,
+                        snippet=ahit.content[:240],
+                        passage=ahit.content,
+                    )
                     await emit(
                         RunEvent.citation(
-                            title=ahit.title,
-                            source=ahit.source_ref,
+                            id=rec.id,
+                            title=rec.title,
+                            source=rec.url,
                             snippet=ahit.content[:240],
                         )
                     )
@@ -1630,6 +1786,7 @@ class RunManager:
                         call=call,
                         history=history,
                         emit=emit,
+                        source_registry=source_registry,
                     )
                     dur_ms = int((time.monotonic() - t0) * 1000)
                     await task_queue.finish(
@@ -1737,10 +1894,19 @@ class RunManager:
                 # Auto-fallback: if explicit URL fetch(es) failed (e.g. HTTP 403) and the user
                 # asked a broader question, immediately run web_search before handing off!
                 if not any_proactive_ok and route.fallback_search_query:
+                    eff_dt_fb = get_datetime_context(self._settings.timezone)
+                    clean_fb_q = inject_comparison_year(
+                        sanitize_search_query(
+                            route.fallback_search_query, dt=eff_dt_fb, max_words=10
+                        )
+                        or route.fallback_search_query,
+                        eff_dt_fb,
+                        original_prompt=user_plain_text,
+                    )
                     fb_call = ParsedToolCall(
                         id=f"call_{uuid.uuid4().hex[:10]}",
                         name="web_search",
-                        arguments={"query": route.fallback_search_query, "deep": True},
+                        arguments={"query": clean_fb_q, "deep": True},
                     )
                     fb_tc_part = ToolCallPart(
                         id=fb_call.id,
@@ -1982,6 +2148,7 @@ class RunManager:
                         call=enrich_call,
                         history=history,
                         emit=emit,
+                        source_registry=source_registry,
                     )
                 except Exception:
                     pass
@@ -2022,10 +2189,11 @@ class RunManager:
                     history,
                     latest_tool_max_chars=latest_tool_budget,
                 )
+                # Do not pass previous assistant <think> blocks into Stage 1 research turns
                 ollama_messages = messages_to_ollama(
                     compact_history,
                     system_prompt=system_prompt,
-                    include_thinking=include_thinking,
+                    include_thinking=False if enabled_tools else include_thinking,
                 )
                 if attached_images_b64:
                     for om in reversed(ollama_messages):
@@ -2123,7 +2291,7 @@ class RunManager:
                     )
                 ):
                     recovered_stub_search = True
-                    auto_queries = decompose_search_queries(
+                    auto_queries = rewrite_queries_deterministic(
                         effective_user_question,
                         dt=get_datetime_context(self._settings.timezone),
                         max_queries=3,
@@ -2245,8 +2413,9 @@ class RunManager:
                 if has_real_final_answer and collected_citations:
                     seen_sources: set[str] = set()
                     for cit in collected_citations:
-                        if cit.source not in seen_sources:
-                            seen_sources.add(cit.source)
+                        dedup_key = cit.id or normalize_source_url(cit.source)
+                        if dedup_key not in seen_sources:
+                            seen_sources.add(dedup_key)
                             parts.append(cit)
                             final_citations.append(cit)
                     collected_citations.clear()
@@ -2320,6 +2489,7 @@ class RunManager:
                         call=call,
                         history=history,
                         emit=emit,
+                        source_registry=source_registry,
                     )
                     duration_ms = int((time.monotonic() - t0) * 1000)
                     tool_observations.append((call.name, call.arguments, result.ok, result.content))
@@ -2456,6 +2626,8 @@ class RunManager:
                 )
 
                 pass1_findings = ""
+                stage1_result: Stage1ResearchResult | None = None
+                winning_source_ids: list[str] = []
                 pass2_audit_summary = ""
                 has_web_search = any(n == "web_search" and ok for n, _, ok, _ in tool_observations)
                 run_3pass_council = (
@@ -2490,45 +2662,213 @@ class RunManager:
                         )
                         stage1_closed = True
 
-                    # --- PASS 1: Initial Research & Findings (Contained Collapsible Pass) ---
-                    pass1_dossier = self._build_research_dossier(
-                        user_question=effective_user_question,
-                        research_notes=research_notes,
-                        tool_observations=tool_observations,
-                        collected_citations=collected_citations,
-                        max_chars=min(dossier_budget, 2800),
-                    )
-                    pass1_messages = build_pass1_draft_messages(
-                        user_question=effective_user_question,
-                        pass1_dossier=pass1_dossier,
-                        timezone_name=self._settings.timezone,
-                        incognito=active.incognito,
-                    )
-                    pass1_payload = build_council_pass_payload(
-                        model=model,
-                        messages=pass1_messages,
-                        caps=caps,
-                        default_num_ctx=effective_num_ctx,
-                        default_keep_alive=self._settings.default_keep_alive,
-                        max_tokens=340,
-                        temperature=0.15,
-                        think_override=think_override,
-                    )
+                    # --- PASS 1: Structured Stage 1 Research Agent (temp=0.0, strict JSON) ---
+                    # Receives ONLY current canonical SourceRegistry evidence + clean visible prior
+                    # assistant turn (ZERO previous <think> blocks, ZERO stale tool traces).
+                    # Allows at most 1 retry per missing detail / to-do item before forcing a stop.
                     pass1_title = "Pass 1 · Initial Research & Findings"
-                    pass1_text, _pass1_think, pass1_ms = await self._run_contained_model_pass(
-                        active=active,
-                        payload=pass1_payload,
-                        emit=emit,
-                        task_queue=task_queue,
-                        task_title=pass1_title,
-                        task_detail="Synthesizing Round 1 verified findings",
-                        stage_key="pass1",
-                        stage_title=pass1_title,
-                        stream_to_stage=True,
-                        timeout_seconds=self._settings.verification_pass_timeout_seconds,
-                    )
-                    if pass1_text:
-                        pass1_findings = pass1_text
+                    stage1_retried_items: set[str] = set()
+                    stage1_retry_count = 0
+                    pass1_drawer_parts: list[str] = []
+                    pass1_ms_total = 0
+
+                    while not active.cancel_event.is_set():
+                        pass1_dossier = self._build_research_dossier(
+                            user_question=effective_user_question,
+                            research_notes=[],
+                            tool_observations=tool_observations,
+                            collected_citations=collected_citations,
+                            source_registry=source_registry,
+                            max_chars=min(dossier_budget, 2800),
+                            for_stage1=True,
+                        )
+                        pass1_messages = build_pass1_draft_messages(
+                            user_question=effective_user_question,
+                            pass1_dossier=pass1_dossier,
+                            prior_assistant_text=prior_assistant_text,
+                            timezone_name=self._settings.timezone,
+                            incognito=active.incognito,
+                        )
+                        pass1_payload = build_council_pass_payload(
+                            model=model,
+                            messages=pass1_messages,
+                            caps=caps,
+                            default_num_ctx=effective_num_ctx,
+                            default_keep_alive=self._settings.default_keep_alive,
+                            max_tokens=360,
+                            temperature=0.0,
+                            think_override=think_override,
+                        )
+                        pass1_raw, _pass1_think, pass1_ms = await self._run_contained_model_pass(
+                            active=active,
+                            payload=pass1_payload,
+                            emit=emit,
+                            task_queue=task_queue,
+                            task_title=(
+                                pass1_title
+                                if stage1_retry_count == 0
+                                else "Pass 1 · Retry Missing Detail"
+                            ),
+                            task_detail=(
+                                "Extracting structured JSON findings (temp=0.0)"
+                                if stage1_retry_count == 0
+                                else "Re-checking evidence after targeted retry"
+                            ),
+                            stage_key="pass1",
+                            stage_title=pass1_title,
+                            stream_to_stage=False,
+                            timeout_seconds=self._settings.verification_pass_timeout_seconds,
+                        )
+                        pass1_ms_total += pass1_ms
+                        parsed_s1 = parse_stage1_research_result(
+                            pass1_raw,
+                            valid_source_ids=source_registry.valid_ids() or None,
+                        )
+                        stage1_result = parsed_s1
+                        formatted_s1 = (
+                            parsed_s1.format_for_stage_drawer()
+                            if pass1_raw.lstrip().startswith(("{", "```"))
+                            else pass1_raw
+                        )
+                        if formatted_s1:
+                            pass1_drawer_parts.append(formatted_s1)
+                            await emit(
+                                RunEvent.agent_stage(
+                                    stage="pass1",
+                                    title=pass1_title,
+                                    text=(
+                                        ("\n\n" if len(pass1_drawer_parts) > 1 else "")
+                                        + formatted_s1
+                                    ),
+                                    done=False,
+                                )
+                            )
+
+                        # Enforce at most 1 retry per missing detail / to-do item before stop!
+                        if parsed_s1.status != "missing" or not parsed_s1.retry_query:
+                            break
+                        eff_dt_r = get_datetime_context(self._settings.timezone)
+                        clean_retry_q = inject_comparison_year(
+                            sanitize_search_query(parsed_s1.retry_query, dt=eff_dt_r, max_words=10)
+                            or parsed_s1.retry_query,
+                            eff_dt_r,
+                            original_prompt=effective_user_question,
+                        )
+                        retry_key = " ".join(clean_retry_q.lower().split())
+                        if (
+                            stage1_retry_count >= 1
+                            or not retry_key
+                            or retry_key in stage1_retried_items
+                        ):
+                            # Force clean stop after at most 1 retry!
+                            stage1_result = Stage1ResearchResult(
+                                status="done",
+                                finding=parsed_s1.finding,
+                                correction=parsed_s1.correction,
+                                source_ids=parsed_s1.source_ids,
+                                retry_query=None,
+                            )
+                            break
+
+                        stage1_retried_items.add(retry_key)
+                        stage1_retry_count += 1
+                        retry_call = ParsedToolCall(
+                            id=f"retry_{uuid.uuid4().hex[:8]}",
+                            name="web_search",
+                            arguments={"query": clean_retry_q, "deep": True},
+                        )
+                        retry_tc_part = ToolCallPart(
+                            id=retry_call.id,
+                            name=retry_call.name,
+                            arguments=retry_call.arguments,
+                            status="running",
+                        )
+                        await emit(
+                            RunEvent.tool_call(
+                                id=retry_call.id,
+                                name=retry_call.name,
+                                arguments=retry_call.arguments,
+                            )
+                        )
+                        retry_msg = await self._repo.add_message(
+                            conversation_id=conversation_id,
+                            parent_id=last_parent_id,
+                            role="assistant",
+                            parts=[retry_tc_part],
+                            model=model,
+                        )
+                        last_parent_id = retry_msg.id
+                        history.append(retry_msg)
+                        await emit(RunEvent.message_done(message_id=retry_msg.id))
+
+                        retry_task = task_queue.enqueue(
+                            kind="tool_execution",
+                            title=f"Retry missing detail: {clean_retry_q[:48]}",
+                        )
+                        await task_queue.start(retry_task)
+                        rt0 = time.monotonic()
+                        r_res, r_src, r_appr = await self._run_tool_call(
+                            active=active,
+                            call=retry_call,
+                            history=history,
+                            emit=emit,
+                            source_registry=source_registry,
+                        )
+                        r_dur = int((time.monotonic() - rt0) * 1000)
+                        await task_queue.finish(
+                            retry_task,
+                            status="done" if r_res.ok else "failed",
+                            detail=f"{r_dur}ms ({len(r_res.content)} chars)",
+                        )
+                        tool_observations.append(
+                            (retry_call.name, retry_call.arguments, r_res.ok, r_res.content)
+                        )
+                        retry_tc_part.status = "done" if r_res.ok else "error"
+                        if not active.incognito:
+                            await self._repo.record_tool_call(
+                                call_id=retry_call.id,
+                                run_id=run_id,
+                                message_id=retry_msg.id,
+                                name=retry_call.name,
+                                source=r_src,
+                                arguments=retry_call.arguments,
+                                result=r_res.content,
+                                ok=r_res.ok,
+                                approved_by=r_appr,
+                                duration_ms=r_dur,
+                            )
+                        r_tool_msg = await self._repo.add_message(
+                            conversation_id=conversation_id,
+                            parent_id=last_parent_id,
+                            role="tool",
+                            parts=[
+                                ToolResultPart(
+                                    call_id=retry_call.id,
+                                    ok=r_res.ok,
+                                    content=r_res.content,
+                                )
+                            ],
+                            model=model,
+                        )
+                        last_parent_id = r_tool_msg.id
+                        history.append(r_tool_msg)
+                        await emit(
+                            RunEvent.tool_result(
+                                id=retry_call.id,
+                                ok=r_res.ok,
+                                content=r_res.content,
+                            )
+                        )
+                        await self._repo.update_message_parts(retry_msg.id, retry_msg.parts)
+
+                    if stage1_result is not None:
+                        winning_source_ids = list(stage1_result.source_ids)
+                        pass1_findings = stage1_result.finding
+                        if stage1_result.correction:
+                            pass1_findings = (
+                                f"{pass1_findings}\nCorrection: {stage1_result.correction}".strip()
+                            )
+                    if pass1_drawer_parts:
                         await emit(
                             RunEvent.agent_stage(
                                 stage="pass1",
@@ -2541,15 +2881,18 @@ class RunManager:
                             AgentStagePart(
                                 stage="pass1",
                                 title=pass1_title,
-                                text=pass1_text,
+                                text="\n\n".join(pass1_drawer_parts),
                                 done=True,
                             )
                         )
                     logger.info(
-                        "Completed Council Pass 1 run_id=%s chars=%d duration_ms=%d",
+                        "Completed Council Pass 1 run_id=%s status=%s source_ids=%s "
+                        "retries=%d duration_ms=%d",
                         run_id,
-                        len(pass1_findings),
-                        pass1_ms,
+                        stage1_result.status if stage1_result else "none",
+                        winning_source_ids,
+                        stage1_retry_count,
+                        pass1_ms_total,
                     )
 
                     # --- PASS 2: Independent Fact-Check & Blind-Spot Search (Collapsible) ---
@@ -2559,20 +2902,13 @@ class RunManager:
                             for n, a, _, _ in tool_observations
                             if n == "web_search" and a.get("query")
                         ]
+                        # Reference exact canonical SourceRegistry IDs (NEVER re-number!)
                         src_index_lines: list[str] = []
-                        seen_idx_urls: set[str] = set()
-                        for cit in collected_citations:
-                            if cit.source and cit.source not in seen_idx_urls:
-                                seen_idx_urls.add(cit.source)
-                                cid = len(seen_idx_urls)
-                                dom = (urlparse(cit.source).hostname or cit.source).removeprefix(
-                                    "www."
-                                )
-                                snip = " ".join(cit.snippet.split())[:140]
-                                src_index_lines.append(
-                                    f"[{cid}] {cit.title or dom} ({dom}): {snip}"
-                                )
-                        source_index_summary = "\n".join(src_index_lines[:14])
+                        for rec in source_registry.all_records()[:14]:
+                            snip = " ".join(rec.snippet.split())[:140]
+                            src_index_lines.append(f"[{rec.id}] {rec.title} ({rec.domain}): {snip}")
+                        source_index_summary = "\n".join(src_index_lines)
+                        source_ids_before_pass2 = source_registry.valid_ids()
 
                         cur_todos_before_p2 = await self._repo.list_todos(conversation_id)
                         todo_brief_p2 = (
@@ -2628,11 +2964,20 @@ class RunManager:
 
                             # Execute Pass 2's independent verification web_search queries!
                             if audit.verify_queries and not active.cancel_event.is_set():
+                                eff_dt_v = get_datetime_context(self._settings.timezone)
                                 verify_calls = [
                                     ParsedToolCall(
                                         id=f"verify_{uuid.uuid4().hex[:8]}",
                                         name="web_search",
-                                        arguments={"query": q, "deep": True},
+                                        arguments={
+                                            "query": inject_comparison_year(
+                                                sanitize_search_query(q, dt=eff_dt_v, max_words=10)
+                                                or q,
+                                                eff_dt_v,
+                                                original_prompt=effective_user_question,
+                                            ),
+                                            "deep": True,
+                                        },
                                     )
                                     for q in audit.verify_queries
                                 ]
@@ -2702,6 +3047,7 @@ class RunManager:
                                         call=vcall,
                                         history=history,
                                         emit=emit,
+                                        source_registry=source_registry,
                                     )
                                     vdur = int((time.monotonic() - vt0) * 1000)
                                     await task_queue.finish(
@@ -2793,9 +3139,14 @@ class RunManager:
                                 await self._repo.update_message_parts(
                                     verify_assistant_msg.id, verify_assistant_msg.parts
                                 )
-                                total_unique = len(
-                                    {c.source for c in collected_citations if c.source}
-                                )
+                                total_unique = len(source_registry)
+                                if winning_source_ids:
+                                    for rec in source_registry.all_records():
+                                        if (
+                                            rec.id not in source_ids_before_pass2
+                                            and rec.id not in winning_source_ids
+                                        ):
+                                            winning_source_ids.append(rec.id)
                                 verify_note = (
                                     f"\n\nVerified with {len(verify_calls)} independent "
                                     f"search(es); total unified sources: {total_unique}."
@@ -2902,6 +3253,9 @@ class RunManager:
                         research_notes=research_notes,
                         tool_observations=tool_observations,
                         collected_citations=collected_citations,
+                        source_registry=source_registry,
+                        stage1_result=stage1_result,
+                        winning_source_ids=winning_source_ids or None,
                         pass1_findings=pass1_findings,
                         pass2_audit_summary=pass2_audit_summary,
                         todo_summary=todo_summary_for_p3,
@@ -3037,6 +3391,9 @@ class RunManager:
                         research_notes=[],
                         tool_observations=tool_observations,
                         collected_citations=collected_citations,
+                        source_registry=source_registry,
+                        stage1_result=stage1_result,
+                        winning_source_ids=winning_source_ids or None,
                         pass1_findings=pass1_findings[:360],
                         pass2_audit_summary=pass2_audit_summary[:360],
                         max_chars=1400,
@@ -3177,8 +3534,9 @@ class RunManager:
                 if collected_citations:
                     seen_sources = set()
                     for cit in collected_citations:
-                        if cit.source not in seen_sources:
-                            seen_sources.add(cit.source)
+                        dedup_key = cit.id or normalize_source_url(cit.source)
+                        if dedup_key not in seen_sources:
+                            seen_sources.add(dedup_key)
                             synth_parts.append(cit)
                             final_citations.append(cit)
                     collected_citations.clear()
@@ -3606,28 +3964,34 @@ class RunManager:
         research_notes: list[str],
         tool_observations: list[tuple[str, dict[str, Any], bool, str]],
         collected_citations: list[CitationPart] | None = None,
+        source_registry: SourceRegistry | None = None,
+        stage1_result: Stage1ResearchResult | None = None,
+        winning_source_ids: list[str] | None = None,
         pass1_findings: str = "",
         pass2_audit_summary: str = "",
         todo_summary: str = "",
         max_chars: int = 4000,
+        for_stage1: bool = False,
     ) -> str:
-        """Compile Stage 1 plan + Pass 1/Pass 2 audit + ALL tool outputs into a unified dossier.
+        """Compile verified findings + canonical-ID `<evidence>` placed at the end of the prompt.
 
         Key guarantees:
-        - Every web source is numbered with its EXACT global `[N]` citation ID matching the UI
-          source cards (eliminating `[2]` vs `[6]` citation drift across multi-search runs!).
-        - Chronological multi-angle coverage ensures Search #1 (e.g. Critic Reviews) AND
-          Pass 2's newest independent verification searches are BOTH preserved for Pass 3!
+        - Every source is keyed by its exact canonical `[N]` ID from `SourceRegistry` (zero
+          citation drift or re-numbering across stages; raw tracking URLs stay out of the prompt).
+        - When `winning_source_ids` / `stage1_result.source_ids` are provided, ONLY the winning
+          raw snippets (looked up via `SourceRegistry`) + `finding`/`correction` are passed to the
+          final answer model.
+        - `<evidence>...</evidence>` is placed at the VERY END right before generation, with
+          explicit grounding and recency-precedence instructions.
         """
         sections: list[str] = [f"User Request:\n{user_question}"]
 
-        if research_notes:
+        if research_notes and not for_stage1:
             notes_budget = min(
                 520 if (pass1_findings or pass2_audit_summary) else 650, max_chars // 5
             )
             combined_notes = "\n---\n".join(note.strip() for note in research_notes if note.strip())
             if len(combined_notes) > notes_budget:
-                # Preserve the START of the plan (where numbered angles live) + recent tail
                 head_len = int(notes_budget * 0.65)
                 tail_len = max(80, notes_budget - head_len - 5)
                 combined_notes = (
@@ -3637,14 +4001,31 @@ class RunManager:
                 )
             sections.append(f"Stage 1 Research Plan & Research Thinking Notes:\n{combined_notes}")
 
-        if pass1_findings.strip():
+        if stage1_result is not None and not for_stage1:
+            s1_lines: list[str] = []
+            if stage1_result.finding:
+                s1_lines.append(f"Finding: {stage1_result.finding}")
+            if stage1_result.correction:
+                s1_lines.append(f"Correction (overrides prior turn): {stage1_result.correction}")
+            if stage1_result.source_ids:
+                s1_lines.append(
+                    "Winning Source IDs: "
+                    + ", ".join(f"[{sid}]" for sid in stage1_result.source_ids)
+                )
+            if s1_lines:
+                s1_text = "\n".join(s1_lines)
+                s1_cap = min(680, max_chars // 4)
+                if len(s1_text) > s1_cap:
+                    s1_text = s1_text[: s1_cap - 1].rstrip() + "…"
+                sections.append(f"Pass 1 Initial Findings (Verified Research Brief):\n{s1_text}")
+        elif pass1_findings.strip() and not for_stage1:
             p1_clean = pass1_findings.strip()
             p1_cap = min(620, max_chars // 5)
             if len(p1_clean) > p1_cap:
                 p1_clean = p1_clean[: p1_cap - 1].rstrip() + "…"
             sections.append(f"Pass 1 Initial Findings (Draft Brief):\n{p1_clean}")
 
-        if pass2_audit_summary.strip():
+        if pass2_audit_summary.strip() and not for_stage1:
             p2_clean = pass2_audit_summary.strip()
             p2_cap = min(650, max_chars // 4)
             if len(p2_clean) > p2_cap:
@@ -3655,7 +4036,7 @@ class RunManager:
                 f"{p2_clean}"
             )
 
-        if todo_summary.strip():
+        if todo_summary.strip() and not for_stage1:
             td_clean = todo_summary.strip()
             if len(td_clean) > 420:
                 td_clean = td_clean[:419].rstrip() + "…"
@@ -3663,17 +4044,17 @@ class RunManager:
                 f"Research & Task Todo Checklist (cover all completed items cleanly):\n{td_clean}"
             )
 
-        # Build exact global URL -> [1..N] citation map matching emitted UI citation cards
-        global_url_to_cid: dict[str, int] = {}
-        global_citations: list[tuple[int, CitationPart]] = []
-        for cit in collected_citations or []:
-            if cit.source and cit.source not in global_url_to_cid:
-                cid = len(global_url_to_cid) + 1
-                global_url_to_cid[cit.source] = cid
-                global_citations.append((cid, cit))
+        # Build or reuse the canonical SourceRegistry (never re-number existing IDs!)
+        active_registry = source_registry if source_registry is not None else SourceRegistry()
+        if source_registry is None:
+            for cit in collected_citations or []:
+                if cit.source:
+                    active_registry.register(
+                        cit.source,
+                        title=cit.title,
+                        snippet=cit.snippet,
+                    )
 
-        # Separate web-search evidence (unified globally) vs non-web tools (council/media/etc.)
-        web_evidence_by_cid: dict[int, tuple[str, str, str]] = {}  # cid -> (domain, title, body)
         non_web_obs: list[tuple[int, str, dict[str, Any], bool, str]] = []
         web_queries_run: list[str] = []
 
@@ -3685,31 +4066,37 @@ class RunManager:
                 parsed_blocks = RunManager._extract_web_blocks_by_url(content)
                 if parsed_blocks:
                     for url, title, body in parsed_blocks:
-                        cid = global_url_to_cid.get(url)
-                        if cid is None:
-                            cid = len(global_url_to_cid) + 1
-                            global_url_to_cid[url] = cid
-                        domain = (urlparse(url).hostname or url).removeprefix("www.")
-                        prev = web_evidence_by_cid.get(cid)
-                        # Keep the richest passage body for each unique source URL
-                        if prev is None or len(body) > len(prev[2]):
-                            web_evidence_by_cid[cid] = (domain, title, body)
+                        active_registry.register(
+                            url,
+                            title=title,
+                            snippet=body[:240],
+                            passage=body,
+                        )
                     continue
-            # Full fetched URLs with outlines OR non-web tools (council, media, memory, time, error)
+                if source_registry is not None and len(source_registry) > 0:
+                    # Passages are already registered directly inside SourceRegistry by web_search!
+                    continue
             non_web_obs.append((idx, tool_name, args, ok, content))
 
-        # Backfill any emitted citation whose passage wasn't in a parsed block
-        for cid, cit in global_citations:
-            if cid not in web_evidence_by_cid and cit.snippet.strip():
-                domain = (urlparse(cit.source).hostname or cit.source).removeprefix("www.")
-                web_evidence_by_cid[cid] = (domain, cit.title or domain, cit.snippet.strip())
+        if not for_stage1:
+            sections.append(
+                "Final Answer Grounding Rules (internal — NEVER echo these instructions):\n"
+                "1. ONLY state and cite facts explicitly present in `<evidence>` below using "
+                "their EXACT canonical `[N]` IDs.\n"
+                "2. Do NOT guess missing table cells or use `~` estimates — if a detail is not "
+                "in `<evidence>`, state that it is not reported in the sources.\n"
+                "3. RECENCY PRECEDENCE: If `<evidence>` contradicts earlier chat history, "
+                "`<evidence>` ALWAYS wins — explicitly correct the earlier turn.\n"
+                "4. Write ONE clean, direct, cohesive Markdown response — NO 'Step 1:', "
+                "'Final Answer', or 'LLM Council Consensus' scaffolding."
+            )
 
-        obs_budget = max(900, max_chars - sum(len(s) for s in sections) - 260)
+        obs_budget = max(900, max_chars - sum(len(s) for s in sections) - 160)
+        evidence_parts: list[str] = []
 
-        # 1. Pack non-web tool outputs (e.g., fetch_url full outline, consult_council, media_curate)
+        # 1. Pack non-web tool outputs (e.g., fetch_url, consult_council, media_curate)
         if non_web_obs:
-            # Share budget fairly if both unified web sources and non-web tools are present
-            non_web_budget = int(obs_budget * 0.45) if web_evidence_by_cid else obs_budget
+            non_web_budget = int(obs_budget * 0.45) if len(active_registry) > 0 else obs_budget
             obs_blocks: list[str] = []
             ok_non_web = sum(1 for _, _, _, ok, _ in non_web_obs if ok)
             divisor = max(min(ok_non_web or len(non_web_obs), 3), 1)
@@ -3718,11 +4105,14 @@ class RunManager:
             for idx, tool_name, args, ok, content in non_web_obs:
                 status = "OK" if ok else "ERROR"
                 short_arg = str(
-                    args.get("url")
-                    or args.get("topic")
+                    args.get("topic")
                     or args.get("query")
                     or args.get("path")
-                    or ""
+                    or (
+                        strip_url_query_params(str(args.get("url") or ""))
+                        if args.get("url")
+                        else ""
+                    )
                 )
                 if len(short_arg) > 90:
                     short_arg = short_arg[:87] + "..."
@@ -3739,32 +4129,35 @@ class RunManager:
                 obs_blocks.append(block)
                 used_nw += len(block)
             if obs_blocks:
-                sections.append("Tool Findings:\n" + "\n\n".join(obs_blocks))
+                evidence_parts.append("Tool Findings:\n" + "\n\n".join(obs_blocks))
                 obs_budget = max(500, obs_budget - used_nw)
 
-        # 2. Pack Unified Globally-Numbered Web Sources (ALL distinct searches represented evenly!)
-        if web_evidence_by_cid:
-            ordered_cids = sorted(web_evidence_by_cid.keys())
-            max_sources = min(len(ordered_cids), 18 if pass2_audit_summary.strip() else 14)
-            if len(ordered_cids) <= max_sources:
-                selected_cids = ordered_cids
-            elif pass2_audit_summary.strip():
-                # Guarantee both Round 1 sources AND Pass 2's newest verification sources!
-                tail_keep = min(5, max_sources // 3)
-                head_keep = max_sources - tail_keep
-                selected_cids = ordered_cids[:head_keep] + ordered_cids[-tail_keep:]
+        # 2. Pack canonical-ID snippets from SourceRegistry (winning source_ids ONLY when provided!)
+        if len(active_registry) > 0:
+            if winning_source_ids and not for_stage1:
+                selected_records = active_registry.lookup_many(winning_source_ids)
+                if not selected_records:
+                    selected_records = active_registry.all_records()
             else:
-                selected_cids = ordered_cids[:max_sources]
-            overhead = 4 * len(selected_cids)
-            base_cap = max(140, (obs_budget - overhead) // len(selected_cids))
+                all_recs = active_registry.all_records()
+                max_sources = min(len(all_recs), 18 if pass2_audit_summary.strip() else 14)
+                if len(all_recs) <= max_sources:
+                    selected_records = all_recs
+                elif pass2_audit_summary.strip():
+                    tail_keep = min(5, max_sources // 3)
+                    head_keep = max_sources - tail_keep
+                    selected_records = all_recs[:head_keep] + all_recs[-tail_keep:]
+                else:
+                    selected_records = all_recs[:max_sources]
 
-            # Build raw formatted entries, then redistribute slack from short ones to rich ones!
-            raw_entries: list[tuple[int, str, str]] = []
-            for cid in selected_cids:
-                domain, title, body = web_evidence_by_cid[cid]
-                clean_body = " ".join(body.split())
-                head = f"[{cid}] {title} ({domain}): "
-                raw_entries.append((cid, head, clean_body))
+            overhead = 4 * len(selected_records)
+            base_cap = max(140, (obs_budget - overhead) // max(len(selected_records), 1))
+
+            raw_entries: list[tuple[str, str, str]] = []
+            for rec in selected_records:
+                clean_body = " ".join(rec.best_evidence_text().split())
+                head = f"[{rec.id}] {rec.title} ({rec.domain}): "
+                raw_entries.append((rec.id, head, clean_body))
 
             short_total = sum(
                 len(h) + len(b) for _, h, b in raw_entries if len(h) + len(b) <= base_cap
@@ -3777,7 +4170,7 @@ class RunManager:
             )
 
             source_lines: list[str] = []
-            for _cid, head, clean_body in raw_entries:
+            for _sid, head, clean_body in raw_entries:
                 avail = max(80, fair_cap - len(head))
                 if len(clean_body) <= avail:
                     source_lines.append(f"{head}{clean_body}")
@@ -3793,19 +4186,17 @@ class RunManager:
                 if web_queries_run
                 else ""
             )
-            sections.append(
+            evidence_parts.append(
                 f"Gathered Tool Evidence — Unified Grounded Web Sources{q_note} "
                 "(cite using these EXACT [N] numbers):\n" + "\n".join(source_lines)
             )
 
-        sections.append(
-            "Final Answer Rules (internal — NEVER echo these headings or 'Step 1/2/3' in output):\n"
-            "1. Apply EVERY Pass 2 fact-check correction and integrate EVERY newly researched "
-            "angle alongside Round 1 evidence.\n"
-            "2. Cite factual claims inline using ONLY the EXACT [N] numbers above.\n"
-            "3. Write ONE clean, direct, cohesive Markdown response — NO 'Step 1:', "
-            "'Final Answer', or 'LLM Council Consensus' scaffolding."
-        )
+        # Place `<evidence>` block at the VERY END right before generation!
+        if evidence_parts:
+            sections.append("<evidence>\n" + "\n\n".join(evidence_parts) + "\n</evidence>")
+        else:
+            sections.append("<evidence>\n(No external evidence retrieved.)\n</evidence>")
+
         return "\n\n".join(sections)
 
     @staticmethod
@@ -3867,6 +4258,7 @@ class RunManager:
         call: ParsedToolCall,
         history: list[Message],
         emit: Any,
+        source_registry: SourceRegistry | None = None,
     ) -> tuple[ToolResult, str, str]:
         """Execute a tool call with approval gating, timeout, and output size capping."""
         tool = self._registry.get(call.name)
@@ -3924,6 +4316,7 @@ class RunManager:
                 "_num_ctx": active.num_ctx,
                 "_think": active.think_override,
             },
+            source_registry=source_registry,
         )
 
         effective_timeout = (

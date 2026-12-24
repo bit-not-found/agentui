@@ -32,9 +32,92 @@ _REMOVE_TAGS = {
 _BOILERPLATE_RE = re.compile(
     r"(?:^|[\s_-])(?:cookie|consent|banner|modal|popup|newsletter|subscribe|sidebar|"
     r"right-rail|page-column-2|featured-stories|related-stories|trending|tooltip-overlay|"
-    r"share|social|breadcrumb|comment|promo|advert|ad|ads|menu|nav|footer|header)(?:$|[\s_-])",
+    r"share|social|breadcrumb|comment|promo|advert|ad|ads|menu|nav|footer|header|"
+    r"reflist|references|navbox|mw-editsection|catlinks|printfooter|mw-footer|"
+    r"mw-jump-link|vector-header|vector-toc|toc)(?:$|[\s_-])",
     re.IGNORECASE,
 )
+
+_LOGIN_BOILERPLATE_PATTERNS = (
+    re.compile(
+        r"\blog\s*in\s+(?:or\s+)?(?:create\s+(?:an?\s+)?account|sign\s+up|to\s+continue)",
+        re.I,
+    ),
+    re.compile(r"\bsign\s+in\s+(?:or\s+)?(?:create\s+(?:an?\s+)?account|to\s+continue)", re.I),
+    re.compile(r"\bverify\s+your\s+email(?:\s+address)?\b", re.I),
+    re.compile(r"\bplease\s+(?:log|sign)\s+in\b", re.I),
+    re.compile(r"\balready\s+have\s+an\s+account\b", re.I),
+    re.compile(r"\bforgot\s+(?:your\s+)?password\b", re.I),
+    re.compile(r"\bcreate\s+(?:a\s+free\s+|an?\s+)?account\s+to\s+(?:continue|read|view)\b", re.I),
+    re.compile(r"\b(?:sign\s+up|register|subscribe)\s+to\s+(?:continue|read|view|unlock)\b", re.I),
+    re.compile(r"\b(?:enable|turn\s+on)\s+javascript(?:\s+and\s+cookies)?\b", re.I),
+    re.compile(r"\bjavascript\s+is\s+(?:disabled|required)\b", re.I),
+    re.compile(r"\baccept\s+all\s+cookies\b", re.I),
+    re.compile(r"\bwe\s+value\s+your\s+privacy\b", re.I),
+    re.compile(r"\bjoin\s+now\s+to\s+unlock\b", re.I),
+    re.compile(r"\byou\s+must\s+(?:log|sign)\s+in\s+to\s+continue\b", re.I),
+)
+
+_REFERENCE_SECTION_HEADING_RE = re.compile(
+    r"^\s*#{1,4}\s*(?:references|external\s+links|further\s+reading|see\s+also|"
+    r"notes\s+and\s+references|bibliography|citations|footnotes|sources\s+and\s+notes)\s*$",
+    re.IGNORECASE,
+)
+
+_RETRIEVED_FOOTER_LINE_RE = re.compile(
+    r"(?:^\s*(?:\^|\[?\d{1,3}\]?\.?)\s*.*\b(?:retrieved|archived\s+from\s+the\s+original)\b"
+    r"|\bretrieved\s+(?:on\s+)?(?:\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{4}-\d{2}-\d{2})\b"
+    r"|\barchived\s+from\s+the\s+original\s+on\b"
+    r"|^\s*jump\s+up\s+to\s*:?"
+    r"|^\s*all\s+rights\s+reserved\.?\s*$"
+    r"|^\s*©\s*\d{4}\b)",
+    re.IGNORECASE,
+)
+
+
+def is_boilerplate_snippet(text: str) -> bool:
+    """Return True when a search snippet or short passage is a login wall or boilerplate noise."""
+    cleaned = " ".join((text or "").split()).strip()
+    if not cleaned:
+        return True
+    if len(cleaned) <= 420 and any(pat.search(cleaned) for pat in _LOGIN_BOILERPLATE_PATTERNS):
+        return True
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    if lines:
+        bad = sum(
+            1
+            for ln in lines
+            if any(pat.search(ln) for pat in _LOGIN_BOILERPLATE_PATTERNS)
+            or _RETRIEVED_FOOTER_LINE_RE.search(ln)
+        )
+        if bad / len(lines) >= 0.5:
+            return True
+    return False
+
+
+def strip_reference_and_footer_noise(text: str) -> str:
+    """Remove trailing reference/external-link sections, 'Retrieved...' footers, and login walls."""
+    if not text:
+        return ""
+    lines = text.splitlines()
+    kept: list[str] = []
+    content_chars = 0
+    for line in lines:
+        stripped = line.strip()
+        if content_chars >= 120 and _REFERENCE_SECTION_HEADING_RE.match(stripped):
+            break
+        if stripped and _RETRIEVED_FOOTER_LINE_RE.search(stripped):
+            continue
+        if (
+            stripped
+            and len(stripped) <= 220
+            and any(pat.search(stripped) for pat in _LOGIN_BOILERPLATE_PATTERNS)
+        ):
+            continue
+        kept.append(line)
+        content_chars += len(stripped)
+    return _clean_text("\n".join(kept))
+
 
 _BLOCK_CHILD_TAGS = {
     "div",
@@ -538,8 +621,72 @@ def _text_preserving_br(tag: Tag) -> str:
     return _clean_text(tag.get_text(" ", strip=True))
 
 
+def _extract_main_markdown_trafilatura(cleaned_html: str, url: str) -> str | None:
+    """Extract clean article markdown via `trafilatura` (falling back to `readability-lxml`)."""
+    try:
+        import trafilatura
+
+        extracted = trafilatura.extract(
+            cleaned_html,
+            url=url,
+            output_format="markdown",
+            include_tables=True,
+            include_comments=False,
+            include_formatting=True,
+            include_links=False,
+            favor_precision=True,
+            deduplicate=True,
+        )
+        if extracted and extracted.strip():
+            return strip_reference_and_footer_noise(extracted)
+    except Exception:
+        pass
+
+    try:
+        from readability import Document
+
+        summary_html = Document(cleaned_html).summary()
+        if summary_html and summary_html.strip():
+            rsoup = BeautifulSoup(summary_html, "html.parser")
+            plain = rsoup.get_text("\n", strip=True)
+            if plain.strip():
+                return strip_reference_and_footer_noise(plain)
+    except Exception:
+        pass
+
+    return None
+
+
+def _parse_markdown_to_sections(markdown: str) -> list[ExtractedSection]:
+    """Parse Markdown text into heading-scoped ExtractedSection entries."""
+    sections: list[ExtractedSection] = []
+    current_heading = ""
+    current_lines: list[str] = []
+
+    def _flush() -> None:
+        nonlocal current_lines
+        body = strip_reference_and_footer_noise("\n".join(current_lines))
+        if body:
+            sections.append(ExtractedSection(heading=current_heading, text=body))
+        current_lines = []
+
+    for line in markdown.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            heading = stripped.lstrip("#").strip()
+            if heading:
+                if _REFERENCE_SECTION_HEADING_RE.match(stripped) and sections:
+                    break
+                _flush()
+                current_heading = heading[:200]
+                continue
+        current_lines.append(line)
+    _flush()
+    return sections
+
+
 def extract_html(url: str, html: str) -> ExtractedPage:
-    """Extract clean, section-structured text, structured metadata, and clickable links."""
+    """Extract clean, section-structured text using trafilatura (with readability/BS4 fallback)."""
     soup = BeautifulSoup(html, "html.parser")
     domain = normalize_domain(url)
     title = _extract_title(soup, fallback_url=url)
@@ -550,12 +697,15 @@ def extract_html(url: str, html: str) -> ExtractedPage:
     # Extract clickable links BEFORE pruning nav/boilerplate so useful subpage links are found
     links = _extract_links(soup, page_url=url, page_domain=domain)
 
-    # Remove noise tags
+    # Remove navbars, footers, reference lists, and boilerplate containers BEFORE extraction
     for tag in list(soup.find_all(True)):
         if tag.parent is None:
             continue
         if _is_boilerplate(tag):
             tag.decompose()
+
+    cleaned_html_str = str(soup)
+    traf_md = _extract_main_markdown_trafilatura(cleaned_html_str, url)
 
     root: Tag | BeautifulSoup = soup.body or soup
     for selector in (
@@ -570,7 +720,7 @@ def extract_html(url: str, html: str) -> ExtractedPage:
             root = candidate
             break
 
-    sections: list[ExtractedSection] = []
+    bs_sections: list[ExtractedSection] = []
     current_heading = ""
     current_blocks: list[str] = []
     seen_blocks: set[str] = set()
@@ -578,12 +728,14 @@ def extract_html(url: str, html: str) -> ExtractedPage:
     def _flush() -> None:
         nonlocal current_blocks
         if current_blocks:
-            sections.append(
-                ExtractedSection(
-                    heading=current_heading,
-                    text=_join_markdown_blocks(current_blocks),
+            joined = strip_reference_and_footer_noise(_join_markdown_blocks(current_blocks))
+            if joined:
+                bs_sections.append(
+                    ExtractedSection(
+                        heading=current_heading,
+                        text=joined,
+                    )
                 )
-            )
             current_blocks = []
 
     image_count = 0
@@ -602,7 +754,10 @@ def extract_html(url: str, html: str) -> ExtractedPage:
         "img",
         "div",
     )
+    skip_after_references = False
     for elem in root.find_all(block_tags):
+        if skip_after_references:
+            break
         if elem.name != "table" and elem.find_parent("table") is not None:
             continue
         if elem.name != "dl" and elem.find_parent("dl") is not None:
@@ -615,9 +770,6 @@ def extract_html(url: str, html: str) -> ExtractedPage:
         ):
             continue
         if elem.name == "div":
-            # Allow divs containing `<br>`-separated verses/lyrics/prose (e.g. lyrics sites)
-            # even if they wrap an inline ad/badge child, while still skipping giant layout
-            # wrappers that hold multiple block sections.
             br_count = len(elem.find_all("br"))
             has_block_children = elem.find(_BLOCK_CHILD_TAGS) is not None
             if has_block_children:
@@ -628,13 +780,18 @@ def extract_html(url: str, html: str) -> ExtractedPage:
                 )
                 if direct_len < 80:
                     continue
-            # Skip divs inside a <p> or heading already captured
             if elem.find_parent(("p", "h1", "h2", "h3", "h4", "blockquote", "pre")) is not None:
                 continue
 
         if elem.name in ("h1", "h2", "h3", "h4"):
             heading_text = _clean_text(elem.get_text(" ", strip=True))
             if heading_text and len(heading_text) <= 200:
+                if _REFERENCE_SECTION_HEADING_RE.match(f"## {heading_text}") and (
+                    bs_sections or current_blocks
+                ):
+                    _flush()
+                    skip_after_references = True
+                    continue
                 _flush()
                 current_heading = heading_text
             continue
@@ -669,7 +826,6 @@ def extract_html(url: str, html: str) -> ExtractedPage:
         if not block_text:
             continue
         if elem.name == "div":
-            # Keep leaf divs that look like real sentences, dates, metrics, or label/value pairs
             if len(block_text) < 12 and not _HIGH_SIGNAL_SHORT_RE.search(block_text):
                 continue
         elif elem.name not in ("pre", "blockquote", "table") and (
@@ -682,6 +838,35 @@ def extract_html(url: str, html: str) -> ExtractedPage:
         current_blocks.append(block_text)
 
     _flush()
+
+    # Prefer trafilatura/readability clean main-content extraction whenever it captured
+    # substantive prose and didn't lose structured tables, rich figures/code, <dl> cards,
+    # or multi-heading listicle outlines.
+    traf_sections = _parse_markdown_to_sections(traf_md) if traf_md else []
+    traf_words = sum(len(s.text.split()) for s in traf_sections)
+    bs_words = sum(len(s.text.split()) for s in bs_sections)
+    has_dl_cards = root.find("dl") is not None
+    bs_headings = sum(1 for s in bs_sections if s.heading)
+    traf_headings = sum(1 for s in traf_sections if s.heading)
+    bs_joined = "\n".join(s.text for s in bs_sections)
+    traf_joined = "\n".join(s.text for s in traf_sections)
+    bs_has_table_pipes = "|" in bs_joined
+    traf_has_table_pipes = "|" in traf_joined
+    traf_lost_rich_md = (
+        ("```" in bs_joined and "```" not in traf_joined)
+        or ("![" in bs_joined and "![" not in traf_joined)
+        or ("](" in bs_joined and "](" not in traf_joined)
+    )
+    use_traf = (
+        bool(traf_sections)
+        and traf_words >= 30
+        and not (has_dl_cards and traf_words < bs_words)
+        and not (bs_has_table_pipes and not traf_has_table_pipes)
+        and not traf_lost_rich_md
+        and not (bs_headings >= 5 and traf_headings < max(2, bs_headings // 2))
+    )
+
+    sections = traf_sections if use_traf else bs_sections
 
     # Fall back to clean full-body text if structured extraction only grabbed nav/list stubs
     extracted_words = sum(len(s.text.split()) for s in sections)
@@ -696,20 +881,17 @@ def extract_html(url: str, html: str) -> ExtractedPage:
                 continue
             seen_fallback.add(line)
             fallback_lines.append(line)
-        fallback_text = "\n".join(fallback_lines[:240])
+        fallback_text = strip_reference_and_footer_noise("\n".join(fallback_lines[:240]))
         if len(fallback_text.split()) > extracted_words + 15:
             sections = [ExtractedSection(heading=title, text=fallback_text)]
             extracted_words = len(fallback_text.split())
 
     # Append structured JSON-LD / meta description facts only when they add real substance
-    # (avoid generic SEO blurbs outranking actual extracted page content).
     structured_bits: list[str] = []
     existing_preview = " ".join(s.text[:400] for s in sections).lower()
     if extracted_words < 90 and meta_desc and meta_desc[:60].lower() not in existing_preview:
         structured_bits.append(meta_desc)
     for snippet in json_ld_snippets:
-        # Always keep FAQ Q&A, prices, and substantial article bodies; skip short SEO blurbs
-        # when the main page already yielded rich body content.
         is_rich_ld = snippet.startswith(("Q: ", "Price: ")) or len(snippet) >= 220
         if (is_rich_ld or extracted_words < 90) and snippet[:60].lower() not in existing_preview:
             structured_bits.append(snippet)
@@ -736,7 +918,7 @@ def extract_html(url: str, html: str) -> ExtractedPage:
                 outline.append(sec.heading)
         else:
             full_parts.append(sec.text)
-    full_text = "\n\n".join(full_parts).strip()
+    full_text = strip_reference_and_footer_noise("\n\n".join(full_parts))
     word_count = len(full_text.split())
 
     blocked_reason = _detect_anti_bot(title, full_text, word_count)

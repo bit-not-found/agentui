@@ -15,7 +15,15 @@ from urllib.parse import urlparse
 import anyio
 import httpx
 
-from core.rag.extractor import ExtractedPage, PageLink, extract_html, extract_markdown
+from core.rag.extractor import (
+    ExtractedPage,
+    PageLink,
+    extract_html,
+    extract_markdown,
+    is_boilerplate_snippet,
+)
+from core.rag.query_analyzer import extract_core_query_terms
+from core.rag.sources import strip_url_query_params
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +118,41 @@ async def validate_public_url(url: str) -> tuple[bool, str | None]:
     return True, None
 
 
+_GENERIC_LINK_TERMS = frozenset(
+    {
+        "details",
+        "guide",
+        "article",
+        "review",
+        "reviews",
+        "latest",
+        "current",
+        "standard",
+        "new",
+        "compare",
+        "comparison",
+        "versus",
+        "vs",
+        "news",
+        "update",
+        "updates",
+        "info",
+        "information",
+        "overview",
+        "summary",
+        "facts",
+        "data",
+    }
+)
+
+_LOW_VALUE_ANCHOR_RE = re.compile(
+    r"\b(?:log\s*in|sign\s*in|sign\s*up|create\s+account|register|verify\s+your\s+email|"
+    r"privacy\s+policy|terms\s+of\s+(?:use|service)|cookie\s+policy|skip\s+to\s+(?:main\s+)?content|"
+    r"subscribe\s+now|forgot\s+password|help\s+center|contact\s+us)\b",
+    re.IGNORECASE,
+)
+
+
 def select_relevant_links(
     pages: list[ExtractedPage],
     query: str,
@@ -117,11 +160,21 @@ def select_relevant_links(
     visited_urls: set[str],
     internal_only: bool = True,
     max_links: int = 3,
+    require_entity_overlap: bool = True,
 ) -> list[PageLink]:
-    """Rank discovered links on crawled pages by relevance to the user's query."""
+    """Rank discovered links on crawled pages by relevance and shared entities with the query."""
     query_terms = {t.lower() for t in _TOKEN_RE.findall(query) if len(t) > 2}
     if not query_terms:
         return []
+
+    core_terms = [t for t in extract_core_query_terms(query) if t not in _GENERIC_LINK_TERMS]
+    if not core_terms:
+        core_terms = extract_core_query_terms(query)
+    min_entity_hits = (
+        min(2, len(core_terms))
+        if (require_entity_overlap and not internal_only and core_terms)
+        else 1
+    )
 
     scored: list[tuple[float, PageLink]] = []
     seen: set[str] = set()
@@ -130,13 +183,22 @@ def select_relevant_links(
         for link in page.links:
             if internal_only and not link.is_internal:
                 continue
-            canonical = link.url.rstrip("/")
-            if canonical in visited_urls or canonical in seen:
+            if _LOW_VALUE_ANCHOR_RE.search(link.text) or is_boilerplate_snippet(link.text):
+                continue
+            clean_href = strip_url_query_params(link.url)
+            canonical = clean_href.rstrip("/")
+            if not canonical or canonical in visited_urls or canonical in seen:
                 continue
             seen.add(canonical)
 
             text_lower = link.text.lower()
-            path_lower = urlparse(link.url).path.lower()
+            path_lower = urlparse(clean_href).path.lower()
+            combined = f"{text_lower} {path_lower}"
+            if require_entity_overlap and core_terms:
+                entity_hits = sum(1 for t in core_terms if t in combined)
+                if entity_hits < min_entity_hits:
+                    continue
+
             text_hits = sum(1 for t in query_terms if t in text_lower)
             path_hits = sum(1 for t in query_terms if t in path_lower)
             deep_bonus = sum(
@@ -146,7 +208,9 @@ def select_relevant_links(
             )
             score = (text_hits * 2.0) + (path_hits * 1.5) + deep_bonus
             if score >= 2.0:
-                scored.append((score, link))
+                scored.append(
+                    (score, PageLink(url=clean_href, text=link.text, is_internal=link.is_internal))
+                )
 
     scored.sort(key=lambda pair: pair[0], reverse=True)
     return [link for _, link in scored[:max_links]]

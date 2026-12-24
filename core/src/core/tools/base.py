@@ -44,6 +44,7 @@ class ToolContext:
     conversation_id: str
     history: list[Message]
     valves: dict[str, Any] = field(default_factory=dict)
+    source_registry: Any | None = None
 
 
 ToolHandler = Callable[[dict[str, Any], ToolContext], Awaitable[ToolResult | str]]

@@ -12,7 +12,8 @@ import httpx
 from bs4 import BeautifulSoup
 
 from core.rag.crawler import DEFAULT_USER_AGENT
-from core.rag.extractor import normalize_domain
+from core.rag.extractor import is_boilerplate_snippet, normalize_domain
+from core.rag.sources import normalize_source_url, strip_url_query_params
 
 logger = logging.getLogger(__name__)
 
@@ -177,11 +178,31 @@ class WebSearchClient:
                 url = hit.url.strip()
                 if self._is_excluded(url):
                     continue
-                canonical = url.rstrip("/")
-                if canonical in seen_urls:
+                if is_boilerplate_snippet(hit.title):
+                    continue
+                clean_snippet = (
+                    ""
+                    if (hit.snippet.strip() and is_boilerplate_snippet(hit.snippet))
+                    else hit.snippet
+                )
+                if hit.snippet.strip() and not clean_snippet and len(hit.title.split()) <= 6:
+                    # Drop obvious login-wall / account-verification search results outright
+                    continue
+                canonical = normalize_source_url(url)
+                if not canonical or canonical in seen_urls:
                     continue
                 seen_urls.add(canonical)
-                hits.append(hit)
+                cleaned_url = strip_url_query_params(url)
+                hits.append(
+                    SearchHit(
+                        url=cleaned_url,
+                        title=hit.title,
+                        snippet=clean_snippet,
+                        published_at=hit.published_at,
+                        engine=hit.engine,
+                        engines_count=hit.engines_count,
+                    )
+                )
                 if len(hits) >= pool_limit:
                     return
 
