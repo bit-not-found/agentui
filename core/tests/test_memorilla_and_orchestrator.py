@@ -428,8 +428,8 @@ async def test_orchestrator_direct_short_circuit_and_parser_resilience(tmp_path:
     assert len(plan.calls) == 1
     assert plan.calls[0].tool_name == "web_search"
 
-    # End-to-end: even if orchestrator tries {"action":"direct","reason":"answered by memory"}
-    # on a factual comparison, the Search-First Grounded Floor MUST enforce live web_search!
+    # End-to-end: when orchestrator reasons {"action":"direct"}, respect its reasoning
+    # and DO NOT auto-execute web_search behind the agent's back!
     fake_ollama = _OrchestratorFakeOllama('{"action":"direct","reason":"answered by memory"}')
     ollama = OllamaClient(
         "http://127.0.0.1:11434",
@@ -465,7 +465,7 @@ async def test_orchestrator_direct_short_circuit_and_parser_resilience(tmp_path:
         )
         assert resp.status_code == 200
         events = _parse_sse(resp.text)
-        assert any(ev == "tool.call" and d["name"] == "web_search" for ev, d in events)
+        assert not any(ev == "tool.call" and d["name"] == "web_search" for ev, d in events)
         assert any(ev == "message.delta" for ev, _ in events)
     await mock_http.aclose()
     await ollama.aclose()

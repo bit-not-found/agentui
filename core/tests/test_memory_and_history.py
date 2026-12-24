@@ -576,22 +576,34 @@ async def test_agent_fast_archive_access_via_memorilla_direct_reader_ask_and_sla
         )
         await app.state.memory_store.archive_web_page(page)
 
-        # 1) Natural factual query -> attempts live search FIRST (search-first grounding!),
-        #    and when offline seamlessly falls back to local Memorilla archive + emits citation!
+        # 1) Natural factual query -> Research Agent sees Memorilla archive slots & compact tools,
+        #    answers directly with 0 unnecessary network calls (no auto-search!) + emits citation!
         conv1 = (await client.post("/api/conversations", json={})).json()["id"]
         r1 = await client.post(
             f"/api/conversations/{conv1}/messages",
             json={"text": "What are the specs of ThinkPad T480?"},
         )
         assert r1.status_code == 200
-        assert network_calls["count"] >= 1
+        assert network_calls["count"] == 0
         payload1 = ollama_transport.payloads[-1]
-        assert "tools" not in payload1
+        assert payload1.get("tools")
         combined1 = payload1["messages"][0]["content"] + "\n" + payload1["messages"][-1]["content"]
         assert "ThinkPad T480 Specs & Upgrades" in combined1
         assert "64GB DDR4" in combined1
         assert "event: citation" in r1.text
         assert "https://specs.example.com/t480" in r1.text
+
+        # 1b) Explicit `/search` when offline -> attempts live search and seamlessly falls back
+        #     to local Memorilla archive + emits citation!
+        conv1b = (await client.post("/api/conversations", json={})).json()["id"]
+        r1b = await client.post(
+            f"/api/conversations/{conv1b}/messages",
+            json={"text": "/search ThinkPad T480 specs"},
+        )
+        assert r1b.status_code == 200
+        assert network_calls["count"] >= 1
+        assert "event: citation" in r1b.text
+        assert "https://specs.example.com/t480" in r1b.text
 
         # Reset counter to verify explicit archive routes STILL use 0 network calls!
         network_calls["count"] = 0

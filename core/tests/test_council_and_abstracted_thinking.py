@@ -362,11 +362,41 @@ async def test_gta6_stage1_containment_stub_recovery_and_memorilla_noise_filter(
                     ]
                     return httpx.Response(200, stream=_Stream(chunks))
 
-                # Step 2 (Final Chairperson): MUST receive Stage 1 thinking + live GTA 6 evidence!
-                dossier = body["messages"][-1]["content"]
-                assert "GTA 6" in dossier
-                assert "96/100" in dossier
-                assert "Perform a comprehensive live web search" in dossier
+                if len(self.payloads) == 2:
+                    # Step 2: Harness nudged the Research Agent to invoke its own tool call
+                    # directly (NO auto-executing web_search!).
+                    assert "did not invoke any tool" in body["messages"][-1]["content"]
+                    assert body.get("tools")
+                    chunks = [
+                        {
+                            "model": body["model"],
+                            "message": {
+                                "role": "assistant",
+                                "thinking": "Calling web_search directly with my own query.",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "call_gta6_1",
+                                        "function": {
+                                            "name": "web_search",
+                                            "arguments": {"query": "GTA 6 critic reviews 2026"},
+                                        },
+                                    }
+                                ],
+                            },
+                            "done": False,
+                        },
+                        {
+                            "model": body["model"],
+                            "message": {"role": "assistant", "content": ""},
+                            "done": True,
+                        },
+                    ]
+                    return httpx.Response(200, stream=_Stream(chunks))
+
+                # Step 3: Research Agent sees tool output and delivers the final grounded answer!
+                tool_msgs = [m for m in body["messages"] if m.get("role") == "tool"]
+                assert tool_msgs and "96/100" in tool_msgs[-1]["content"]
                 chunks = [
                     {
                         "model": body["model"],
@@ -470,10 +500,16 @@ async def test_gta6_stage1_containment_stub_recovery_and_memorilla_noise_filter(
         visible = "".join(d["text"] for n, d in events if n == "message.delta")
         assert "I'll search for the latest reception data" in stage_text
         assert "I'll search for the latest reception data" not in visible
-        # 2) Auto-recovered web_search executed & Stage 2 Chairperson delivered the real answer!
-        assert any(n == "tool.call" and d["name"] == "web_search" for n, d in events)
+        # 2) Research Agent itself invoked web_search (NO auto-executing web_search!)
+        assert "Auto-executing grounded web_search" not in stage_text
+        assert any(
+            n == "tool.call"
+            and d["name"] == "web_search"
+            and d["arguments"].get("query") == "GTA 6 critic reviews 2026"
+            for n, d in events
+        )
         assert "96/100 Metacritic" in visible
-        assert len(fake_ollama.payloads) == 2
+        assert len(fake_ollama.payloads) == 3
 
         # 3) Persisted conversation contains AgentStagePart so chat-switching preserves the drawer!
         detail = (await client.get(f"/api/conversations/{cid}")).json()

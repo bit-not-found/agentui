@@ -621,9 +621,10 @@ def route_user_turn(
     ):
         return RouteDecision(mode="direct", reason="direct_chat_no_tools_needed")
 
-    # 3. Search-First Grounded Harness (ALWAYS search live web FIRST for real-world/factual
-    # queries; MEMORILLA memory & archived pages are fused alongside live RAG evidence — NEVER
-    # used to skip live web search unless the user explicitly requested `/archive` or offline!).
+    # 3. Reasoning-Driven Research Agent Tool Loop:
+    # Equip the Research Agent with its compact research toolkit (`web_search`, `fetch_url`,
+    # `memory_search`, `current_time`, plus custom tools) so its own reasoning steps decide
+    # whether any tool is needed and craft the exact search queries via native tool calling.
     if (
         urls
         or needs_web
@@ -633,12 +634,14 @@ def route_user_turn(
         or "web_search" in by_name
     ):
         selected_tools: list[Tool] = list(custom_tools)
-        if urls and "fetch_url" in by_name:
-            selected_tools.append(by_name["fetch_url"])
         if "web_search" in by_name and (
             needs_web or may_benefit_from_search or (not urls and not mentions_time)
         ):
             selected_tools.append(by_name["web_search"])
+        if "fetch_url" in by_name and (urls or any(t.name == "web_search" for t in selected_tools)):
+            selected_tools.append(by_name["fetch_url"])
+        if "memory_search" in by_name and not urls and not custom_tools:
+            selected_tools.append(by_name["memory_search"])
         if mentions_time and "current_time" in by_name:
             selected_tools.append(by_name["current_time"])
         if selected_tools:
@@ -648,7 +651,7 @@ def route_user_turn(
                 else (
                     "model_driven_factual_search"
                     if may_benefit_from_search
-                    else ("preselected_tools" if custom_tools else "grounded_search_default")
+                    else ("preselected_tools" if custom_tools else "research_agent_tool_loop")
                 )
             )
             return RouteDecision(

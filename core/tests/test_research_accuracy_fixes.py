@@ -796,3 +796,346 @@ async def test_e2e_structured_stage1_retry_cap_winning_snippets_and_end_evidence
 
     await mock_http.aclose()
     await ollama.aclose()
+
+
+@pytest.mark.asyncio
+async def test_research_agent_skips_web_search_when_reasoning_needs_no_search(
+    tmp_path: Path,
+) -> None:
+    """When the Research Agent reasons no web search is needed, zero auto-searches run."""
+    searx_hits: list[str] = []
+
+    class _ReasoningNoSearchOllama(httpx.AsyncBaseTransport):
+        def __init__(self) -> None:
+            self.payloads: list[dict[str, Any]] = []
+
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            path = request.url.path
+            if path == "/api/show":
+                return httpx.Response(
+                    200,
+                    json={
+                        "capabilities": ["completion", "tools", "thinking"],
+                        "thinking": {"values": [True, False], "default": True},
+                        "details": {"parameter_size": "4B"},
+                        "model_info": {"qwen3.context_length": 32768},
+                    },
+                )
+            if path == "/api/chat":
+                body = json.loads(request.content.decode("utf-8"))
+                self.payloads.append(body)
+                # Confirm Research Agent has native tool calling capabilities attached!
+                tool_names = {t["function"]["name"] for t in (body.get("tools") or [])}
+                assert {"web_search", "fetch_url"} <= tool_names
+                return httpx.Response(
+                    200,
+                    stream=_Stream(
+                        [
+                            {
+                                "model": body["model"],
+                                "message": {
+                                    "role": "assistant",
+                                    "thinking": (
+                                        "This is a standard computer science concept; "
+                                        "no live web search is needed."
+                                    ),
+                                    "content": (
+                                        "A B-tree keeps keys sorted in balanced multi-way nodes "
+                                        "so disk reads stay O(log n)."
+                                    ),
+                                },
+                                "done": False,
+                            },
+                            {
+                                "model": body["model"],
+                                "message": {"role": "assistant", "content": ""},
+                                "done": True,
+                            },
+                        ]
+                    ),
+                )
+            return httpx.Response(404)
+
+    class _FailIfSearchedTransport(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            searx_hits.append(str(request.url))
+            return httpx.Response(500, text="Should not have searched!")
+
+    fake_ollama = _ReasoningNoSearchOllama()
+    ollama = OllamaClient(
+        "http://127.0.0.1:11434",
+        client=httpx.AsyncClient(base_url="http://127.0.0.1:11434", transport=fake_ollama),
+    )
+    mock_http = httpx.AsyncClient(transport=_FailIfSearchedTransport())
+    search_client = WebSearchClient(
+        searxng_url="http://searxng.test/search?format=json&q=<query>",
+        http_client=mock_http,
+    )
+    crawler = WebCrawler(http_client=mock_http, skip_ssrf_check=True, enable_browser_render=False)
+
+    app = create_app(
+        settings=Settings(
+            db_path=tmp_path / "no_auto_search.db",
+            knowledge_dir=tmp_path / "knowledge",
+        ),
+        ollama_client=ollama,
+        search_client=search_client,
+        crawler=crawler,
+    )
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        cid = (await client.post("/api/conversations", json={})).json()["id"]
+        resp = await client.post(
+            f"/api/conversations/{cid}/messages",
+            json={
+                "text": "How does a B-tree compare to a hash table for range queries?",
+                "model": "qwen3.5:4b",
+            },
+        )
+        assert resp.status_code == 200
+        events = _parse_sse(resp.text)
+
+        # ZERO auto-executed web searches; only 1 LLM call; clean visible answer!
+        assert searx_hits == []
+        assert not any(n == "tool.call" for n, _ in events)
+        stage_text = "".join(d.get("text", "") for n, d in events if n == "agent.stage")
+        assert "Auto-executing grounded web_search" not in stage_text
+        visible = "".join(d["text"] for n, d in events if n == "message.delta")
+        assert "B-tree" in visible
+        assert len(fake_ollama.payloads) == 1
+
+    await mock_http.aclose()
+    await ollama.aclose()
+
+
+@pytest.mark.asyncio
+async def test_research_agent_reasons_and_calls_web_search_then_fetch_url_with_own_queries(
+    tmp_path: Path,
+) -> None:
+    """Research Agent autonomously invokes web_search & fetch_url with its own authored queries."""
+    seen_queries: list[str] = []
+
+    class _MultiStepToolCallingOllama(httpx.AsyncBaseTransport):
+        def __init__(self) -> None:
+            self.payloads: list[dict[str, Any]] = []
+
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            path = request.url.path
+            if path == "/api/show":
+                return httpx.Response(
+                    200,
+                    json={
+                        "capabilities": ["completion", "tools", "thinking"],
+                        "thinking": {"values": [True, False], "default": True},
+                        "details": {"parameter_size": "4B"},
+                        "model_info": {"qwen3.context_length": 32768},
+                    },
+                )
+            if path == "/api/chat":
+                body = json.loads(request.content.decode("utf-8"))
+                self.payloads.append(body)
+                if len(self.payloads) == 1:
+                    # Step 1: Research Agent reasons it needs live pricing and crafts its own query
+                    return httpx.Response(
+                        200,
+                        stream=_Stream(
+                            [
+                                {
+                                    "model": body["model"],
+                                    "message": {
+                                        "role": "assistant",
+                                        "thinking": (
+                                            "User asks about 2026 pricing; I should search "
+                                            "for exact official pricing."
+                                        ),
+                                        "content": "",
+                                        "tool_calls": [
+                                            {
+                                                "id": "call_agent_ws_1",
+                                                "function": {
+                                                    "name": "web_search",
+                                                    "arguments": {
+                                                        "query": "NovaPad Pro 2026 official price"
+                                                    },
+                                                },
+                                            }
+                                        ],
+                                    },
+                                    "done": False,
+                                },
+                                {
+                                    "model": body["model"],
+                                    "message": {"role": "assistant", "content": ""},
+                                    "done": True,
+                                },
+                            ]
+                        ),
+                    )
+                if len(self.payloads) == 2:
+                    # Step 2: Research Agent uses fetch_url to inspect the official spec page
+                    return httpx.Response(
+                        200,
+                        stream=_Stream(
+                            [
+                                {
+                                    "model": body["model"],
+                                    "message": {
+                                        "role": "assistant",
+                                        "thinking": "Let me fetch the official specs page too.",
+                                        "content": "",
+                                        "tool_calls": [
+                                            {
+                                                "id": "call_agent_fu_2",
+                                                "function": {
+                                                    "name": "fetch_url",
+                                                    "arguments": {
+                                                        "url": "https://novapad.example.com/specs",
+                                                        "question": "NovaPad Pro weight and screen",
+                                                    },
+                                                },
+                                            }
+                                        ],
+                                    },
+                                    "done": False,
+                                },
+                                {
+                                    "model": body["model"],
+                                    "message": {"role": "assistant", "content": ""},
+                                    "done": True,
+                                },
+                            ]
+                        ),
+                    )
+                # Step 3: Research Agent synthesizes grounded answer with canonical IDs [1] and [2]
+                return httpx.Response(
+                    200,
+                    stream=_Stream(
+                        [
+                            {
+                                "model": body["model"],
+                                "message": {
+                                    "role": "assistant",
+                                    "thinking": "All facts verified; ready to answer.",
+                                    "content": (
+                                        "The NovaPad Pro starts at $799 [1] and weighs 440g "
+                                        "with an 11-inch OLED display [2]."
+                                    ),
+                                },
+                                "done": False,
+                            },
+                            {
+                                "model": body["model"],
+                                "message": {"role": "assistant", "content": ""},
+                                "done": True,
+                            },
+                        ]
+                    ),
+                )
+            return httpx.Response(404)
+
+    class _NovaWebTransport(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            url = str(request.url)
+            if "searxng.test/search" in url:
+                q = parse_qs(urlparse(url).query).get("q", [""])[0]
+                seen_queries.append(q)
+                return httpx.Response(
+                    200,
+                    json={
+                        "results": [
+                            {
+                                "url": "https://novapad.example.com/pricing",
+                                "title": "NovaPad Pro Pricing 2026",
+                                "content": "NovaPad Pro starts at $799 for the 256GB model.",
+                            },
+                            {
+                                "url": "https://reviews.example.com/novapad-pro",
+                                "title": "NovaPad Pro Review",
+                                "content": "Official retail price is $799 across regions.",
+                            },
+                        ]
+                    },
+                )
+            if "novapad.example.com/pricing" in url:
+                return httpx.Response(
+                    200,
+                    text=(
+                        "<html><head><title>NovaPad Pro Pricing 2026</title></head>"
+                        "<body><article><p>NovaPad Pro officially launches at $799 "
+                        "for the base 256GB Wi-Fi model in 2026.</p></article></body></html>"
+                    ),
+                    headers={"content-type": "text/html"},
+                )
+            if "reviews.example.com/novapad-pro" in url:
+                return httpx.Response(
+                    200,
+                    text=(
+                        "<html><head><title>NovaPad Pro Review</title></head>"
+                        "<body><article><p>At $799, the NovaPad Pro undercuts rivals "
+                        "while keeping full OLED brightness.</p></article></body></html>"
+                    ),
+                    headers={"content-type": "text/html"},
+                )
+            if "novapad.example.com/specs" in url:
+                return httpx.Response(
+                    200,
+                    text=(
+                        "<html><head><title>NovaPad Pro Technical Specs</title></head>"
+                        "<body><article><p>NovaPad Pro weighs 440g and features an "
+                        "11-inch 120Hz OLED display.</p></article></body></html>"
+                    ),
+                    headers={"content-type": "text/html"},
+                )
+            return httpx.Response(404)
+
+    fake_ollama = _MultiStepToolCallingOllama()
+    ollama = OllamaClient(
+        "http://127.0.0.1:11434",
+        client=httpx.AsyncClient(base_url="http://127.0.0.1:11434", transport=fake_ollama),
+    )
+    mock_http = httpx.AsyncClient(transport=_NovaWebTransport())
+    search_client = WebSearchClient(
+        searxng_url="http://searxng.test/search?format=json&q=<query>",
+        http_client=mock_http,
+    )
+    crawler = WebCrawler(http_client=mock_http, skip_ssrf_check=True, enable_browser_render=False)
+
+    app = create_app(
+        settings=Settings(
+            db_path=tmp_path / "agent_tool_calling.db",
+            knowledge_dir=tmp_path / "knowledge",
+        ),
+        ollama_client=ollama,
+        search_client=search_client,
+        crawler=crawler,
+    )
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        cid = (await client.post("/api/conversations", json={})).json()["id"]
+        resp = await client.post(
+            f"/api/conversations/{cid}/messages",
+            json={
+                "text": (
+                    "Hey could you check what the current price and weight of the NovaPad Pro "
+                    "is supposed to be this year?"
+                ),
+                "model": "qwen3.5:4b",
+            },
+        )
+        assert resp.status_code == 200
+        events = _parse_sse(resp.text)
+
+        # SearXNG received ONLY the Research Agent's own authored query (no raw/truncated prompt!)
+        assert seen_queries == ["NovaPad Pro 2026 official price"]
+        called_names = [d["name"] for n, d in events if n == "tool.call"]
+        assert called_names == ["web_search", "fetch_url"]
+        visible = "".join(d["text"] for n, d in events if n == "message.delta")
+        assert "$799" in visible
+        assert "440g" in visible
+
+    await mock_http.aclose()
+    await ollama.aclose()

@@ -515,9 +515,11 @@ async def test_smart_router_direct_chat_skips_tool_bloat_and_proactive_grounds_w
         deltas3 = "".join(d["text"] for n, d in events3 if n == "message.delta")
         assert "27°C" in deltas3
 
-        # Verify compact schema was sent in Loop 1 fallback (only `web_search` with single `query`)
+        # Verify compact research tool schemas were sent in Loop 1 (`web_search`, `fetch_url`, ...)
         step1_payload = next(p for p in captured_payloads[2:] if p.get("tools"))
-        assert len(step1_payload["tools"]) == 1
+        step1_tool_names = [t["function"]["name"] for t in step1_payload["tools"]]
+        assert "web_search" in step1_tool_names
+        assert "fetch_url" in step1_tool_names
         fn = step1_payload["tools"][0]["function"]
         assert fn["name"] == "web_search"
         assert list(fn["parameters"]["properties"].keys()) == ["query"]

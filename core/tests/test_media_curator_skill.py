@@ -822,6 +822,7 @@ async def test_model_passes_titles_to_media_curate_and_prose_fallback_renders_po
             db_path=tmp_path / "media_titles.db",
             knowledge_dir=tmp_path / "k1",
             default_num_ctx=8192,
+            enable_fast_orchestrator=True,
         ),
         ollama_client=OllamaClient(
             "http://127.0.0.1:11434",

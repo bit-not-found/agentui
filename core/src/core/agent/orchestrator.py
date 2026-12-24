@@ -150,11 +150,11 @@ def build_orchestrator_messages(
             "(for reception/reviews ALWAYS split into critic scores/awards, player backlash/"
             "user score/complaints, and sales/business). For follow-up questions, ALWAYS carry "
             "the active subject from `Context:` into each `web_search` query.\n"
-            "4. ALWAYS GROUND REAL-WORLD QUESTIONS: Local models have outdated weights and "
-            "Memorilla Memory slots are partial/may be stale — NEVER return "
-            '{"action":"direct"} just because Memory mentions the topic! ALWAYS dispatch '
-            "2-4 focused `web_search` calls FIRST (memory augments live search, never replaces "
-            "it). Use `todo_*` for task checklists and `consult_council` for debates.\n\n"
+            "4. ONLY SEARCH WHEN NEEDED: If your reasoning determines the question can be "
+            "answered accurately from general knowledge, conversation context, or verified Memory "
+            'without external lookup, return {"action":"direct"}. Only dispatch `web_search` '
+            "calls when fresh, current, or unverified external facts are actually required. "
+            "Use `todo_*` for task checklists and `consult_council` for debates.\n\n"
             f"Tools:\n{catalog}"
         )
 

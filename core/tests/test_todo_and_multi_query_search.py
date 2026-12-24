@@ -731,14 +731,35 @@ async def test_hows_gta6_with_memory_always_searches_first_and_runs_full_harness
                 sys_text = body["messages"][0]["content"]
                 user_text = body["messages"][-1]["content"]
 
-                # Orchestrator gets seduced by pre-seeded Memorilla slots and returns "direct"!
+                # Orchestrator reasons that live GTA 6 info is needed and dispatches its OWN
+                # focused web_search queries (instead of relying on auto-executing web search)!
                 if "fast tool & RAG orchestrator" in sys_text:
+                    orch_plan = json.dumps(
+                        {
+                            "action": "tools",
+                            "calls": [
+                                {
+                                    "tool": "web_search",
+                                    "args": {"query": "GTA 6 critic reviews metascore 2026"},
+                                },
+                                {
+                                    "tool": "web_search",
+                                    "args": {"query": "GTA 6 player backlash complaints 2026"},
+                                },
+                                {
+                                    "tool": "web_search",
+                                    "args": {"query": "GTA 6 launch sales figures 2026"},
+                                },
+                            ],
+                            "reason": "Need live 2026 GTA 6 reception and sales data.",
+                        }
+                    )
                     chunks = [
                         {
                             "model": body["model"],
                             "message": {
                                 "role": "assistant",
-                                "content": '{"action":"direct","reason":"found in memory"}',
+                                "content": orch_plan,
                             },
                             "done": False,
                         },

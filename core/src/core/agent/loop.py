@@ -72,7 +72,6 @@ from core.memory.store import (
     is_memory_overview_query,
 )
 from core.rag.query_analyzer import (
-    build_followup_search_query,
     get_datetime_context,
     inject_comparison_year,
     sanitize_search_query,
@@ -1383,7 +1382,6 @@ class RunManager:
             # ensure those enabled tools are attached to the model!
             is_skill_authoring_turn = active_skill_name == "skill-creator"
             is_doc_skill_turn = active_skill_name in ("docx", "xlsx", "pptx", "pdf")
-            has_attached_files = bool(attached_files_context)
             if active_skill_name and self._skill_registry is not None:
                 matched_spec = self._skill_registry.get(active_skill_name, include_disabled=False)
                 next_tools = list(route.selected_tools)
@@ -1424,20 +1422,6 @@ class RunManager:
             use_proactive_exec = route.mode == "proactive_ground" and bool(planned_calls)
             orchestrator_chose_direct = False
             planner_brief = ""
-
-            # Track whether this turn requires live web grounding (used by both Orchestrator
-            # Search-First Floor and Loop 1 ungrounded-answer recovery guard).
-            requires_live_search = (
-                route.mode == "tool_loop"
-                and any(
-                    t.name == "web_search" and not t.requires_approval for t in route.selected_tools
-                )
-                and active_skill_name != "media-curator"
-                and not is_skill_authoring_turn
-                and not is_doc_skill_turn
-                and not has_attached_files
-                and not route.reason.startswith(("slash_todo", "todo_", "file_access"))
-            )
 
             prior_msgs = [m for m in history if m.id != user_message.id][-2:]
             recent_turn_context = " | ".join(
@@ -1542,43 +1526,6 @@ class RunManager:
                         use_proactive_exec = True
                         if any(c.tool_name.startswith("media_") for c in orch_plan.calls):
                             active_skill_name = active_skill_name or "media-curator"
-
-                    # Search-First Grounded Harness Floor:
-                    # Local models are outdated and Memorilla memory slots are supplemental — NEVER
-                    # let an orchestrator `direct` response (or non-search plan) skip live web
-                    # search on a real-world/factual turn where `web_search` is required!
-                    has_grounding_call = any(
-                        c.tool_name in ("web_search", "fetch_url", "consult_council")
-                        for c in planned_calls
-                    )
-                    if requires_live_search and not has_grounding_call:
-                        orchestrator_chose_direct = False
-                        eff_q = route.effective_user_text or user_plain_text
-                        sub_queries = await self._run_query_rewriter_pass(
-                            active=active,
-                            model=model,
-                            effective_num_ctx=effective_num_ctx,
-                            think_override=think_override,
-                            user_question=eff_q,
-                            recent_context=recent_turn_context,
-                            emit=emit,
-                            task_queue=task_queue,
-                            max_queries=3,
-                        )
-                        search_calls = [
-                            ProactiveCall(
-                                tool_name="web_search",
-                                arguments={"query": sq, "deep": True},
-                            )
-                            for sq in sub_queries
-                        ]
-                        planned_calls = [*planned_calls, *search_calls]
-                        use_proactive_exec = True
-                        logger.info(
-                            "Enforced search-first grounded floor run_id=%s queries=%d",
-                            run_id,
-                            len(search_calls),
-                        )
 
             # Progressive Disclosure Skill Injection:
             # 1) When a specific enabled skill is activated (via `/<skill>` or intent match),
@@ -1980,104 +1927,6 @@ class RunManager:
                     )
                     await self._repo.update_message_parts(fb_msg.id, fb_msg.parts)
 
-                # Iterative sufficiency check for proactive/orchestrator web searches:
-                # If only 1 web_search ran and yielded < 3 unique sources, automatically fire ONE
-                # complementary follow-up web_search so Loop 2 has rich, multi-source research!
-                proactive_ws_calls = [
-                    (n, a) for (n, a, _ok, _c) in tool_observations if n == "web_search"
-                ]
-                unique_cit_urls = {c.source for c in collected_citations if c.source}
-                if (
-                    len(proactive_ws_calls) == 1
-                    and len(unique_cit_urls) < 3
-                    and any(t.name == "web_search" for t in all_enabled_tools)
-                    and not active.cancel_event.is_set()
-                ):
-                    orig_q = str(
-                        proactive_ws_calls[0][1].get("query")
-                        or route.effective_user_text
-                        or user_plain_text
-                    )
-                    eff_dt = get_datetime_context(self._settings.timezone)
-                    refined_q = build_followup_search_query(orig_q, dt=eff_dt)
-                    if refined_q.lower() != orig_q.lower():
-                        r2_call = ParsedToolCall(
-                            id=f"call_{uuid.uuid4().hex[:10]}",
-                            name="web_search",
-                            arguments={"query": refined_q, "deep": True},
-                        )
-                        r2_tc_part = ToolCallPart(
-                            id=r2_call.id,
-                            name=r2_call.name,
-                            arguments=r2_call.arguments,
-                            status="running",
-                        )
-                        await emit(
-                            RunEvent.tool_call(
-                                id=r2_call.id,
-                                name=r2_call.name,
-                                arguments=r2_call.arguments,
-                            )
-                        )
-                        r2_msg = await self._repo.add_message(
-                            conversation_id=conversation_id,
-                            parent_id=last_parent_id,
-                            role="assistant",
-                            parts=[r2_tc_part],
-                            model=model,
-                        )
-                        last_parent_id = r2_msg.id
-                        history.append(r2_msg)
-                        await emit(RunEvent.message_done(message_id=r2_msg.id))
-
-                        r2_task = task_queue.enqueue(
-                            kind="tool_execution",
-                            title="Follow-up web_search",
-                        )
-                        _, _, r2_res, r2_src, r2_appr, r2_dur = await _exec_proactive_item(
-                            r2_call, r2_task
-                        )
-                        tool_observations.append(
-                            (r2_call.name, r2_call.arguments, r2_res.ok, r2_res.content)
-                        )
-                        r2_tc_part.status = "done" if r2_res.ok else "error"
-                        if not active.incognito:
-                            await self._repo.record_tool_call(
-                                call_id=r2_call.id,
-                                run_id=run_id,
-                                message_id=r2_msg.id,
-                                name=r2_call.name,
-                                source=r2_src,
-                                arguments=r2_call.arguments,
-                                result=r2_res.content,
-                                ok=r2_res.ok,
-                                approved_by=r2_appr,
-                                duration_ms=r2_dur,
-                            )
-                        r2_tool_msg = await self._repo.add_message(
-                            conversation_id=conversation_id,
-                            parent_id=last_parent_id,
-                            role="tool",
-                            parts=[
-                                ToolResultPart(
-                                    call_id=r2_call.id,
-                                    ok=r2_res.ok,
-                                    content=r2_res.content,
-                                )
-                            ],
-                            model=model,
-                        )
-                        last_parent_id = r2_tool_msg.id
-                        history.append(r2_tool_msg)
-                        await emit(
-                            RunEvent.tool_result(
-                                id=r2_call.id,
-                                ok=r2_res.ok,
-                                content=r2_res.content,
-                            )
-                        )
-                        await self._repo.update_message_parts(r2_msg.id, r2_msg.parts)
-
                 # Skip Loop 1 LLM tool-planning and go straight to Loop 2 grounded drafting!
                 enabled_tools: list[Any] = []
                 tool_schemas = None
@@ -2162,6 +2011,7 @@ class RunManager:
                 incognito=active.incognito,
             )
 
+            stub_nudge_used = False
             for step_idx in range(loop1_steps):
                 if active.cancel_event.is_set():
                     raise asyncio.CancelledError()
@@ -2267,79 +2117,83 @@ class RunManager:
                                 )
                             )
 
-                # Promise-to-Search Recovery Guard:
-                # If Stage 1 announced "I'll search for..." / "Let me start with the searches"
-                # WITHOUT emitting a tool call, NEVER terminate with that stub! Contain the stub
-                # inside Stage 1, execute `web_search(deep=True)` automatically, and pass all
-                # Stage 1 thinking + search findings to Stage 2 (Final Chairperson Agent)!
-                recovered_stub_search = False
-                ws_tool = next(
-                    (
-                        t
-                        for t in all_enabled_tools
-                        if t.name == "web_search" and not t.requires_approval
-                    ),
-                    None,
-                )
+                # Unfulfilled Search Stub Nudge (NO auto-executing web_search!):
+                # The Research Agent only searches when its own reasoning decides to invoke a
+                # tool call with its own search query. If it wrote a bare "I'll search for..."
+                # stub without emitting a tool call, contain the stub inside Stage 1 and nudge
+                # the Research Agent ONCE to either invoke its own tool call or answer directly.
                 if (
                     not collected_calls
                     and not used_tools
-                    and ws_tool is not None
-                    and (
-                        _is_unfulfilled_search_stub(assistant_text, step_res.thinking)
-                        or (requires_live_search and contain_step)
-                    )
+                    and enabled_tools
+                    and not stub_nudge_used
+                    and (step_idx + 1 < loop1_steps)
+                    and _is_unfulfilled_search_stub(assistant_text, step_res.thinking)
                 ):
-                    recovered_stub_search = True
-                    auto_queries = rewrite_queries_deterministic(
-                        effective_user_question,
-                        dt=get_datetime_context(self._settings.timezone),
-                        max_queries=3,
+                    stub_nudge_used = True
+                    await task_queue.finish(
+                        step_task,
+                        status="done",
+                        detail="Nudging Research Agent to invoke tool call directly",
                     )
-                    collected_calls = [
-                        ParsedToolCall(
-                            id=f"call_{uuid.uuid4().hex[:10]}",
-                            name="web_search",
-                            arguments={"query": aq, "deep": True},
-                        )
-                        for aq in auto_queries
-                    ]
+                    thinking_text = step_res.thinking.strip()
+                    if thinking_text:
+                        research_notes.append(thinking_text)
                     if assistant_text.strip():
                         stage1_notes.append(assistant_text.strip())
                         research_notes.append(assistant_text.strip())
-                        if not contain_step:
-                            await emit(
-                                RunEvent.agent_stage(
-                                    stage="research",
-                                    title="Stage 1 · Research Agent",
-                                    text=assistant_text.strip() + "\n",
-                                    done=False,
+                    stub_parts: list[MessagePart] = []
+                    if thinking_text:
+                        stub_parts.append(ThinkingPart(text=step_res.thinking))
+                    if assistant_text.strip():
+                        stub_parts.append(
+                            AgentStagePart(
+                                stage="research",
+                                title="Stage 1 · Research Agent",
+                                text=assistant_text.strip(),
+                                done=False,
+                            )
+                        )
+                    if stub_parts:
+                        stub_msg = await self._repo.add_message(
+                            conversation_id=conversation_id,
+                            parent_id=last_parent_id,
+                            role="assistant",
+                            parts=stub_parts,
+                            model=model,
+                            usage=step_res.usage,
+                        )
+                        last_parent_id = stub_msg.id
+                        history.append(stub_msg)
+                        await emit(RunEvent.message_done(message_id=stub_msg.id))
+                    # Append transient in-memory nudge so the Research Agent itself chooses
+                    # whether to call web_search/fetch_url with its own query or answer directly.
+                    history.append(
+                        Message(
+                            id=f"nudge_{uuid.uuid4().hex[:8]}",
+                            conversation_id=conversation_id,
+                            parent_id=last_parent_id,
+                            role="user",
+                            parts=[
+                                TextPart(
+                                    text=(
+                                        "You mentioned searching, but did not invoke any tool. "
+                                        "If your reasoning requires external information, call the "
+                                        "appropriate tool (e.g. `web_search` or `fetch_url`) with "
+                                        "your own concise keyword query now. Otherwise, answer "
+                                        "directly without promising a search."
+                                    )
                                 )
-                            )
-                    await emit(
-                        RunEvent.agent_stage(
-                            stage="research",
-                            title="Stage 1 · Research Agent",
-                            text=(
-                                "\nAuto-executing grounded web_search -> "
-                                f"{', '.join(auto_queries)}...\n"
-                            ),
-                            done=False,
+                            ],
+                            created_at=int(time.time() * 1000),
                         )
                     )
-                    for auto_call in collected_calls:
-                        await emit(
-                            RunEvent.tool_call(
-                                id=auto_call.id,
-                                name=auto_call.name,
-                                arguments=auto_call.arguments,
-                            )
-                        )
                     logger.info(
-                        "Enforced Stage 1 grounded web_search run_id=%s queries=%d",
+                        "Nudged Research Agent to invoke tool directly run_id=%s step=%d",
                         run_id,
-                        len(collected_calls),
+                        step_idx + 1,
                     )
+                    continue
 
                 await task_queue.finish(
                     step_task,
@@ -2372,9 +2226,8 @@ class RunManager:
                 if collected_calls:
                     # Keep any Stage 1 preamble cleanly inside AgentStagePart (NOT visible TextPart)
                     if assistant_text.strip():
-                        if not recovered_stub_search:
-                            stage1_notes.append(assistant_text.strip())
-                            research_notes.append(assistant_text.strip())
+                        stage1_notes.append(assistant_text.strip())
+                        research_notes.append(assistant_text.strip())
                         parts.append(
                             AgentStagePart(
                                 stage="research",
@@ -2409,6 +2262,35 @@ class RunManager:
 
                 if has_real_final_answer:
                     await _ensure_media_cards_for_answer(assistant_text)
+
+                # If the Research Agent answered directly from injected Memorilla archive slots
+                # without invoking external web tools, surface clickable archive citation cards!
+                if (
+                    has_real_final_answer
+                    and not used_tools
+                    and not collected_citations
+                    and recalled_archive_hits
+                ):
+                    seen_arch_direct: set[str] = set()
+                    for ahit in recalled_archive_hits:
+                        norm_arch = normalize_source_url(ahit.source_ref)
+                        if not norm_arch or norm_arch in seen_arch_direct:
+                            continue
+                        seen_arch_direct.add(norm_arch)
+                        rec = source_registry.register(
+                            ahit.source_ref,
+                            title=ahit.title,
+                            snippet=ahit.content[:240],
+                            passage=ahit.content,
+                        )
+                        await emit(
+                            RunEvent.citation(
+                                id=rec.id,
+                                title=rec.title,
+                                source=rec.url,
+                                snippet=ahit.content[:240],
+                            )
+                        )
 
                 if has_real_final_answer and collected_citations:
                     seen_sources: set[str] = set()
@@ -2558,11 +2440,6 @@ class RunManager:
                     )
 
                 await self._repo.update_message_parts(assistant_msg.id, assistant_msg.parts)
-
-                # If Stage 1 recovered an unfulfilled search stub, hand straight off to Stage 2
-                # Chairperson with all Stage 1 thinking + freshly retrieved web evidence!
-                if recovered_stub_search:
-                    break
 
                 # Efficiency cap: allow up to 5 web_search calls in Loop 1 so the model can
                 # issue targeted per-subtopic queries & adjust queries when needed.
