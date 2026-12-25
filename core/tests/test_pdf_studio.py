@@ -75,6 +75,17 @@ async def test_pdf_studio_full_lifecycle_state_bookmarks_notes_render_search_and
         assert info["bookmarks"] == []
         assert info["notes"] == []
 
+        # Full PDF-to-Markdown page extraction + disk caching
+        assert len(info["pages"]) == 3
+        assert info["pages"][0]["page"] == 1
+        assert "Write-Ahead Logging Foundations" in info["pages"][0]["markdown"]
+        assert "BM25 Ranking" in info["pages"][1]["markdown"]
+        assert "Marginalia" in info["pages"][2]["markdown"]
+        assert info["pages"][0]["word_count"] >= 8
+        assert info["pages"][0]["is_image_page"] is False
+        extracted_cache = app.state.file_store.pdf_cache_dir / file_id / "extracted_pages_v1.json"
+        assert extracted_cache.exists()
+
         # 3. Render page 1 PNG (when pdftoppm is installed) and verify caching
         if info["has_renderer"]:
             img1 = await client.get(f"/api/files/{file_id}/pdf/pages/1/render?dpi=96")
@@ -122,12 +133,38 @@ async def test_pdf_studio_full_lifecycle_state_bookmarks_notes_render_search_and
         assert st["cover_solo"] is False
         assert st["reading_seconds"] == 90
 
+        # Also verify persisting any Markdown publication theme slug + sepia paper tone
+        tpl_resp = await client.put(
+            f"/api/files/{file_id}/pdf/state",
+            json={
+                "theme": "literary-book",
+                "paper_tone": "sepia",
+            },
+        )
+        assert tpl_resp.status_code == 200
+        assert tpl_resp.json()["theme"] == "literary-book"
+        assert tpl_resp.json()["paper_tone"] == "sepia"
+
+        # Switch back to notebook theme for subsequent reopen checks
+        back_resp = await client.put(
+            f"/api/files/{file_id}/pdf/state",
+            json={"theme": "notebook", "paper_tone": "warm"},
+        )
+        assert back_resp.status_code == 200
+
         # Strict extra="forbid" validation
         bad_st = await client.put(
             f"/api/files/{file_id}/pdf/state",
             json={"last_page": 2, "unknown_field": True},
         )
         assert bad_st.status_code == 422
+
+        # Invalid theme slug rejected by pattern validation
+        bad_theme = await client.put(
+            f"/api/files/{file_id}/pdf/state",
+            json={"theme": "../invalid theme!"},
+        )
+        assert bad_theme.status_code == 422
 
         # Files listing surfaces persisted last_page / total_pages progress badge
         files_list = (await client.get("/api/files")).json()
@@ -171,12 +208,25 @@ async def test_pdf_studio_full_lifecycle_state_bookmarks_notes_render_search_and
         assert n1_patch.json()["pinned"] is True
         assert "domain diversity" in n1_patch.json()["content"]
 
+        # Full-page Markdown Notebook entry exports cleanly without internal marker heading
+        nb_md = await client.post(
+            f"/api/files/{file_id}/pdf/notes",
+            json={
+                "page": 3,
+                "title": "__nb_markdown__",
+                "content": "## Marginalia Insights\n- [x] Sync notebook to PDF pages",
+                "color": "violet",
+                "kind": "note",
+            },
+        )
+        assert nb_md.status_code == 201
+
         # Re-open PDF info and verify everything resumed cleanly
         reopen = (await client.get(f"/api/files/{file_id}/pdf/info")).json()
         assert reopen["state"]["last_page"] == 2
         assert reopen["state"]["theme"] == "notebook"
         assert len(reopen["bookmarks"]) == 1
-        assert len(reopen["notes"]) == 1
+        assert len(reopen["notes"]) == 2
         assert reopen["notes"][0]["pinned"] is True
 
         # 8. Export study notes to Markdown & persist into Files library
@@ -189,6 +239,8 @@ async def test_pdf_studio_full_lifecycle_state_bookmarks_notes_render_search_and
         assert "# Local Systems Handbook — Study Notes" in exp_data["markdown"]
         assert "BM25 formula" in exp_data["markdown"]
         assert "domain diversity" in exp_data["markdown"]
+        assert "## Marginalia Insights" in exp_data["markdown"]
+        assert "__nb_markdown__" not in exp_data["markdown"]
         assert exp_data["file"] is not None
         assert exp_data["file"]["filename"] == "handbook_study_notes.md"
 

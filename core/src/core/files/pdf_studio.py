@@ -10,6 +10,7 @@ Provides:
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import os
 import re
@@ -17,6 +18,7 @@ import shutil
 import subprocess
 import time
 import uuid
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,15 +30,33 @@ from core.store.db import Database
 
 logger = logging.getLogger(__name__)
 
-PdfLayoutTheme = Literal["scroll", "book", "notebook", "focus"]
-PdfPaperTone = Literal["original", "warm", "parchment", "dark", "midnight"]
+PdfLayoutTheme = str
+PdfPaperTone = Literal["original", "warm", "parchment", "dark", "midnight", "light", "sepia"]
 PdfNotebookPaper = Literal["lined", "dot", "grid", "blank"]
 PdfAccentColor = Literal["amber", "rose", "emerald", "violet", "sky"]
 PdfNoteKind = Literal["note", "highlight", "question", "summary"]
 
 _ALLOWED_DPIS: tuple[int, ...] = (72, 96, 120, 144, 180, 216)
 _SAFE_ID_RE = re.compile(r"[^a-zA-Z0-9_-]+")
+_THEME_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _WS_RE = re.compile(r"\s+")
+_BARE_PAGE_NUM_RE = re.compile(r"^(?:page\s*)?\d{1,5}(?:\s*(?:/|of)\s*\d{1,5})?$", re.IGNORECASE)
+_BULLET_LINE_RE = re.compile(r"^(?:[•◦▪▫‣●○–—\-*]|\d{1,3}[.)]|[a-zA-Z][.)])\s+")
+_CHAPTER_HEADING_RE = re.compile(
+    r"^(?:(?:chapter|part|section|appendix|unit|module)\s+[0-9ivxlcdm]+[\s:.—-]*.*|"
+    r"\d{1,2}(?:\.\d{1,2}){0,2}\s+[A-Z][^\n]{2,80})$",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class PdfPageMarkdown:
+    """Clean Markdown extracted for a single 1-based PDF page."""
+
+    page: int
+    markdown: str
+    word_count: int = 0
+    is_image_page: bool = False
 
 
 @dataclass(frozen=True)
@@ -184,6 +204,248 @@ def inspect_pdf(pdf_path: Path) -> PdfMetadata:
     except Exception as exc:
         logger.warning("PDF inspection failed for %s (%s)", pdf_path.name, type(exc).__name__)
         return PdfMetadata(total_pages=0, has_renderer=renderer_ok)
+
+
+def _looks_like_heading(line: str, *, outline_titles: set[str]) -> int:
+    """Return Markdown heading level (2 or 3) if `line` looks like a heading, else 0."""
+    s = line.strip()
+    if not s or len(s) > 105 or len(s) < 3:
+        return 0
+    if _BULLET_LINE_RE.match(s) or _BARE_PAGE_NUM_RE.match(s):
+        return 0
+    norm = _WS_RE.sub(" ", s).lower()
+    if norm in outline_titles:
+        return 2
+    if _CHAPTER_HEADING_RE.match(s) and not s.endswith((".", ",", ";")):
+        return 2 if re.match(r"^(?:chapter|part|appendix)\b", s, re.IGNORECASE) else 3
+    words = s.split()
+    if (
+        2 <= len(words) <= 10
+        and s.isupper()
+        and any(c.isalpha() for c in s)
+        and not s.endswith((".", ",", ";"))
+    ):
+        return 2
+    return 0
+
+
+def _reflow_page_to_markdown(
+    raw_text: str,
+    *,
+    repeated_edges: set[str],
+    outline_titles: set[str],
+    page_num: int,
+    file_id: str,
+    has_renderer: bool,
+) -> PdfPageMarkdown:
+    """Convert raw pypdf page text into clean, readable Markdown paragraphs and headings."""
+    raw_lines = [ln.strip() for ln in (raw_text or "").replace("\r\n", "\n").splitlines()]
+
+    # Strip repeated running headers/footers and bare page numbers at top/bottom of page
+    while raw_lines and (
+        not raw_lines[0]
+        or _BARE_PAGE_NUM_RE.match(raw_lines[0])
+        or _WS_RE.sub(" ", raw_lines[0]).lower() in repeated_edges
+    ):
+        raw_lines.pop(0)
+    while raw_lines and (
+        not raw_lines[-1]
+        or _BARE_PAGE_NUM_RE.match(raw_lines[-1])
+        or _WS_RE.sub(" ", raw_lines[-1]).lower() in repeated_edges
+    ):
+        raw_lines.pop()
+
+    # Handle scanned / diagram / cover-image pages cleanly by embedding the rendered page image
+    joined_plain = " ".join(ln for ln in raw_lines if ln).strip()
+    if len(joined_plain) < 18:
+        if has_renderer:
+            img_md = f"![Page {page_num}](/api/files/{file_id}/pdf/pages/{page_num}/render?dpi=144)"
+            if joined_plain:
+                img_md = f"{img_md}\n\n*{joined_plain}*"
+            return PdfPageMarkdown(
+                page=page_num,
+                markdown=img_md,
+                word_count=len(joined_plain.split()),
+                is_image_page=True,
+            )
+        return PdfPageMarkdown(
+            page=page_num,
+            markdown=joined_plain or f"*Page {page_num}*",
+            word_count=len(joined_plain.split()),
+            is_image_page=True,
+        )
+
+    blocks: list[str] = []
+    para_buf: list[str] = []
+
+    def _flush_para() -> None:
+        if not para_buf:
+            return
+        merged = ""
+        for seg in para_buf:
+            if not merged:
+                merged = seg
+            elif (
+                merged.endswith("-")
+                and len(merged) > 2
+                and merged[-2].isalpha()
+                and seg[:1].islower()
+            ):
+                merged = merged[:-1] + seg
+            else:
+                merged = f"{merged} {seg}"
+        blocks.append(merged.strip())
+        para_buf.clear()
+
+    for line in raw_lines:
+        if not line:
+            _flush_para()
+            continue
+
+        h_lvl = _looks_like_heading(line, outline_titles=outline_titles)
+        if h_lvl:
+            _flush_para()
+            prefix = "#" * h_lvl
+            clean_h = line.title() if (line.isupper() and len(line) > 5) else line
+            blocks.append(f"{prefix} {clean_h}")
+            continue
+
+        if _BULLET_LINE_RE.match(line):
+            _flush_para()
+            normalized_bullet = re.sub(r"^[•◦▪▫‣●○–—]\s+", "- ", line)
+            blocks.append(normalized_bullet)
+            continue
+
+        # Detect likely paragraph break when previous line ended a sentence and was short
+        if (
+            para_buf
+            and len(para_buf[-1]) < 58
+            and para_buf[-1].endswith((".", "!", "?", '."', '?"', '!"'))
+            and line[:1].isupper()
+        ):
+            _flush_para()
+
+        para_buf.append(line)
+
+    _flush_para()
+
+    # Merge consecutive bullet items without extra blank lines between them
+    out_parts: list[str] = []
+    for blk in blocks:
+        is_bullet = bool(re.match(r"^(?:[-*]|\d+[.)])\s+", blk))
+        prev_bullet = bool(
+            out_parts and re.match(r"^(?:[-*]|\d+[.)])\s+", out_parts[-1].splitlines()[-1])
+        )
+        if is_bullet and prev_bullet:
+            out_parts[-1] = f"{out_parts[-1]}\n{blk}"
+        else:
+            out_parts.append(blk)
+
+    md = "\n\n".join(out_parts).strip()
+    return PdfPageMarkdown(
+        page=page_num,
+        markdown=md,
+        word_count=len(md.split()),
+        is_image_page=False,
+    )
+
+
+def extract_pdf_pages_markdown(
+    pdf_path: Path,
+    *,
+    file_id: str,
+    cache_dir: Path,
+    outline: Sequence[PdfOutlineItem] = (),
+    has_renderer: bool = False,
+) -> list[PdfPageMarkdown]:
+    """Extract clean, reflowed Markdown per 1-based page with mtime-keyed JSON disk cache."""
+    safe_id = _safe_file_id(file_id)
+    file_cache = (cache_dir.expanduser().resolve() / safe_id).resolve()
+    pdf_mtime = pdf_path.stat().st_mtime_ns
+    cache_file = file_cache / "extracted_pages_v1.json"
+
+    if cache_file.exists():
+        with contextlib.suppress(Exception):
+            cached = json.loads(cache_file.read_text(encoding="utf-8"))
+            if (
+                isinstance(cached, dict)
+                and cached.get("mtime_ns") == pdf_mtime
+                and cached.get("has_renderer") == has_renderer
+                and isinstance(cached.get("pages"), list)
+            ):
+                return [
+                    PdfPageMarkdown(
+                        page=int(p["page"]),
+                        markdown=str(p["markdown"]),
+                        word_count=int(p.get("word_count", 0)),
+                        is_image_page=bool(p.get("is_image_page", False)),
+                    )
+                    for p in cached["pages"]
+                ]
+
+    reader = PdfReader(str(pdf_path))
+    total = len(reader.pages)
+    if total == 0:
+        return []
+
+    raw_texts: list[str] = []
+    edge_counts: Counter[str] = Counter()
+    for pg in reader.pages:
+        try:
+            txt = pg.extract_text() or ""
+        except Exception:
+            txt = ""
+        raw_texts.append(txt)
+        non_empty = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+        if non_empty:
+            first_norm = _WS_RE.sub(" ", non_empty[0]).lower()
+            if len(first_norm) <= 90:
+                edge_counts[first_norm] += 1
+            if len(non_empty) > 1:
+                last_norm = _WS_RE.sub(" ", non_empty[-1]).lower()
+                if len(last_norm) <= 90:
+                    edge_counts[last_norm] += 1
+
+    # Running headers/footers repeat on >= 35% of pages in multi-page PDFs (at least 3 pages)
+    threshold = max(3, int(total * 0.35))
+    repeated_edges = {k for k, cnt in edge_counts.items() if total >= 4 and cnt >= threshold}
+    outline_titles = {_WS_RE.sub(" ", o.title).lower() for o in outline if o.title.strip()}
+
+    pages: list[PdfPageMarkdown] = []
+    for idx, txt in enumerate(raw_texts, 1):
+        pages.append(
+            _reflow_page_to_markdown(
+                txt,
+                repeated_edges=repeated_edges,
+                outline_titles=outline_titles,
+                page_num=idx,
+                file_id=file_id,
+                has_renderer=has_renderer,
+            )
+        )
+
+    # Persist cleanly to disk cache so subsequent opens are instant
+    with contextlib.suppress(Exception):
+        if cache_dir.expanduser().resolve() in file_cache.parents:
+            file_cache.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "mtime_ns": pdf_mtime,
+                "has_renderer": has_renderer,
+                "pages": [
+                    {
+                        "page": p.page,
+                        "markdown": p.markdown,
+                        "word_count": p.word_count,
+                        "is_image_page": p.is_image_page,
+                    }
+                    for p in pages
+                ],
+            }
+            tmp_path = file_cache / f".tmp_md_{uuid.uuid4().hex[:8]}.json"
+            tmp_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp_path, cache_file)
+
+    return pages
 
 
 def extract_pdf_page_text(pdf_path: Path, page: int) -> tuple[str, int]:
@@ -360,6 +622,11 @@ def export_study_markdown(
                 heading = "General Book Notes" if current_page == 0 else f"Page {current_page}"
                 lines.append(f"### {heading}")
                 lines.append("")
+            if note.title.strip() == "__nb_markdown__":
+                if note.content.strip():
+                    lines.append(note.content.strip())
+                    lines.append("")
+                continue
             pin_tag = " 📌" if note.pinned else ""
             kind_badge = f"`{note.kind}`"
             if note.title.strip():
@@ -466,6 +733,12 @@ class PdfStudyStore:
         raw_page = last_page if last_page is not None else current.last_page
         next_page = max(1, min(raw_page, next_total)) if next_total > 0 else max(1, raw_page)
 
+        next_theme = current.theme
+        if theme is not None:
+            clean_theme = theme.strip().lower()
+            if _THEME_SLUG_RE.match(clean_theme):
+                next_theme = clean_theme
+
         updated = PdfReadingState(
             file_id=file_id,
             last_page=next_page,
@@ -474,7 +747,7 @@ class PdfStudyStore:
                 0.0, min(1.0, scroll_ratio if scroll_ratio is not None else current.scroll_ratio)
             ),
             zoom=max(0.5, min(2.5, zoom if zoom is not None else current.zoom)),
-            theme=theme if theme is not None else current.theme,
+            theme=next_theme,
             paper_tone=paper_tone if paper_tone is not None else current.paper_tone,
             notebook_paper=notebook_paper if notebook_paper is not None else current.notebook_paper,
             cover_solo=cover_solo if cover_solo is not None else current.cover_solo,

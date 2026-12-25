@@ -24,6 +24,7 @@ from core.files.pdf_studio import (
     PdfStudyStore,
     export_study_markdown,
     extract_pdf_page_text,
+    extract_pdf_pages_markdown,
     inspect_pdf,
     render_pdf_page,
     search_pdf_pages,
@@ -101,6 +102,13 @@ class PdfOutlineItemResponse(BaseModel):
     level: int = 0
 
 
+class PdfPageMarkdownResponse(BaseModel):
+    page: int
+    markdown: str
+    word_count: int = 0
+    is_image_page: bool = False
+
+
 class PdfReadingStateResponse(BaseModel):
     file_id: str
     last_page: int = 1
@@ -147,6 +155,7 @@ class PdfInfoResponse(BaseModel):
     page_aspect_ratio: float = 0.7727
     has_renderer: bool = False
     outline: list[PdfOutlineItemResponse] = Field(default_factory=list)
+    pages: list[PdfPageMarkdownResponse] = Field(default_factory=list)
     state: PdfReadingStateResponse
     bookmarks: list[PdfBookmarkResponse] = Field(default_factory=list)
     notes: list[PdfNoteResponse] = Field(default_factory=list)
@@ -178,7 +187,7 @@ class UpdatePdfStateRequest(BaseModel):
     total_pages: int | None = Field(default=None, ge=0, le=50_000)
     scroll_ratio: float | None = Field(default=None, ge=0.0, le=1.0)
     zoom: float | None = Field(default=None, ge=0.5, le=2.5)
-    theme: PdfLayoutTheme | None = None
+    theme: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")
     paper_tone: PdfPaperTone | None = None
     notebook_paper: PdfNotebookPaper | None = None
     cover_solo: bool | None = None
@@ -662,10 +671,20 @@ async def delete_file(request: Request, file_id: str) -> dict[str, object]:
 
 @router.get("/files/{file_id}/pdf/info", response_model=PdfInfoResponse)
 async def get_pdf_info(request: Request, file_id: str) -> PdfInfoResponse:
-    """Inspect PDF metadata/outline and return persisted reading state, bookmarks, and notes."""
+    """Inspect PDF metadata/outline, extract page-anchored Markdown, and return study state."""
     rec = await _require_pdf_record(request, file_id)
+    store = _get_file_store(request)
     study = _get_pdf_study_store(request)
     meta = await anyio.to_thread.run_sync(lambda: inspect_pdf(rec.storage_path))
+    pages_md = await anyio.to_thread.run_sync(
+        lambda: extract_pdf_pages_markdown(
+            rec.storage_path,
+            file_id=rec.id,
+            cache_dir=store.pdf_cache_dir,
+            outline=meta.outline,
+            has_renderer=meta.has_renderer,
+        )
+    )
     state = await study.get_state(file_id)
     if meta.total_pages > 0 and state.total_pages != meta.total_pages:
         state = await study.upsert_state(file_id, total_pages=meta.total_pages)
@@ -681,6 +700,15 @@ async def get_pdf_info(request: Request, file_id: str) -> PdfInfoResponse:
         has_renderer=meta.has_renderer,
         outline=[
             PdfOutlineItemResponse(title=o.title, page=o.page, level=o.level) for o in meta.outline
+        ],
+        pages=[
+            PdfPageMarkdownResponse(
+                page=p.page,
+                markdown=p.markdown,
+                word_count=p.word_count,
+                is_image_page=p.is_image_page,
+            )
+            for p in pages_md
         ],
         state=_state_to_resp(state),
         bookmarks=[_bm_to_resp(b) for b in bookmarks],
