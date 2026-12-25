@@ -12,6 +12,22 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from core.files.exporter import ExportFormat, export_document_by_format
 from core.files.extractor import extract_uploaded_file
+from core.files.pdf_studio import (
+    PdfAccentColor,
+    PdfBookmark,
+    PdfLayoutTheme,
+    PdfNote,
+    PdfNotebookPaper,
+    PdfNoteKind,
+    PdfPaperTone,
+    PdfReadingState,
+    PdfStudyStore,
+    export_study_markdown,
+    extract_pdf_page_text,
+    inspect_pdf,
+    render_pdf_page,
+    search_pdf_pages,
+)
 from core.files.storage import FileKind, FileStore, StoredFileRecord, format_size_bytes
 from core.schemas import TextPart
 from core.store.repo import Repository
@@ -34,6 +50,9 @@ class FileInfoResponse(BaseModel):
     conversation_id: str | None = None
     incognito: bool = False
     created_at: int
+    last_page: int | None = None
+    total_pages: int | None = None
+    reading_theme: str | None = None
 
 
 class FileDetailResponse(FileInfoResponse):
@@ -76,6 +95,206 @@ class UpdateFileContentRequest(BaseModel):
     filename: str | None = Field(default=None, min_length=1, max_length=160)
 
 
+class PdfOutlineItemResponse(BaseModel):
+    title: str
+    page: int
+    level: int = 0
+
+
+class PdfReadingStateResponse(BaseModel):
+    file_id: str
+    last_page: int = 1
+    total_pages: int = 0
+    scroll_ratio: float = 0.0
+    zoom: float = 1.0
+    theme: PdfLayoutTheme = "scroll"
+    paper_tone: PdfPaperTone = "original"
+    notebook_paper: PdfNotebookPaper = "lined"
+    cover_solo: bool = True
+    reading_seconds: int = 0
+    updated_at: int = 0
+
+
+class PdfBookmarkResponse(BaseModel):
+    id: str
+    file_id: str
+    page: int
+    label: str = ""
+    color: PdfAccentColor = "amber"
+    created_at: int
+
+
+class PdfNoteResponse(BaseModel):
+    id: str
+    file_id: str
+    page: int = 0
+    title: str = ""
+    content: str = ""
+    quote: str = ""
+    color: PdfAccentColor = "amber"
+    kind: PdfNoteKind = "note"
+    pinned: bool = False
+    created_at: int
+    updated_at: int
+
+
+class PdfInfoResponse(BaseModel):
+    file_id: str
+    filename: str
+    title: str = ""
+    author: str = ""
+    total_pages: int = 0
+    page_aspect_ratio: float = 0.7727
+    has_renderer: bool = False
+    outline: list[PdfOutlineItemResponse] = Field(default_factory=list)
+    state: PdfReadingStateResponse
+    bookmarks: list[PdfBookmarkResponse] = Field(default_factory=list)
+    notes: list[PdfNoteResponse] = Field(default_factory=list)
+
+
+class PdfPageTextResponse(BaseModel):
+    page: int
+    total_pages: int
+    text: str
+    word_count: int
+
+
+class PdfSearchMatchResponse(BaseModel):
+    page: int
+    snippet: str
+    count: int
+
+
+class PdfSearchResponse(BaseModel):
+    query: str
+    total_hits: int
+    matches: list[PdfSearchMatchResponse] = Field(default_factory=list)
+
+
+class UpdatePdfStateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    last_page: int | None = Field(default=None, ge=1, le=50_000)
+    total_pages: int | None = Field(default=None, ge=0, le=50_000)
+    scroll_ratio: float | None = Field(default=None, ge=0.0, le=1.0)
+    zoom: float | None = Field(default=None, ge=0.5, le=2.5)
+    theme: PdfLayoutTheme | None = None
+    paper_tone: PdfPaperTone | None = None
+    notebook_paper: PdfNotebookPaper | None = None
+    cover_solo: bool | None = None
+    reading_seconds_delta: int = Field(default=0, ge=0, le=3600)
+
+
+class CreatePdfBookmarkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    page: int = Field(ge=1, le=50_000)
+    label: str = Field(default="", max_length=160)
+    color: PdfAccentColor = "amber"
+
+
+class CreatePdfNoteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    page: int = Field(default=0, ge=0, le=50_000)
+    title: str = Field(default="", max_length=160)
+    content: str = Field(default="", max_length=20_000)
+    quote: str = Field(default="", max_length=4_000)
+    color: PdfAccentColor = "amber"
+    kind: PdfNoteKind = "note"
+    pinned: bool = False
+
+
+class UpdatePdfNoteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    page: int | None = Field(default=None, ge=0, le=50_000)
+    title: str | None = Field(default=None, max_length=160)
+    content: str | None = Field(default=None, max_length=20_000)
+    quote: str | None = Field(default=None, max_length=4_000)
+    color: PdfAccentColor | None = None
+    kind: PdfNoteKind | None = None
+    pinned: bool | None = None
+
+
+class ExportPdfNotesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    save_to_files: bool = True
+
+
+class ExportPdfNotesResponse(BaseModel):
+    markdown: str
+    filename: str
+    file: FileInfoResponse | None = None
+
+
+def _get_pdf_study_store(request: Request) -> PdfStudyStore:
+    store: PdfStudyStore | None = getattr(request.app.state, "pdf_study_store", None)
+    if store is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="PdfStudyStore is not initialized.",
+        )
+    return store
+
+
+def _state_to_resp(st: PdfReadingState) -> PdfReadingStateResponse:
+    return PdfReadingStateResponse(
+        file_id=st.file_id,
+        last_page=st.last_page,
+        total_pages=st.total_pages,
+        scroll_ratio=st.scroll_ratio,
+        zoom=st.zoom,
+        theme=st.theme,
+        paper_tone=st.paper_tone,
+        notebook_paper=st.notebook_paper,
+        cover_solo=st.cover_solo,
+        reading_seconds=st.reading_seconds,
+        updated_at=st.updated_at,
+    )
+
+
+def _bm_to_resp(bm: PdfBookmark) -> PdfBookmarkResponse:
+    return PdfBookmarkResponse(
+        id=bm.id,
+        file_id=bm.file_id,
+        page=bm.page,
+        label=bm.label,
+        color=bm.color,
+        created_at=bm.created_at,
+    )
+
+
+def _note_to_resp(note: PdfNote) -> PdfNoteResponse:
+    return PdfNoteResponse(
+        id=note.id,
+        file_id=note.file_id,
+        page=note.page,
+        title=note.title,
+        content=note.content,
+        quote=note.quote,
+        color=note.color,
+        kind=note.kind,
+        pinned=note.pinned,
+        created_at=note.created_at,
+        updated_at=note.updated_at,
+    )
+
+
+async def _require_pdf_record(request: Request, file_id: str) -> StoredFileRecord:
+    store = _get_file_store(request)
+    rec = await store.get(file_id)
+    if rec is None or not rec.storage_path.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="PDF file not found")
+    if rec.file_format != "pdf" and not rec.filename.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="File is not a PDF document.",
+        )
+    return rec
+
+
 def _get_file_store(request: Request) -> FileStore:
     store: FileStore | None = getattr(request.app.state, "file_store", None)
     if store is None:
@@ -86,7 +305,11 @@ def _get_file_store(request: Request) -> FileStore:
     return store
 
 
-def _to_info(rec: StoredFileRecord) -> FileInfoResponse:
+def _to_info(
+    rec: StoredFileRecord,
+    *,
+    pdf_state: PdfReadingState | None = None,
+) -> FileInfoResponse:
     preview = " ".join(rec.extracted_text.split())[:240]
     return FileInfoResponse(
         id=rec.id,
@@ -102,6 +325,9 @@ def _to_info(rec: StoredFileRecord) -> FileInfoResponse:
         conversation_id=rec.conversation_id,
         incognito=rec.incognito,
         created_at=rec.created_at,
+        last_page=pdf_state.last_page if pdf_state else None,
+        total_pages=pdf_state.total_pages if (pdf_state and pdf_state.total_pages > 0) else None,
+        reading_theme=pdf_state.theme if pdf_state else None,
     )
 
 
@@ -151,7 +377,9 @@ async def list_files(
     """List uploaded files and exported documents (newest first)."""
     store = _get_file_store(request)
     items = await store.list_files(kind=kind, conversation_id=conversation_id, limit=limit)
-    return [_to_info(rec) for rec in items]
+    pdf_store: PdfStudyStore | None = getattr(request.app.state, "pdf_study_store", None)
+    states = await pdf_store.list_all_states() if pdf_store is not None else {}
+    return [_to_info(rec, pdf_state=states.get(rec.id)) for rec in items]
 
 
 @router.post("/files/export", response_model=FileInfoResponse, status_code=status.HTTP_201_CREATED)
@@ -425,3 +653,282 @@ async def delete_file(request: Request, file_id: str) -> dict[str, object]:
     if not ok:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
     return {"ok": True, "deleted": file_id}
+
+
+# ---------------------------------------------------------------------------
+# PDF Book & Study Studio Endpoints
+# ---------------------------------------------------------------------------
+
+
+@router.get("/files/{file_id}/pdf/info", response_model=PdfInfoResponse)
+async def get_pdf_info(request: Request, file_id: str) -> PdfInfoResponse:
+    """Inspect PDF metadata/outline and return persisted reading state, bookmarks, and notes."""
+    rec = await _require_pdf_record(request, file_id)
+    study = _get_pdf_study_store(request)
+    meta = await anyio.to_thread.run_sync(lambda: inspect_pdf(rec.storage_path))
+    state = await study.get_state(file_id)
+    if meta.total_pages > 0 and state.total_pages != meta.total_pages:
+        state = await study.upsert_state(file_id, total_pages=meta.total_pages)
+    bookmarks = await study.list_bookmarks(file_id)
+    notes = await study.list_notes(file_id)
+    return PdfInfoResponse(
+        file_id=rec.id,
+        filename=rec.filename,
+        title=meta.title or rec.filename.rsplit(".", 1)[0],
+        author=meta.author,
+        total_pages=meta.total_pages,
+        page_aspect_ratio=meta.page_aspect_ratio,
+        has_renderer=meta.has_renderer,
+        outline=[
+            PdfOutlineItemResponse(title=o.title, page=o.page, level=o.level) for o in meta.outline
+        ],
+        state=_state_to_resp(state),
+        bookmarks=[_bm_to_resp(b) for b in bookmarks],
+        notes=[_note_to_resp(n) for n in notes],
+    )
+
+
+@router.get("/files/{file_id}/pdf/pages/{page}/render")
+async def render_pdf_page_image(
+    request: Request,
+    file_id: str,
+    page: int,
+    dpi: int = Query(default=144, ge=72, le=216),
+) -> FileResponse:
+    """Render a 1-based PDF page as a cached crisp PNG image for Book / Notebook / Scroll modes."""
+    rec = await _require_pdf_record(request, file_id)
+    store = _get_file_store(request)
+    try:
+        png_path = await anyio.to_thread.run_sync(
+            lambda: render_pdf_page(
+                rec.storage_path,
+                store.pdf_cache_dir,
+                rec.id,
+                page,
+                dpi=dpi,
+            )
+        )
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return FileResponse(
+        path=png_path,
+        media_type="image/png",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
+
+
+@router.get("/files/{file_id}/pdf/pages/{page}/text", response_model=PdfPageTextResponse)
+async def get_pdf_page_text(
+    request: Request,
+    file_id: str,
+    page: int,
+) -> PdfPageTextResponse:
+    """Extract clean text for a single 1-based PDF page (for quoting, copying, or Ask AI)."""
+    rec = await _require_pdf_record(request, file_id)
+    try:
+        text, total_pages = await anyio.to_thread.run_sync(
+            lambda: extract_pdf_page_text(rec.storage_path, page)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return PdfPageTextResponse(
+        page=page,
+        total_pages=total_pages,
+        text=text,
+        word_count=len(text.split()),
+    )
+
+
+@router.get("/files/{file_id}/pdf/search", response_model=PdfSearchResponse)
+async def search_pdf_document(
+    request: Request,
+    file_id: str,
+    q: str = Query(min_length=1, max_length=200),
+    limit: int = Query(default=60, ge=1, le=200),
+) -> PdfSearchResponse:
+    """Search across all pages of a stored PDF and return page-numbered snippet hits."""
+    rec = await _require_pdf_record(request, file_id)
+    matches = await anyio.to_thread.run_sync(
+        lambda: search_pdf_pages(rec.storage_path, q, max_hits=limit)
+    )
+    total_hits = sum(m.count for m in matches)
+    return PdfSearchResponse(
+        query=q.strip(),
+        total_hits=total_hits,
+        matches=[
+            PdfSearchMatchResponse(page=m.page, snippet=m.snippet, count=m.count) for m in matches
+        ],
+    )
+
+
+@router.put("/files/{file_id}/pdf/state", response_model=PdfReadingStateResponse)
+async def update_pdf_reading_state(
+    request: Request,
+    file_id: str,
+    body: UpdatePdfStateRequest,
+) -> PdfReadingStateResponse:
+    """Persist the user's last-read page, scroll ratio, zoom, reading theme, and study time."""
+    await _require_pdf_record(request, file_id)
+    study = _get_pdf_study_store(request)
+    updated = await study.upsert_state(
+        file_id,
+        last_page=body.last_page,
+        total_pages=body.total_pages,
+        scroll_ratio=body.scroll_ratio,
+        zoom=body.zoom,
+        theme=body.theme,
+        paper_tone=body.paper_tone,
+        notebook_paper=body.notebook_paper,
+        cover_solo=body.cover_solo,
+        reading_seconds_delta=body.reading_seconds_delta,
+    )
+    return _state_to_resp(updated)
+
+
+@router.post(
+    "/files/{file_id}/pdf/bookmarks",
+    response_model=PdfBookmarkResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_pdf_bookmark(
+    request: Request,
+    file_id: str,
+    body: CreatePdfBookmarkRequest,
+) -> PdfBookmarkResponse:
+    """Add a color-coded bookmark on a specific PDF page."""
+    await _require_pdf_record(request, file_id)
+    study = _get_pdf_study_store(request)
+    bm = await study.add_bookmark(file_id, page=body.page, label=body.label, color=body.color)
+    return _bm_to_resp(bm)
+
+
+@router.delete("/files/{file_id}/pdf/bookmarks/{bookmark_id}")
+async def delete_pdf_bookmark(
+    request: Request,
+    file_id: str,
+    bookmark_id: str,
+) -> dict[str, object]:
+    """Delete a bookmark from a PDF."""
+    await _require_pdf_record(request, file_id)
+    study = _get_pdf_study_store(request)
+    ok = await study.delete_bookmark(file_id, bookmark_id)
+    if not ok:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Bookmark not found")
+    return {"ok": True, "deleted": bookmark_id}
+
+
+@router.post(
+    "/files/{file_id}/pdf/notes",
+    response_model=PdfNoteResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_pdf_note(
+    request: Request,
+    file_id: str,
+    body: CreatePdfNoteRequest,
+) -> PdfNoteResponse:
+    """Create a page-linked (page >= 1) or book-wide (page == 0) study note or highlight."""
+    await _require_pdf_record(request, file_id)
+    if not (body.content.strip() or body.quote.strip() or body.title.strip()):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Provide note content, quote, or title.",
+        )
+    study = _get_pdf_study_store(request)
+    note = await study.create_note(
+        file_id,
+        page=body.page,
+        title=body.title,
+        content=body.content,
+        quote=body.quote,
+        color=body.color,
+        kind=body.kind,
+        pinned=body.pinned,
+    )
+    return _note_to_resp(note)
+
+
+@router.patch("/files/{file_id}/pdf/notes/{note_id}", response_model=PdfNoteResponse)
+async def update_pdf_note(
+    request: Request,
+    file_id: str,
+    note_id: str,
+    body: UpdatePdfNoteRequest,
+) -> PdfNoteResponse:
+    """Edit an existing PDF study note (content, quote, pin state, color, or page)."""
+    await _require_pdf_record(request, file_id)
+    study = _get_pdf_study_store(request)
+    updated = await study.update_note(
+        file_id,
+        note_id,
+        page=body.page,
+        title=body.title,
+        content=body.content,
+        quote=body.quote,
+        color=body.color,
+        kind=body.kind,
+        pinned=body.pinned,
+    )
+    if updated is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found")
+    return _note_to_resp(updated)
+
+
+@router.delete("/files/{file_id}/pdf/notes/{note_id}")
+async def delete_pdf_note(
+    request: Request,
+    file_id: str,
+    note_id: str,
+) -> dict[str, object]:
+    """Delete a PDF study note."""
+    await _require_pdf_record(request, file_id)
+    study = _get_pdf_study_store(request)
+    ok = await study.delete_note(file_id, note_id)
+    if not ok:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found")
+    return {"ok": True, "deleted": note_id}
+
+
+@router.post("/files/{file_id}/pdf/export-notes", response_model=ExportPdfNotesResponse)
+async def export_pdf_study_notes(
+    request: Request,
+    file_id: str,
+    body: ExportPdfNotesRequest,
+) -> ExportPdfNotesResponse:
+    """Export all bookmarks, highlights, and page-linked notes for a PDF into clean Markdown."""
+    rec = await _require_pdf_record(request, file_id)
+    store = _get_file_store(request)
+    study = _get_pdf_study_store(request)
+    meta = await anyio.to_thread.run_sync(lambda: inspect_pdf(rec.storage_path))
+    state = await study.get_state(file_id)
+    bookmarks = await study.list_bookmarks(file_id)
+    notes = await study.list_notes(file_id)
+    md = export_study_markdown(
+        title=meta.title or rec.filename.rsplit(".", 1)[0],
+        filename=rec.filename,
+        state=state,
+        bookmarks=bookmarks,
+        notes=notes,
+    )
+    stem = rec.filename.rsplit(".", 1)[0]
+    out_filename = f"{stem}_study_notes.md"
+    saved_info: FileInfoResponse | None = None
+    if body.save_to_files:
+        saved = await store.save_export(
+            filename=out_filename,
+            raw=md.encode("utf-8"),
+            mime_type="text/markdown",
+            file_format="md",
+            summary=(
+                f"Study notes for {rec.filename} ({len(bookmarks)} bookmarks, {len(notes)} notes)"
+            ),
+            extracted_text=md,
+            conversation_id=rec.conversation_id,
+            incognito=rec.incognito,
+        )
+        saved_info = _to_info(saved)
+    return ExportPdfNotesResponse(markdown=md, filename=out_filename, file=saved_info)

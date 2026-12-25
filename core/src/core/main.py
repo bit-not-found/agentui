@@ -24,6 +24,7 @@ from core.api.skills import router as skills_router
 from core.api.templates import router as templates_router
 from core.api.tools import router as tools_router
 from core.config import Settings, get_settings
+from core.files.pdf_studio import PdfStudyStore
 from core.files.storage import FileStore
 from core.llm.models import ModelManager
 from core.llm.ollama import OllamaClient
@@ -124,6 +125,7 @@ def create_app(
         )
         registry = ToolRegistry()
         file_store = FileStore(db, cfg.resolved_files_dir, max_upload_mb=cfg.max_upload_mb)
+        pdf_study_store = PdfStudyStore(db)
         skills_state_path = cfg.db_path.expanduser().resolve().parent / "skills_state.json"
         skill_registry = SkillRegistry(cfg.skills_dirs, state_path=skills_state_path)
         active_media_client: MediaCuratorClient | None = media_client
@@ -191,6 +193,7 @@ def create_app(
         app.state.skill_registry = skill_registry
         app.state.template_registry = MarkdownTemplateRegistry(cfg.templates_dir)
         app.state.file_store = file_store
+        app.state.pdf_study_store = pdf_study_store
         app.state.media_client = active_media_client
         app.state.approvals = approvals
         app.state.run_manager = run_manager

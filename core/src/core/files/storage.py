@@ -80,6 +80,10 @@ class FileStore:
         return self._root
 
     @property
+    def pdf_cache_dir(self) -> Path:
+        return self._root / ".pdf_cache"
+
+    @property
     def max_upload_bytes(self) -> int:
         return self._max_bytes
 
@@ -332,6 +336,9 @@ class FileStore:
         async with self._db.write_lock:
             await self._db.conn.execute("DELETE FROM stored_files WHERE id = ?", (file_id,))
             await self._db.conn.commit()
+        from core.files.pdf_studio import clear_pdf_render_cache
+
+        clear_pdf_render_cache(self.pdf_cache_dir, file_id)
         return True
 
     async def purge_incognito_files(self) -> int:

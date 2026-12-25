@@ -3744,6 +3744,1122 @@
       display: block;
     }
 
+    /* ---------------- PDF Book & Study Studio ---------------- */
+    .reader-pane.is-pdf-view .reader-subbar,
+    .reader-pane.is-pdf-view .reader-toc {
+      display: none !important;
+    }
+
+    .reader-pane.is-pdf-view:not(.fullpage).pdf-tools-open .reader-inspector-rail {
+      display: flex;
+      width: 280px;
+    }
+
+    .reader-pane.is-pdf-view .reader-inspector-rail {
+      width: 300px;
+      padding: 10px 10px 20px;
+      gap: 10px;
+    }
+
+    .pdf-studio-root {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--pdf-desk-bg, #111319);
+      color: var(--text);
+      transition: background 0.22s ease;
+    }
+
+    /* Desk & Paper Tone Tokens */
+    .pdf-studio-root[data-paper-tone="original"] {
+      --pdf-desk-bg: #15171e;
+      --pdf-sheet-bg: #ffffff;
+      --pdf-page-filter: none;
+      --pdf-book-frame: #e8e5dc;
+      --pdf-spine-shadow: rgba(0, 0, 0, 0.22);
+      --pdf-nb-bg: #fdfcf8;
+      --pdf-nb-ink: #1f232c;
+      --pdf-nb-muted: #646b7a;
+      --pdf-nb-rule: rgba(59, 130, 246, 0.16);
+      --pdf-nb-margin: rgba(239, 68, 68, 0.24);
+      --pdf-nb-border: #dcd8cc;
+    }
+
+    .pdf-studio-root[data-paper-tone="warm"] {
+      --pdf-desk-bg: #1c1814;
+      --pdf-sheet-bg: #fbf6ea;
+      --pdf-page-filter: sepia(0.22) brightness(0.98) contrast(0.98);
+      --pdf-book-frame: #e9dec8;
+      --pdf-spine-shadow: rgba(45, 28, 12, 0.28);
+      --pdf-nb-bg: #fbf5e6;
+      --pdf-nb-ink: #2c2419;
+      --pdf-nb-muted: #786954;
+      --pdf-nb-rule: rgba(154, 118, 72, 0.2);
+      --pdf-nb-margin: rgba(196, 86, 66, 0.25);
+      --pdf-nb-border: #dfd1b8;
+    }
+
+    .pdf-studio-root[data-paper-tone="parchment"] {
+      --pdf-desk-bg: #201a13;
+      --pdf-sheet-bg: #f1e5cc;
+      --pdf-page-filter: sepia(0.38) brightness(0.95) contrast(0.96);
+      --pdf-book-frame: #decba8;
+      --pdf-spine-shadow: rgba(54, 34, 14, 0.34);
+      --pdf-nb-bg: #f2e7cf;
+      --pdf-nb-ink: #2b2116;
+      --pdf-nb-muted: #6e5b44;
+      --pdf-nb-rule: rgba(133, 98, 56, 0.24);
+      --pdf-nb-margin: rgba(178, 73, 56, 0.26);
+      --pdf-nb-border: #d2be9a;
+    }
+
+    .pdf-studio-root[data-paper-tone="dark"] {
+      --pdf-desk-bg: #0c0d11;
+      --pdf-sheet-bg: #181a21;
+      --pdf-page-filter: invert(0.89) hue-rotate(180deg) contrast(0.95);
+      --pdf-book-frame: #222530;
+      --pdf-spine-shadow: rgba(0, 0, 0, 0.55);
+      --pdf-nb-bg: #15171e;
+      --pdf-nb-ink: #e5e8f2;
+      --pdf-nb-muted: #8b92a8;
+      --pdf-nb-rule: rgba(148, 163, 184, 0.13);
+      --pdf-nb-margin: rgba(244, 114, 182, 0.2);
+      --pdf-nb-border: #272b38;
+    }
+
+    .pdf-studio-root[data-paper-tone="midnight"] {
+      --pdf-desk-bg: #080d16;
+      --pdf-sheet-bg: #111827;
+      --pdf-page-filter: invert(0.88) hue-rotate(196deg) saturate(0.85) brightness(0.94);
+      --pdf-book-frame: #1b2436;
+      --pdf-spine-shadow: rgba(0, 0, 0, 0.62);
+      --pdf-nb-bg: #0f1624;
+      --pdf-nb-ink: #dbe6fa;
+      --pdf-nb-muted: #7f93b5;
+      --pdf-nb-rule: rgba(96, 165, 250, 0.14);
+      --pdf-nb-margin: rgba(248, 113, 113, 0.2);
+      --pdf-nb-border: #1e2b42;
+    }
+
+    /* Compact PDF Control Bar */
+    .pdf-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 7px 12px;
+      background: rgba(16, 17, 23, 0.94);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      z-index: 10;
+    }
+
+    .pdf-bar-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .pdf-page-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-soft);
+    }
+
+    .pdf-page-input {
+      width: 44px;
+      text-align: center;
+      background: transparent;
+      border: none;
+      outline: none;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text);
+      padding: 2px 0;
+    }
+
+    .pdf-page-input:focus {
+      background: rgba(122, 179, 255, 0.12);
+      border-radius: 4px;
+    }
+
+    .pdf-resume-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 550;
+      background: rgba(63, 185, 80, 0.14);
+      border: 1px solid rgba(63, 185, 80, 0.34);
+      color: #86efac;
+      animation: pdfFadeIn 0.2s ease;
+    }
+
+    .pdf-resume-pill button {
+      font-size: 10.5px;
+      color: #bbf7d0;
+      text-decoration: underline;
+    }
+
+    @keyframes pdfFadeIn {
+      from { opacity: 0; transform: translateY(-2px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Intuitive Visual Theme Switcher (Layout + Paper Tone Swatches) */
+    .pdf-theme-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 9px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .pdf-theme-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 550;
+      color: var(--muted);
+      transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .pdf-theme-btn:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+    }
+
+    .pdf-theme-btn.active {
+      background: rgba(139, 92, 246, 0.22);
+      color: #ede9fe;
+      box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.42);
+    }
+
+    .pdf-tone-strip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 7px;
+      border-radius: 9px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .pdf-tone-dot {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.25);
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+      position: relative;
+    }
+
+    .pdf-tone-dot:hover {
+      transform: scale(1.15);
+    }
+
+    .pdf-tone-dot.active {
+      transform: scale(1.15);
+      box-shadow: 0 0 0 2px #0c0d10, 0 0 0 3.5px #a78bfa;
+    }
+
+    .pdf-tone-dot[data-tone="original"] { background: #ffffff; }
+    .pdf-tone-dot[data-tone="warm"] { background: #f8eed8; }
+    .pdf-tone-dot[data-tone="parchment"] { background: #e5d2ad; }
+    .pdf-tone-dot[data-tone="dark"] { background: #262936; }
+    .pdf-tone-dot[data-tone="midnight"] { background: #14223b; }
+
+    .pdf-bookmark-toggle.is-bookmarked {
+      color: #fbbf24;
+      background: rgba(251, 191, 36, 0.14);
+      border-color: rgba(251, 191, 36, 0.4);
+    }
+
+    .pdf-zoom-label {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+      min-width: 38px;
+      text-align: center;
+    }
+
+    /* Thin live reading progress bar */
+    .pdf-progress-line {
+      height: 2px;
+      width: 100%;
+      background: rgba(255, 255, 255, 0.05);
+      flex-shrink: 0;
+    }
+
+    .pdf-progress-line-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #8b5cf6, #7ab3ff);
+      transition: width 0.22s ease;
+    }
+
+    /* Main PDF Viewport Stage */
+    .pdf-stage {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px 20px 44px;
+    }
+
+    /* --- SCROLL & FOCUS MODES --- */
+    .pdf-scroll-stack {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+      width: 100%;
+    }
+
+    .pdf-page-card {
+      position: relative;
+      background: var(--pdf-sheet-bg);
+      border-radius: 6px;
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.06);
+      overflow: hidden;
+      transition: transform 0.16s ease, box-shadow 0.2s ease;
+      max-width: 100%;
+    }
+
+    .pdf-page-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 10px;
+      background: rgba(16, 18, 24, 0.88);
+      color: var(--muted);
+      font-size: 11px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .pdf-page-img-wrap {
+      position: relative;
+      width: 100%;
+      background: var(--pdf-sheet-bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .pdf-page-img {
+      display: block;
+      width: 100%;
+      height: auto;
+      filter: var(--pdf-page-filter);
+      transition: filter 0.22s ease, opacity 0.18s ease;
+      user-select: none;
+    }
+
+    .pdf-page-loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      color: var(--muted);
+      background: rgba(15, 17, 23, 0.14);
+      pointer-events: none;
+    }
+
+    /* Corner Bookmark Ribbon on PDF Pages */
+    .pdf-corner-ribbon {
+      position: absolute;
+      top: 0;
+      right: 16px;
+      width: 22px;
+      height: 30px;
+      border: none;
+      clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+      background: rgba(148, 163, 184, 0.25);
+      opacity: 0;
+      transition: opacity 0.16s ease, transform 0.16s ease, background 0.16s ease;
+      z-index: 4;
+    }
+
+    .pdf-page-card:hover .pdf-corner-ribbon,
+    .pdf-book-leaf:hover .pdf-corner-ribbon,
+    .pdf-corner-ribbon.active {
+      opacity: 1;
+    }
+
+    .pdf-corner-ribbon.active {
+      background: #f59e0b;
+      box-shadow: 0 4px 12px rgba(245, 158, 11, 0.45);
+    }
+    .pdf-corner-ribbon.active[data-color="rose"] { background: #f43f5e; }
+    .pdf-corner-ribbon.active[data-color="emerald"] { background: #10b981; }
+    .pdf-corner-ribbon.active[data-color="violet"] { background: #8b5cf6; }
+    .pdf-corner-ribbon.active[data-color="sky"] { background: #38bdf8; }
+
+    /* --- BOOK THEME (2-Page Physical Open Book Spread) --- */
+    .pdf-book-desk {
+      width: 100%;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      min-height: 100%;
+      padding: 6px 10px 18px;
+    }
+
+    .pdf-book-running-bar {
+      width: 100%;
+      max-width: 1180px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--muted);
+      padding: 0 8px;
+      letter-spacing: 0.02em;
+    }
+
+    .pdf-book-spread-wrap {
+      position: relative;
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+      max-width: 100%;
+      animation: pdfBookTurn 0.22s ease;
+    }
+
+    @keyframes pdfBookTurn {
+      from { opacity: 0.55; transform: scale(0.992); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .pdf-book-spread-wrap,
+      .pdf-resume-pill {
+        animation: none !important;
+      }
+    }
+
+    .pdf-book-spread {
+      position: relative;
+      display: flex;
+      align-items: stretch;
+      background: var(--pdf-book-frame);
+      padding: 8px 10px;
+      border-radius: 10px;
+      box-shadow:
+        0 26px 60px rgba(0, 0, 0, 0.55),
+        0 6px 18px rgba(0, 0, 0, 0.35),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+    }
+
+    .pdf-book-leaf {
+      position: relative;
+      background: var(--pdf-sheet-bg);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .pdf-book-leaf.left-leaf {
+      border-radius: 4px 0 0 4px;
+      box-shadow:
+        inset -16px 0 24px -10px var(--pdf-spine-shadow),
+        -4px 0 0 -1px var(--pdf-book-frame),
+        -7px 0 0 -2px rgba(0, 0, 0, 0.18);
+    }
+
+    .pdf-book-leaf.right-leaf {
+      border-radius: 0 4px 4px 0;
+      box-shadow:
+        inset 16px 0 24px -10px var(--pdf-spine-shadow),
+        4px 0 0 -1px var(--pdf-book-frame),
+        7px 0 0 -2px rgba(0, 0, 0, 0.18);
+    }
+
+    .pdf-book-leaf.solo-cover {
+      border-radius: 4px 8px 8px 4px;
+      box-shadow:
+        inset 14px 0 22px -10px var(--pdf-spine-shadow),
+        6px 0 0 -1px var(--pdf-book-frame),
+        10px 0 0 -2px rgba(0, 0, 0, 0.22);
+    }
+
+    .pdf-book-spine-crease {
+      width: 2px;
+      background: linear-gradient(180deg, rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0.12));
+      flex-shrink: 0;
+    }
+
+    .pdf-book-folio {
+      position: absolute;
+      bottom: 6px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      background: rgba(15, 17, 23, 0.72);
+      color: #e2e8f0;
+      backdrop-filter: blur(6px);
+      pointer-events: none;
+    }
+
+    .pdf-book-leaf.left-leaf .pdf-book-folio { left: 10px; }
+    .pdf-book-leaf.right-leaf .pdf-book-folio,
+    .pdf-book-leaf.solo-cover .pdf-book-folio { right: 10px; }
+
+    .pdf-book-turn-zone {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: rgba(255, 255, 255, 0.72);
+      background: transparent;
+      opacity: 0;
+      transition: opacity 0.15s ease, background 0.15s ease;
+      z-index: 5;
+    }
+
+    .pdf-book-turn-zone.prev { left: 0; }
+    .pdf-book-turn-zone.next { right: 0; }
+
+    .pdf-book-leaf:hover .pdf-book-turn-zone:not(:disabled) {
+      opacity: 1;
+      background: linear-gradient(90deg, rgba(0, 0, 0, 0.22), transparent);
+    }
+
+    .pdf-book-leaf:hover .pdf-book-turn-zone.next:not(:disabled) {
+      background: linear-gradient(270deg, rgba(0, 0, 0, 0.22), transparent);
+    }
+
+    .pdf-book-nav-footer {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(18, 20, 27, 0.88);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-soft);
+    }
+
+    /* --- NOTEBOOK-ASIDE THEME (Book Page + Smartly Integrated Side Notebook) --- */
+    .pdf-notebook-desk {
+      width: 100%;
+      max-width: 1380px;
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.18fr) 16px minmax(300px, 0.92fr);
+      gap: 0;
+      align-items: stretch;
+      padding: 2px 6px 12px;
+    }
+
+    @media (max-width: 980px) {
+      .pdf-notebook-desk {
+        grid-template-columns: 1fr;
+        gap: 14px;
+      }
+      .pdf-notebook-binding {
+        display: none !important;
+      }
+    }
+
+    .pdf-notebook-book-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 10px;
+      min-width: 0;
+      padding: 10px 12px;
+      border-radius: 12px 0 0 12px;
+      background: rgba(0, 0, 0, 0.16);
+      border: 1px solid var(--border);
+      border-right: none;
+    }
+
+    .pdf-notebook-book-actions {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .pdf-notebook-binding {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-evenly;
+      align-items: center;
+      background: linear-gradient(90deg, rgba(0, 0, 0, 0.34), rgba(255, 255, 255, 0.06), rgba(0, 0, 0, 0.25));
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      padding: 18px 0;
+    }
+
+    .pdf-binding-ring {
+      width: 14px;
+      height: 6px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, #9ca3af, #4b5563);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+    }
+
+    .pdf-notebook-sheet-wrap {
+      position: relative;
+      display: flex;
+      min-width: 0;
+      min-height: 520px;
+    }
+
+    .pdf-notebook-sheet {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      background-color: var(--pdf-nb-bg);
+      color: var(--pdf-nb-ink);
+      border: 1px solid var(--pdf-nb-border);
+      border-left: none;
+      border-radius: 0 12px 12px 0;
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.38);
+      overflow: hidden;
+      position: relative;
+    }
+
+    .pdf-notebook-sheet[data-nb-paper="lined"] .pdf-notebook-entries {
+      background-image:
+        linear-gradient(90deg, transparent 28px, var(--pdf-nb-margin) 28px, var(--pdf-nb-margin) 29px, transparent 29px),
+        repeating-linear-gradient(180deg, transparent 0, transparent 27px, var(--pdf-nb-rule) 27px, var(--pdf-nb-rule) 28px);
+      background-attachment: local;
+    }
+
+    .pdf-notebook-sheet[data-nb-paper="dot"] .pdf-notebook-entries {
+      background-image: radial-gradient(var(--pdf-nb-rule) 1.3px, transparent 1.3px);
+      background-size: 18px 18px;
+      background-attachment: local;
+    }
+
+    .pdf-notebook-sheet[data-nb-paper="grid"] .pdf-notebook-entries {
+      background-image:
+        linear-gradient(to right, var(--pdf-nb-rule) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--pdf-nb-rule) 1px, transparent 1px);
+      background-size: 20px 20px;
+      background-attachment: local;
+    }
+
+    .pdf-notebook-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--pdf-nb-border);
+      background: rgba(127, 127, 127, 0.06);
+    }
+
+    .pdf-notebook-title {
+      font-size: 13px;
+      font-weight: 680;
+      color: var(--pdf-nb-ink);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pdf-notebook-scope-tabs {
+      display: inline-flex;
+      gap: 3px;
+      padding: 2px;
+      border-radius: 7px;
+      background: rgba(127, 127, 127, 0.12);
+    }
+
+    .pdf-nb-tab {
+      padding: 3px 7px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 550;
+      color: var(--pdf-nb-muted);
+    }
+
+    .pdf-nb-tab.active {
+      background: rgba(139, 92, 246, 0.22);
+      color: var(--pdf-nb-ink);
+    }
+
+    .pdf-nb-paper-pills {
+      display: inline-flex;
+      gap: 3px;
+    }
+
+    .pdf-nb-paper-btn {
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 10.5px;
+      color: var(--pdf-nb-muted);
+      border: 1px solid transparent;
+    }
+
+    .pdf-nb-paper-btn.active {
+      border-color: var(--pdf-nb-border);
+      background: rgba(127, 127, 127, 0.14);
+      color: var(--pdf-nb-ink);
+      font-weight: 600;
+    }
+
+    .pdf-notebook-entries {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 14px 14px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 220px;
+    }
+
+    .pdf-nb-card {
+      padding: 9px 11px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.62);
+      border: 1px solid var(--pdf-nb-border);
+      border-left: 3px solid #f59e0b;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .pdf-studio-root[data-paper-tone="dark"] .pdf-nb-card,
+    .pdf-studio-root[data-paper-tone="midnight"] .pdf-nb-card {
+      background: rgba(255, 255, 255, 0.045);
+    }
+
+    .pdf-nb-card[data-color="rose"] { border-left-color: #f43f5e; }
+    .pdf-nb-card[data-color="emerald"] { border-left-color: #10b981; }
+    .pdf-nb-card[data-color="violet"] { border-left-color: #8b5cf6; }
+    .pdf-nb-card[data-color="sky"] { border-left-color: #38bdf8; }
+
+    .pdf-nb-card-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--pdf-nb-muted);
+    }
+
+    .pdf-nb-quote {
+      margin: 0;
+      padding: 5px 8px;
+      border-left: 2px solid rgba(139, 92, 246, 0.55);
+      background: rgba(139, 92, 246, 0.08);
+      border-radius: 0 5px 5px 0;
+      font-size: 12px;
+      font-style: italic;
+      color: var(--pdf-nb-ink);
+      white-space: pre-wrap;
+    }
+
+    .pdf-nb-body {
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--pdf-nb-ink);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .pdf-notebook-composer {
+      border-top: 1px solid var(--pdf-nb-border);
+      padding: 10px 14px;
+      background: rgba(127, 127, 127, 0.05);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .pdf-nb-input,
+    .pdf-nb-textarea {
+      width: 100%;
+      padding: 6px 9px;
+      border-radius: 7px;
+      border: 1px solid var(--pdf-nb-border);
+      background: rgba(255, 255, 255, 0.55);
+      color: var(--pdf-nb-ink);
+      font-size: 12.5px;
+      outline: none;
+      resize: vertical;
+    }
+
+    .pdf-studio-root[data-paper-tone="dark"] .pdf-nb-input,
+    .pdf-studio-root[data-paper-tone="dark"] .pdf-nb-textarea,
+    .pdf-studio-root[data-paper-tone="midnight"] .pdf-nb-input,
+    .pdf-studio-root[data-paper-tone="midnight"] .pdf-nb-textarea {
+      background: rgba(0, 0, 0, 0.25);
+    }
+
+    .pdf-nb-input:focus,
+    .pdf-nb-textarea:focus {
+      border-color: #8b5cf6;
+    }
+
+    .pdf-nb-composer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    /* Sticky Page Tabs along the outer edge of the Notebook */
+    .pdf-sticky-tabs {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 14px 0 14px 0;
+      margin-left: -1px;
+      z-index: 3;
+    }
+
+    .pdf-sticky-tab {
+      padding: 5px 6px 5px 8px;
+      border-radius: 0 7px 7px 0;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 650;
+      color: #111319;
+      background: #fbbf24;
+      box-shadow: 2px 2px 6px rgba(0, 0, 0, 0.28);
+      transition: transform 0.14s ease;
+      white-space: nowrap;
+    }
+
+    .pdf-sticky-tab:hover,
+    .pdf-sticky-tab.active {
+      transform: translateX(3px);
+    }
+
+    .pdf-sticky-tab[data-color="rose"] { background: #fb7185; }
+    .pdf-sticky-tab[data-color="emerald"] { background: #34d399; }
+    .pdf-sticky-tab[data-color="violet"] { background: #c4b5fd; }
+    .pdf-sticky-tab[data-color="sky"] { background: #7dd3fc; }
+
+    /* --- COLLAPSIBLE GROUPED RIGHT SIDEBAR (PDF TOOLS) --- */
+    .pdf-tools-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .pdf-tools-wrap[hidden] {
+      display: none !important;
+    }
+
+    .pdf-tools-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 2px 4px 6px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .pdf-tools-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-soft);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pdf-tool-group {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.02);
+      overflow: hidden;
+    }
+
+    .pdf-tool-group > summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 8px 10px;
+      font-size: 11.5px;
+      font-weight: 650;
+      color: var(--text-soft);
+      user-select: none;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+
+    .pdf-tool-group > summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .pdf-tool-group > summary:hover {
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+    }
+
+    .pdf-tool-group-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .pdf-tool-chevron {
+      transition: transform 0.16s ease;
+      color: var(--muted-dim);
+      flex-shrink: 0;
+    }
+
+    .pdf-tool-group[open] .pdf-tool-chevron {
+      transform: rotate(90deg);
+      color: var(--text-soft);
+    }
+
+    .pdf-tool-group-body {
+      padding: 8px 10px 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.05);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .pdf-stat-bar {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      overflow: hidden;
+    }
+
+    .pdf-stat-bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #8b5cf6, #3fb950);
+      transition: width 0.25s ease;
+    }
+
+    .pdf-color-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .pdf-color-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1.5px solid transparent;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    .pdf-color-dot[data-color="amber"] { background: #f59e0b; }
+    .pdf-color-dot[data-color="rose"] { background: #f43f5e; }
+    .pdf-color-dot[data-color="emerald"] { background: #10b981; }
+    .pdf-color-dot[data-color="violet"] { background: #8b5cf6; }
+    .pdf-color-dot[data-color="sky"] { background: #38bdf8; }
+
+    .pdf-color-dot.active {
+      transform: scale(1.15);
+      box-shadow: 0 0 0 2px #101116, 0 0 0 3.5px #e2e8f0;
+    }
+
+    .pdf-mini-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pdf-mini-input,
+    .pdf-mini-select,
+    .pdf-mini-textarea {
+      width: 100%;
+      padding: 5px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      outline: none;
+    }
+
+    .pdf-mini-input:focus,
+    .pdf-mini-select:focus,
+    .pdf-mini-textarea:focus {
+      border-color: rgba(167, 139, 250, 0.65);
+    }
+
+    .pdf-list-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+
+    .pdf-bm-item,
+    .pdf-note-item,
+    .pdf-search-hit {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 7px 8px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      border-left: 3px solid #f59e0b;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+
+    .pdf-bm-item:hover,
+    .pdf-note-item:hover,
+    .pdf-search-hit:hover {
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .pdf-bm-item[data-color="rose"],
+    .pdf-note-item[data-color="rose"] { border-left-color: #f43f5e; }
+    .pdf-bm-item[data-color="emerald"],
+    .pdf-note-item[data-color="emerald"] { border-left-color: #10b981; }
+    .pdf-bm-item[data-color="violet"],
+    .pdf-note-item[data-color="violet"] { border-left-color: #8b5cf6; }
+    .pdf-bm-item[data-color="sky"],
+    .pdf-note-item[data-color="sky"] { border-left-color: #38bdf8; }
+
+    .pdf-item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
+    }
+
+    .pdf-page-chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      background: rgba(139, 92, 246, 0.18);
+      color: #ddd6fe;
+      cursor: pointer;
+    }
+
+    .pdf-page-chip:hover {
+      background: rgba(139, 92, 246, 0.34);
+    }
+
+    .pdf-mini-tabs {
+      display: flex;
+      gap: 3px;
+      padding: 2px;
+      border-radius: 7px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .pdf-mini-tab {
+      flex: 1;
+      text-align: center;
+      padding: 3px 5px;
+      border-radius: 5px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .pdf-mini-tab.active {
+      background: rgba(139, 92, 246, 0.22);
+      color: #ede9fe;
+      font-weight: 600;
+    }
+
+    .pdf-page-text-box {
+      max-height: 170px;
+      overflow-y: auto;
+      padding: 8px;
+      border-radius: 7px;
+      background: #0d0e13;
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--text-soft);
+      white-space: pre-wrap;
+      user-select: text;
+    }
+
+    .pdf-quick-theme-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 5px;
+    }
+
+    .pdf-quick-theme-card {
+      padding: 6px 7px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-soft);
+      font-size: 11.5px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      text-align: left;
+    }
+
+    .pdf-quick-theme-card:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .pdf-quick-theme-card.active {
+      border-color: rgba(167, 139, 250, 0.65);
+      background: rgba(139, 92, 246, 0.16);
+      color: #ede9fe;
+    }
+
     .reader-embedded-img-wrap {
       flex: 1;
       width: 100%;
@@ -5989,6 +7105,9 @@
           <button id="readerSideThemeDarkBtn" class="icon-btn" type="button" title="Toggle Dark / Bright paper for active theme">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
           </button>
+          <button id="readerSidePdfToolsBtn" class="icon-btn" type="button" title="Toggle PDF Study Tools sidebar (Bookmarks, Notes, Themes)" hidden>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M15 3v18"></path></svg>
+          </button>
           <button id="readerExpandBtn" class="icon-btn" type="button" title="Expand to Full-Page Reader & Live Studio">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6"></path><path d="M9 21H3v-6"></path><path d="m21 3-7 7"></path><path d="m3 21 7-7"></path></svg>
           </button>
@@ -6247,29 +7366,188 @@
           </div>
         </div>
 
-        <aside id="readerInspectorRail" class="reader-inspector-rail" aria-label="Document Outline and Linked Mentions">
-          <div class="inspector-section">
-            <div class="inspector-heading">
-              <span>On This Page</span>
-              <span id="readerOutlineCount" class="inspector-count">0</span>
+        <aside id="readerInspectorRail" class="reader-inspector-rail" aria-label="Document Outline and Study Tools">
+          <div id="readerMdInspectorWrap" style="display:flex; flex-direction:column; gap:18px;">
+            <div class="inspector-section">
+              <div class="inspector-heading">
+                <span>On This Page</span>
+                <span id="readerOutlineCount" class="inspector-count">0</span>
+              </div>
+              <div id="readerOutlineList" class="inspector-outline-list"></div>
             </div>
-            <div id="readerOutlineList" class="inspector-outline-list"></div>
+
+            <div class="inspector-section">
+              <div class="inspector-heading">
+                <span>Linked Mentions</span>
+                <span id="readerRelatedCount" class="inspector-count">0</span>
+              </div>
+              <div id="readerRelatedList" class="inspector-links-list"></div>
+            </div>
+
+            <div class="inspector-section">
+              <div class="inspector-heading">
+                <span>Page Links</span>
+                <span id="readerLinksCount" class="inspector-count">0</span>
+              </div>
+              <div id="readerLinksList" class="inspector-links-list"></div>
+            </div>
           </div>
 
-          <div class="inspector-section">
-            <div class="inspector-heading">
-              <span>Linked Mentions</span>
-              <span id="readerRelatedCount" class="inspector-count">0</span>
+          <!-- Collapsible Grouped PDF Study Tools Right Sidebar -->
+          <div id="readerPdfToolsWrap" class="pdf-tools-wrap" hidden>
+            <div class="pdf-tools-top">
+              <span class="pdf-tools-title">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path></svg>
+                PDF Study Tools
+              </span>
+              <div style="display:flex; gap:4px; align-items:center;">
+                <button id="pdfToolsToggleAllBtn" class="btn-sm" type="button" title="Expand or collapse all tool groups">Collapse</button>
+              </div>
             </div>
-            <div id="readerRelatedList" class="inspector-links-list"></div>
-          </div>
 
-          <div class="inspector-section">
-            <div class="inspector-heading">
-              <span>Page Links</span>
-              <span id="readerLinksCount" class="inspector-count">0</span>
-            </div>
-            <div id="readerLinksList" class="inspector-links-list"></div>
+            <!-- Group 1: Reading Progress, Position & Quick Themes -->
+            <details class="pdf-tool-group" data-pdf-group="progress" open>
+              <summary>
+                <span class="pdf-tool-group-left">
+                  <svg class="pdf-tool-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m9 18 6-6-6-6"></path></svg>
+                  <span>Reading &amp; Themes</span>
+                </span>
+                <span id="pdfGroupProgressBadge" class="inspector-count">0%</span>
+              </summary>
+              <div class="pdf-tool-group-body">
+                <div style="display:flex; justify-content:space-between; align-items:center; font-size:11.5px; color:var(--text-soft);">
+                  <span id="pdfSidebarPageLabel">Page 1 of 1</span>
+                  <span id="pdfSidebarTimeLabel" class="inspector-count">0m</span>
+                </div>
+                <div class="pdf-stat-bar"><div id="pdfSidebarProgressFill" class="pdf-stat-bar-fill"></div></div>
+                <div class="pdf-mini-row">
+                  <input id="pdfJumpPageInput" class="pdf-mini-input" type="number" min="1" placeholder="Go to page…" aria-label="Jump to page">
+                  <button id="pdfJumpPageBtn" class="btn-sm primary" type="button">Go</button>
+                </div>
+                <div class="pdf-quick-theme-grid" id="pdfSidebarThemeGrid" role="group" aria-label="PDF Layout Theme">
+                  <button type="button" class="pdf-quick-theme-card" data-pdf-theme="scroll">▭ Scroll</button>
+                  <button type="button" class="pdf-quick-theme-card" data-pdf-theme="book">▯▯ Book</button>
+                  <button type="button" class="pdf-quick-theme-card" data-pdf-theme="notebook">▯≡ Notebook</button>
+                  <button type="button" class="pdf-quick-theme-card" data-pdf-theme="focus">▢ Focus</button>
+                </div>
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                  <span style="font-size:11px; color:var(--muted);">Paper Tone</span>
+                  <div id="pdfSidebarToneDots" class="pdf-tone-strip" style="padding:3px 6px;">
+                    <button type="button" class="pdf-tone-dot" data-tone="original" title="Original White"></button>
+                    <button type="button" class="pdf-tone-dot" data-tone="warm" title="Warm Book"></button>
+                    <button type="button" class="pdf-tone-dot" data-tone="parchment" title="Parchment"></button>
+                    <button type="button" class="pdf-tone-dot" data-tone="dark" title="Dark Ink"></button>
+                    <button type="button" class="pdf-tone-dot" data-tone="midnight" title="Midnight"></button>
+                  </div>
+                </div>
+                <label style="display:flex; align-items:center; justify-content:space-between; font-size:11.5px; color:var(--muted); cursor:pointer;">
+                  <span>Book cover solo (p.1)</span>
+                  <input id="pdfCoverSoloToggle" type="checkbox" checked>
+                </label>
+              </div>
+            </details>
+
+            <!-- Group 2: Bookmarks -->
+            <details class="pdf-tool-group" data-pdf-group="bookmarks" open>
+              <summary>
+                <span class="pdf-tool-group-left">
+                  <svg class="pdf-tool-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m9 18 6-6-6-6"></path></svg>
+                  <span>Bookmarks</span>
+                </span>
+                <span id="pdfGroupBookmarksBadge" class="inspector-count">0</span>
+              </summary>
+              <div class="pdf-tool-group-body">
+                <div class="pdf-mini-row">
+                  <input id="pdfBookmarkLabelInput" class="pdf-mini-input" type="text" placeholder="Label for this page (optional)…">
+                </div>
+                <div class="pdf-mini-row" style="justify-content:space-between;">
+                  <div id="pdfBookmarkColorDots" class="pdf-color-dots" role="group" aria-label="Bookmark color">
+                    <button type="button" class="pdf-color-dot active" data-color="amber" title="Amber"></button>
+                    <button type="button" class="pdf-color-dot" data-color="rose" title="Rose"></button>
+                    <button type="button" class="pdf-color-dot" data-color="emerald" title="Emerald"></button>
+                    <button type="button" class="pdf-color-dot" data-color="violet" title="Violet"></button>
+                    <button type="button" class="pdf-color-dot" data-color="sky" title="Sky"></button>
+                  </div>
+                  <button id="pdfAddBookmarkBtn" class="btn-sm primary" type="button">+ Bookmark p.<span id="pdfAddBmPageNum">1</span></button>
+                </div>
+                <div id="pdfBookmarksList" class="pdf-list-stack"></div>
+              </div>
+            </details>
+
+            <!-- Group 3: Lil Notes & Highlights -->
+            <details class="pdf-tool-group" data-pdf-group="notes" open>
+              <summary>
+                <span class="pdf-tool-group-left">
+                  <svg class="pdf-tool-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m9 18 6-6-6-6"></path></svg>
+                  <span>Lil Notes &amp; Highlights</span>
+                </span>
+                <span id="pdfGroupNotesBadge" class="inspector-count">0</span>
+              </summary>
+              <div class="pdf-tool-group-body">
+                <div class="pdf-mini-tabs" id="pdfNoteFilterTabs" role="tablist">
+                  <button type="button" class="pdf-mini-tab active" data-note-filter="page">This Page</button>
+                  <button type="button" class="pdf-mini-tab" data-note-filter="all">All</button>
+                  <button type="button" class="pdf-mini-tab" data-note-filter="pinned">Pinned</button>
+                </div>
+                <textarea id="pdfQuickNoteInput" class="pdf-mini-textarea" rows="2" placeholder="Jot a quick note for this page… (Ctrl+Enter to save)"></textarea>
+                <div class="pdf-mini-row" style="justify-content:space-between;">
+                  <select id="pdfQuickNoteKind" class="pdf-mini-select" style="width:auto; flex:1;" aria-label="Note type">
+                    <option value="note">Note</option>
+                    <option value="highlight">Highlight</option>
+                    <option value="question">Question</option>
+                    <option value="summary">Summary</option>
+                  </select>
+                  <button id="pdfQuickNoteSaveBtn" class="btn-sm primary" type="button">+ Add</button>
+                </div>
+                <div id="pdfSidebarNotesList" class="pdf-list-stack"></div>
+                <button id="pdfOpenNotebookModeBtn" class="btn-sm" type="button" style="width:100%;">Open Full Side Notebook →</button>
+              </div>
+            </details>
+
+            <!-- Group 4: Book Study Tools (Search, Page Text, Ask AI, Export) -->
+            <details class="pdf-tool-group" data-pdf-group="tools">
+              <summary>
+                <span class="pdf-tool-group-left">
+                  <svg class="pdf-tool-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m9 18 6-6-6-6"></path></svg>
+                  <span>Book Study Tools</span>
+                </span>
+                <span id="pdfGroupToolsBadge" class="inspector-count">4</span>
+              </summary>
+              <div class="pdf-tool-group-body">
+                <div class="pdf-mini-row">
+                  <input id="pdfSearchBookInput" class="pdf-mini-input" type="search" placeholder="Search inside entire book…">
+                  <button id="pdfSearchBookBtn" class="btn-sm" type="button">Find</button>
+                </div>
+                <div id="pdfSearchResultsList" class="pdf-list-stack" hidden></div>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+                  <button id="pdfAskAiPageBtn" class="btn-sm primary" type="button" title="Send current page text to chat">Ask AI · p.<span id="pdfAskAiPageNum">1</span></button>
+                  <button id="pdfInspectPageTextBtn" class="btn-sm" type="button" title="View & copy extracted text of current page">Page Text</button>
+                </div>
+                <div id="pdfPageTextDrawer" hidden style="display:flex; flex-direction:column; gap:6px;">
+                  <div id="pdfPageTextBox" class="pdf-page-text-box"></div>
+                  <div class="pdf-mini-row" style="justify-content:space-between;">
+                    <button id="pdfCopyPageTextBtn" class="btn-sm" type="button">Copy Text</button>
+                    <button id="pdfQuotePageTextBtn" class="btn-sm primary" type="button">+ Quote to Note</button>
+                  </div>
+                </div>
+                <button id="pdfExportNotesBtn" class="btn-sm" type="button" style="width:100%;">Export Notes to Markdown (.md)</button>
+              </div>
+            </details>
+
+            <!-- Group 5: Chapters & Contents (PDF Outline) -->
+            <details class="pdf-tool-group" data-pdf-group="outline">
+              <summary>
+                <span class="pdf-tool-group-left">
+                  <svg class="pdf-tool-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m9 18 6-6-6-6"></path></svg>
+                  <span>Chapters &amp; Contents</span>
+                </span>
+                <span id="pdfGroupOutlineBadge" class="inspector-count">0</span>
+              </summary>
+              <div class="pdf-tool-group-body">
+                <div id="pdfOutlineList" class="pdf-list-stack"></div>
+              </div>
+            </details>
           </div>
         </aside>
       </div>
@@ -6769,6 +8047,45 @@
     const readerHeroOriginalLink = document.getElementById("readerHeroOriginalLink");
     const readerTemplateColophon = document.getElementById("readerTemplateColophon");
     const readerInspectorRail = document.getElementById("readerInspectorRail");
+    const readerMdInspectorWrap = document.getElementById("readerMdInspectorWrap");
+    const readerPdfToolsWrap = document.getElementById("readerPdfToolsWrap");
+    const readerSidePdfToolsBtn = document.getElementById("readerSidePdfToolsBtn");
+    const pdfToolsToggleAllBtn = document.getElementById("pdfToolsToggleAllBtn");
+    const pdfGroupProgressBadge = document.getElementById("pdfGroupProgressBadge");
+    const pdfSidebarPageLabel = document.getElementById("pdfSidebarPageLabel");
+    const pdfSidebarTimeLabel = document.getElementById("pdfSidebarTimeLabel");
+    const pdfSidebarProgressFill = document.getElementById("pdfSidebarProgressFill");
+    const pdfJumpPageInput = document.getElementById("pdfJumpPageInput");
+    const pdfJumpPageBtn = document.getElementById("pdfJumpPageBtn");
+    const pdfSidebarThemeGrid = document.getElementById("pdfSidebarThemeGrid");
+    const pdfSidebarToneDots = document.getElementById("pdfSidebarToneDots");
+    const pdfCoverSoloToggle = document.getElementById("pdfCoverSoloToggle");
+    const pdfGroupBookmarksBadge = document.getElementById("pdfGroupBookmarksBadge");
+    const pdfBookmarkLabelInput = document.getElementById("pdfBookmarkLabelInput");
+    const pdfBookmarkColorDots = document.getElementById("pdfBookmarkColorDots");
+    const pdfAddBookmarkBtn = document.getElementById("pdfAddBookmarkBtn");
+    const pdfAddBmPageNum = document.getElementById("pdfAddBmPageNum");
+    const pdfBookmarksList = document.getElementById("pdfBookmarksList");
+    const pdfGroupNotesBadge = document.getElementById("pdfGroupNotesBadge");
+    const pdfNoteFilterTabs = document.getElementById("pdfNoteFilterTabs");
+    const pdfQuickNoteInput = document.getElementById("pdfQuickNoteInput");
+    const pdfQuickNoteKind = document.getElementById("pdfQuickNoteKind");
+    const pdfQuickNoteSaveBtn = document.getElementById("pdfQuickNoteSaveBtn");
+    const pdfSidebarNotesList = document.getElementById("pdfSidebarNotesList");
+    const pdfOpenNotebookModeBtn = document.getElementById("pdfOpenNotebookModeBtn");
+    const pdfSearchBookInput = document.getElementById("pdfSearchBookInput");
+    const pdfSearchBookBtn = document.getElementById("pdfSearchBookBtn");
+    const pdfSearchResultsList = document.getElementById("pdfSearchResultsList");
+    const pdfAskAiPageBtn = document.getElementById("pdfAskAiPageBtn");
+    const pdfAskAiPageNum = document.getElementById("pdfAskAiPageNum");
+    const pdfInspectPageTextBtn = document.getElementById("pdfInspectPageTextBtn");
+    const pdfPageTextDrawer = document.getElementById("pdfPageTextDrawer");
+    const pdfPageTextBox = document.getElementById("pdfPageTextBox");
+    const pdfCopyPageTextBtn = document.getElementById("pdfCopyPageTextBtn");
+    const pdfQuotePageTextBtn = document.getElementById("pdfQuotePageTextBtn");
+    const pdfExportNotesBtn = document.getElementById("pdfExportNotesBtn");
+    const pdfGroupOutlineBadge = document.getElementById("pdfGroupOutlineBadge");
+    const pdfOutlineList = document.getElementById("pdfOutlineList");
     const readerOutlineCount = document.getElementById("readerOutlineCount");
     const readerOutlineList = document.getElementById("readerOutlineList");
     const readerRelatedCount = document.getElementById("readerRelatedCount");
@@ -11171,10 +12488,16 @@
     }
 
     function syncReaderRailsAndFullscreen() {
+      const isPdf = Boolean(readerCurrentDoc && readerCurrentDoc.embed_kind === "pdf");
       readerVaultSidebar.classList.toggle("collapsed", !readerVaultOpen);
       readerInspectorRail.classList.toggle("collapsed", !readerInspectorOpen);
       readerVaultToggleBtn.classList.toggle("is-active", readerVaultOpen);
       readerInspectorToggleBtn.classList.toggle("is-active", readerInspectorOpen);
+      if (readerSidePdfToolsBtn) {
+        readerSidePdfToolsBtn.hidden = !isPdf;
+        readerSidePdfToolsBtn.classList.toggle("is-active", isPdf && readerInspectorOpen);
+      }
+      readerPane.classList.toggle("pdf-tools-open", isPdf && readerInspectorOpen);
       const allCollapsed = readerFullPage && !readerVaultOpen && !readerInspectorOpen;
       readerPane.classList.toggle("zen-fullscreen", allCollapsed);
     }
@@ -11280,6 +12603,9 @@
         readerPane.classList.remove("zen-fullscreen", "is-wide-canvas");
         readerVaultSidebar.classList.remove("collapsed");
         readerInspectorRail.classList.remove("collapsed");
+        if (readerCurrentDoc && readerCurrentDoc.embed_kind === "pdf") {
+          syncReaderRailsAndFullscreen();
+        }
       }
     }
 
@@ -11887,21 +13213,1676 @@
       return true;
     }
 
+    // ---------------- PDF Book & Study Studio Controller ----------------
+    const PDF_LOCAL_STATE_KEY = "core_pdf_study_state_v1";
+    const PDF_GROUPS_PREF_KEY = "core_pdf_tool_groups_v1";
+
+    const pdfStudio = {
+      fileId: null,
+      doc: null,
+      title: "",
+      author: "",
+      totalPages: 0,
+      aspectRatio: 0.7727,
+      hasRenderer: false,
+      outline: [],
+      currentPage: 1,
+      zoom: 1.0,
+      theme: "scroll", // scroll | book | notebook | focus
+      paperTone: "original", // original | warm | parchment | dark | midnight
+      notebookPaper: "lined", // lined | dot | grid | blank
+      notebookScope: "page", // page | all | general
+      coverSolo: true,
+      readingSeconds: 0,
+      unsentSeconds: 0,
+      resumedFromPage: 0,
+      bookmarks: [],
+      notes: [],
+      selectedBmColor: "amber",
+      selectedNbColor: "amber",
+      sidebarNoteFilter: "page", // page | all | pinned
+      editingNoteId: null,
+      pageTextCache: new Map(),
+      saveTimer: null,
+      tickTimer: null,
+      scrollObserver: null,
+      lazyObserver: null,
+      loadSeq: 0,
+      pendingQuoteText: "",
+    };
+
+    function loadPdfLocalCache() {
+      try {
+        return JSON.parse(localStorage.getItem(PDF_LOCAL_STATE_KEY) || "{}") || {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function savePdfLocalCache(fileId, patch) {
+      if (!fileId) return;
+      try {
+        const all = loadPdfLocalCache();
+        all[fileId] = Object.assign({}, all[fileId] || {}, patch, { ts: Date.now() });
+        localStorage.setItem(PDF_LOCAL_STATE_KEY, JSON.stringify(all));
+      } catch (_) {}
+    }
+
+    function restorePdfToolGroupStates() {
+      let saved = {};
+      try {
+        saved = JSON.parse(localStorage.getItem(PDF_GROUPS_PREF_KEY) || "{}") || {};
+      } catch (_) {}
+      readerPdfToolsWrap.querySelectorAll("details.pdf-tool-group[data-pdf-group]").forEach((el) => {
+        const key = el.getAttribute("data-pdf-group");
+        if (key && typeof saved[key] === "boolean") {
+          el.open = saved[key];
+        }
+      });
+      syncPdfToggleAllLabel();
+    }
+
+    function persistPdfToolGroupStates() {
+      const map = {};
+      readerPdfToolsWrap.querySelectorAll("details.pdf-tool-group[data-pdf-group]").forEach((el) => {
+        const key = el.getAttribute("data-pdf-group");
+        if (key) map[key] = el.open;
+      });
+      try {
+        localStorage.setItem(PDF_GROUPS_PREF_KEY, JSON.stringify(map));
+      } catch (_) {}
+      syncPdfToggleAllLabel();
+    }
+
+    function syncPdfToggleAllLabel() {
+      if (!pdfToolsToggleAllBtn) return;
+      const groups = Array.from(readerPdfToolsWrap.querySelectorAll("details.pdf-tool-group"));
+      const anyOpen = groups.some((g) => g.open);
+      pdfToolsToggleAllBtn.textContent = anyOpen ? "Collapse" : "Expand";
+    }
+
+    function pdfPageImgUrl(fileId, page, dpi = 144) {
+      return `/api/files/${encodeURIComponent(fileId)}/pdf/pages/${page}/render?dpi=${dpi}`;
+    }
+
+    function pdfPreferredDpi() {
+      if (pdfStudio.zoom >= 1.35) return 180;
+      if (pdfStudio.zoom <= 0.8) return 120;
+      return 144;
+    }
+
+    function prefetchPdfPages(pages) {
+      if (!pdfStudio.fileId || !pdfStudio.hasRenderer || !pdfStudio.totalPages) return;
+      const dpi = pdfPreferredDpi();
+      for (const p of pages) {
+        if (p >= 1 && p <= pdfStudio.totalPages) {
+          const img = new Image();
+          img.src = pdfPageImgUrl(pdfStudio.fileId, p, dpi);
+        }
+      }
+    }
+
+    function formatPdfReadingTime(totalSeconds) {
+      const secs = Math.max(0, Math.floor(totalSeconds || 0));
+      if (secs < 60) return `${secs}s`;
+      const mins = Math.floor(secs / 60);
+      if (mins < 60) return `${mins}m`;
+      const hrs = Math.floor(mins / 60);
+      const rem = mins % 60;
+      return `${hrs}h ${rem}m`;
+    }
+
+    function schedulePdfStateSave({ immediate = false } = {}) {
+      if (!pdfStudio.fileId) return;
+      savePdfLocalCache(pdfStudio.fileId, {
+        last_page: pdfStudio.currentPage,
+        total_pages: pdfStudio.totalPages,
+        zoom: pdfStudio.zoom,
+        theme: pdfStudio.theme,
+        paper_tone: pdfStudio.paperTone,
+        notebook_paper: pdfStudio.notebookPaper,
+        cover_solo: pdfStudio.coverSolo,
+      });
+
+      const flush = async () => {
+        if (!pdfStudio.fileId) return;
+        const fid = pdfStudio.fileId;
+        const delta = pdfStudio.unsentSeconds;
+        pdfStudio.unsentSeconds = 0;
+        const payload = {
+          last_page: Math.max(1, pdfStudio.currentPage || 1),
+          total_pages: Math.max(0, pdfStudio.totalPages || 0),
+          zoom: Number(pdfStudio.zoom.toFixed(2)),
+          theme: pdfStudio.theme,
+          paper_tone: pdfStudio.paperTone,
+          notebook_paper: pdfStudio.notebookPaper,
+          cover_solo: Boolean(pdfStudio.coverSolo),
+          reading_seconds_delta: delta,
+        };
+        try {
+          const resp = await fetch(`/api/files/${encodeURIComponent(fid)}/pdf/state`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+            keepalive: true,
+          });
+          if (resp.ok) {
+            const updated = await resp.json();
+            const fEntry = filesCache.find((f) => f.id === fid);
+            if (fEntry) {
+              fEntry.last_page = updated.last_page;
+              fEntry.total_pages = updated.total_pages || fEntry.total_pages;
+              fEntry.reading_theme = updated.theme;
+            }
+          }
+        } catch (_) {}
+      };
+
+      if (pdfStudio.saveTimer) {
+        clearTimeout(pdfStudio.saveTimer);
+        pdfStudio.saveTimer = null;
+      }
+      if (immediate) {
+        flush();
+      } else {
+        pdfStudio.saveTimer = setTimeout(flush, 550);
+      }
+    }
+
+    function cleanupPdfStudio() {
+      if (pdfStudio.fileId) {
+        schedulePdfStateSave({ immediate: true });
+      }
+      if (pdfStudio.tickTimer) {
+        clearInterval(pdfStudio.tickTimer);
+        pdfStudio.tickTimer = null;
+      }
+      if (pdfStudio.scrollObserver) {
+        pdfStudio.scrollObserver.disconnect();
+        pdfStudio.scrollObserver = null;
+      }
+      if (pdfStudio.lazyObserver) {
+        pdfStudio.lazyObserver.disconnect();
+        pdfStudio.lazyObserver = null;
+      }
+      pdfStudio.fileId = null;
+      pdfStudio.doc = null;
+      pdfStudio.pageTextCache.clear();
+      pdfStudio.editingNoteId = null;
+      pdfStudio.pendingQuoteText = "";
+      readerPane.classList.remove("is-pdf-view", "pdf-tools-open");
+      if (readerMdInspectorWrap) readerMdInspectorWrap.hidden = false;
+      if (readerPdfToolsWrap) readerPdfToolsWrap.hidden = true;
+      if (readerSidePdfToolsBtn) readerSidePdfToolsBtn.hidden = true;
+      if (pdfPageTextDrawer) pdfPageTextDrawer.hidden = true;
+      if (pdfSearchResultsList) {
+        pdfSearchResultsList.hidden = true;
+        pdfSearchResultsList.innerHTML = "";
+      }
+    }
+
+    function getPdfBookSpread(page) {
+      const total = Math.max(1, pdfStudio.totalPages || 1);
+      const p = Math.max(1, Math.min(page, total));
+      if (pdfStudio.coverSolo) {
+        if (p === 1) return [null, 1];
+        const left = p % 2 === 0 ? p : p - 1;
+        const right = left + 1 <= total ? left + 1 : null;
+        return [left, right];
+      }
+      const left = p % 2 === 1 ? p : p - 1;
+      const right = left + 1 <= total ? left + 1 : null;
+      return [left, right];
+    }
+
+    function pdfBookmarkForPage(page) {
+      return pdfStudio.bookmarks.find((b) => b.page === page) || null;
+    }
+
+    function pdfNotesForPage(page) {
+      return pdfStudio.notes.filter((n) => n.page === page);
+    }
+
+    async function fetchPdfPageTextCached(page) {
+      if (!pdfStudio.fileId) return "";
+      if (pdfStudio.pageTextCache.has(page)) return pdfStudio.pageTextCache.get(page);
+      try {
+        const resp = await fetch(
+          `/api/files/${encodeURIComponent(pdfStudio.fileId)}/pdf/pages/${page}/text`
+        );
+        if (!resp.ok) return "";
+        const data = await resp.json();
+        const txt = String(data.text || "");
+        pdfStudio.pageTextCache.set(page, txt);
+        return txt;
+      } catch (_) {
+        return "";
+      }
+    }
+
+    async function togglePdfBookmarkOnPage(page, label = "", color = null) {
+      if (!pdfStudio.fileId) return;
+      const existing = pdfBookmarkForPage(page);
+      if (existing && !label) {
+        const resp = await fetch(
+          `/api/files/${encodeURIComponent(pdfStudio.fileId)}/pdf/bookmarks/${encodeURIComponent(existing.id)}`,
+          { method: "DELETE" }
+        );
+        if (resp.ok) {
+          pdfStudio.bookmarks = pdfStudio.bookmarks.filter((b) => b.id !== existing.id);
+          refreshPdfChromeAndSidebar();
+          refreshPdfVisibleRibbons();
+          if (pdfStudio.theme === "notebook") renderPdfNotebookPane();
+        }
+        return;
+      }
+      const resp = await fetch(
+        `/api/files/${encodeURIComponent(pdfStudio.fileId)}/pdf/bookmarks`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            page,
+            label: label || `Page ${page}`,
+            color: color || pdfStudio.selectedBmColor || "amber",
+          }),
+        }
+      );
+      if (resp.ok) {
+        const created = await resp.json();
+        pdfStudio.bookmarks.push(created);
+        pdfStudio.bookmarks.sort((a, b) => a.page - b.page || a.created_at - b.created_at);
+        refreshPdfChromeAndSidebar();
+        refreshPdfVisibleRibbons();
+        if (pdfStudio.theme === "notebook") renderPdfNotebookPane();
+      }
+    }
+
+    async function createOrUpdatePdfNote({
+      noteId = null,
+      page,
+      title = "",
+      content = "",
+      quote = "",
+      color = "amber",
+      kind = "note",
+      pinned = false,
+    }) {
+      if (!pdfStudio.fileId) return null;
+      if (!content.trim() && !quote.trim() && !title.trim()) return null;
+      const url = noteId
+        ? `/api/files/${encodeURIComponent(pdfStudio.fileId)}/pdf/notes/${encodeURIComponent(noteId)}`
+        : `/api/files/${encodeURIComponent(pdfStudio.fileId)}/pdf/notes`;
+      const resp = await fetch(url, {
+        method: noteId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ page, title, content, quote, color, kind, pinned }),
+      });
+      if (!resp.ok) return null;
+      const saved = await resp.json();
+      if (noteId) {
+        pdfStudio.notes = pdfStudio.notes.map((n) => (n.id === noteId ? saved : n));
+      } else {
+        pdfStudio.notes.unshift(saved);
+      }
+      refreshPdfSidebarNotes();
+      if (pdfStudio.theme === "notebook") renderPdfNotebookPane();
+      return saved;
+    }
+
+    async function deletePdfNoteById(noteId) {
+      if (!pdfStudio.fileId) return;
+      const resp = await fetch(
+        `/api/files/${encodeURIComponent(pdfStudio.fileId)}/pdf/notes/${encodeURIComponent(noteId)}`,
+        { method: "DELETE" }
+      );
+      if (resp.ok) {
+        pdfStudio.notes = pdfStudio.notes.filter((n) => n.id !== noteId);
+        if (pdfStudio.editingNoteId === noteId) pdfStudio.editingNoteId = null;
+        refreshPdfSidebarNotes();
+        if (pdfStudio.theme === "notebook") renderPdfNotebookPane();
+      }
+    }
+
+    async function togglePinPdfNote(note) {
+      if (!pdfStudio.fileId || !note) return;
+      const resp = await fetch(
+        `/api/files/${encodeURIComponent(pdfStudio.fileId)}/pdf/notes/${encodeURIComponent(note.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pinned: !note.pinned }),
+        }
+      );
+      if (resp.ok) {
+        const updated = await resp.json();
+        pdfStudio.notes = pdfStudio.notes.map((n) => (n.id === updated.id ? updated : n));
+        refreshPdfSidebarNotes();
+        if (pdfStudio.theme === "notebook") renderPdfNotebookPane();
+      }
+    }
+
+    async function askAiAboutCurrentPdfPage() {
+      if (!pdfStudio.fileId) return;
+      const p = pdfStudio.currentPage || 1;
+      const txt = await fetchPdfPageTextCached(p);
+      const excerpt = txt ? txt.slice(0, 1600) : "";
+      if (readerFullPage) setReaderFullPage(false);
+      promptInput.value = excerpt
+        ? `Regarding "${pdfStudio.title || "this PDF"}" (Page ${p}):\n\n> ${excerpt.replace(/\n+/g, "\n> ")}\n\nExplain the key ideas on this page clearly.`
+        : `Help me understand Page ${p} of "${pdfStudio.title || "this PDF"}".`;
+      autoSizeComposer();
+      syncSlashSearchChip();
+      promptInput.focus();
+    }
+
+    function setPdfPage(targetPage, { fromScroll = false, save = true } = {}) {
+      const total = Math.max(1, pdfStudio.totalPages || 1);
+      const next = Math.max(1, Math.min(Number(targetPage) || 1, total));
+      const changed = next !== pdfStudio.currentPage;
+      pdfStudio.currentPage = next;
+
+      if (!fromScroll && pdfStudio.theme === "scroll") {
+        const card = readerBody.querySelector(`.pdf-page-card[data-pdf-page="${next}"]`);
+        if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else if (!fromScroll && pdfStudio.hasRenderer && pdfStudio.totalPages > 0) {
+        renderPdfStage();
+      } else if (!pdfStudio.hasRenderer) {
+        const iframe = readerBody.querySelector("iframe.reader-embedded-pdf");
+        if (iframe && pdfStudio.doc && pdfStudio.doc.embed_url) {
+          iframe.src = `${pdfStudio.doc.embed_url}#page=${next}`;
+        }
+      }
+
+      refreshPdfChromeAndSidebar();
+      if (pdfStudio.theme === "notebook" && fromScroll) {
+        renderPdfNotebookPane();
+      }
+      if (pdfPageTextDrawer && !pdfPageTextDrawer.hidden) {
+        loadPdfPageTextIntoDrawer(next);
+      }
+      if (save && changed) {
+        schedulePdfStateSave();
+      }
+    }
+
+    function stepPdfPage(delta) {
+      if (pdfStudio.theme === "book") {
+        const [left, right] = getPdfBookSpread(pdfStudio.currentPage);
+        if (delta > 0) {
+          const next = (right || left || pdfStudio.currentPage) + 1;
+          setPdfPage(Math.min(pdfStudio.totalPages || 1, next));
+        } else {
+          const prevBase = (left || right || pdfStudio.currentPage) - 1;
+          setPdfPage(Math.max(1, prevBase));
+        }
+        return;
+      }
+      setPdfPage((pdfStudio.currentPage || 1) + delta);
+    }
+
+    function setPdfTheme(theme) {
+      const valid = ["scroll", "book", "notebook", "focus"];
+      if (!valid.includes(theme)) return;
+      pdfStudio.theme = theme;
+      const root = readerBody.querySelector("#pdfStudioRoot");
+      if (root) root.dataset.pdfTheme = theme;
+      renderPdfStage();
+      refreshPdfChromeAndSidebar();
+      schedulePdfStateSave();
+    }
+
+    function setPdfPaperTone(tone) {
+      const valid = ["original", "warm", "parchment", "dark", "midnight"];
+      if (!valid.includes(tone)) return;
+      pdfStudio.paperTone = tone;
+      const root = readerBody.querySelector("#pdfStudioRoot");
+      if (root) root.dataset.paperTone = tone;
+      refreshPdfChromeAndSidebar();
+      schedulePdfStateSave();
+    }
+
+    function setPdfZoom(nextZoom) {
+      const clamped = Math.max(0.6, Math.min(2.0, Math.round(nextZoom * 100) / 100));
+      pdfStudio.zoom = clamped;
+      renderPdfStage();
+      refreshPdfChromeAndSidebar();
+      schedulePdfStateSave();
+    }
+
+    function refreshPdfVisibleRibbons() {
+      readerBody.querySelectorAll(".pdf-corner-ribbon[data-ribbon-page]").forEach((btn) => {
+        const pg = Number(btn.getAttribute("data-ribbon-page"));
+        const bm = pdfBookmarkForPage(pg);
+        btn.classList.toggle("active", Boolean(bm));
+        if (bm) btn.setAttribute("data-color", bm.color);
+        else btn.removeAttribute("data-color");
+        btn.title = bm ? `Bookmarked: ${bm.label || `Page ${pg}`} (click to remove)` : `Bookmark page ${pg}`;
+      });
+    }
+
+    function refreshPdfChromeAndSidebar() {
+      const p = pdfStudio.currentPage || 1;
+      const total = Math.max(1, pdfStudio.totalPages || 1);
+      const pct = Math.min(100, Math.max(0, Math.round((p / total) * 100)));
+
+      // Top bar controls
+      const pageInput = readerBody.querySelector("#pdfBarPageInput");
+      const totalSpan = readerBody.querySelector("#pdfBarTotalPages");
+      const prevBtn = readerBody.querySelector("#pdfBarPrevBtn");
+      const nextBtn = readerBody.querySelector("#pdfBarNextBtn");
+      const bmBtn = readerBody.querySelector("#pdfBarBookmarkBtn");
+      const zoomLbl = readerBody.querySelector("#pdfBarZoomLabel");
+      const progFill = readerBody.querySelector("#pdfProgressLineFill");
+
+      if (pageInput && document.activeElement !== pageInput) pageInput.value = String(p);
+      if (totalSpan) totalSpan.textContent = `/ ${pdfStudio.totalPages || "?"}`;
+      if (prevBtn) prevBtn.disabled = p <= 1;
+      if (nextBtn) nextBtn.disabled = p >= total;
+      if (bmBtn) {
+        const bm = pdfBookmarkForPage(p);
+        bmBtn.classList.toggle("is-bookmarked", Boolean(bm));
+        bmBtn.title = bm ? `Remove bookmark on page ${p}` : `Bookmark page ${p} (B)`;
+      }
+      if (zoomLbl) zoomLbl.textContent = `${Math.round(pdfStudio.zoom * 100)}%`;
+      if (progFill) progFill.style.width = `${pct}%`;
+
+      readerBody.querySelectorAll(".pdf-theme-btn[data-pdf-theme]").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-pdf-theme") === pdfStudio.theme);
+      });
+      readerBody.querySelectorAll(".pdf-tone-dot[data-tone]").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-tone") === pdfStudio.paperTone);
+      });
+
+      // Right sidebar Reading & Themes group
+      if (pdfGroupProgressBadge) pdfGroupProgressBadge.textContent = `${pct}%`;
+      if (pdfSidebarPageLabel) {
+        pdfSidebarPageLabel.textContent = `Page ${p} of ${pdfStudio.totalPages || "?"}`;
+      }
+      if (pdfSidebarTimeLabel) {
+        pdfSidebarTimeLabel.textContent = `${formatPdfReadingTime(pdfStudio.readingSeconds + pdfStudio.unsentSeconds)} read`;
+      }
+      if (pdfSidebarProgressFill) pdfSidebarProgressFill.style.width = `${pct}%`;
+      if (pdfJumpPageInput) pdfJumpPageInput.max = String(total);
+      if (pdfAddBmPageNum) pdfAddBmPageNum.textContent = String(p);
+      if (pdfAskAiPageNum) pdfAskAiPageNum.textContent = String(p);
+      if (pdfCoverSoloToggle) pdfCoverSoloToggle.checked = Boolean(pdfStudio.coverSolo);
+
+      if (pdfSidebarThemeGrid) {
+        pdfSidebarThemeGrid.querySelectorAll("[data-pdf-theme]").forEach((btn) => {
+          btn.classList.toggle("active", btn.getAttribute("data-pdf-theme") === pdfStudio.theme);
+        });
+      }
+      if (pdfSidebarToneDots) {
+        pdfSidebarToneDots.querySelectorAll("[data-tone]").forEach((btn) => {
+          btn.classList.toggle("active", btn.getAttribute("data-tone") === pdfStudio.paperTone);
+        });
+      }
+
+      // Sidebar Bookmarks
+      if (pdfGroupBookmarksBadge) {
+        pdfGroupBookmarksBadge.textContent = String(pdfStudio.bookmarks.length);
+      }
+      if (pdfBookmarksList) {
+        pdfBookmarksList.innerHTML = "";
+        if (!pdfStudio.bookmarks.length) {
+          pdfBookmarksList.innerHTML =
+            '<div class="inspector-empty">No bookmarks yet. Click the ribbon or + Bookmark to mark pages.</div>';
+        } else {
+          for (const bm of pdfStudio.bookmarks) {
+            const row = document.createElement("div");
+            row.className = "pdf-bm-item";
+            row.dataset.color = bm.color || "amber";
+            row.innerHTML =
+              `<div class="pdf-item-head">` +
+                `<button type="button" class="pdf-page-chip" data-jump="${bm.page}">p. ${bm.page}</button>` +
+                `<span style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-soft);">${escapeHtml(bm.label || `Page ${bm.page}`)}</span>` +
+                `<button type="button" class="icon-btn" style="width:20px; height:20px; font-size:11px;" data-del-bm="${escapeHtml(bm.id)}" title="Remove bookmark">✕</button>` +
+              `</div>`;
+            row.querySelector("[data-jump]").addEventListener("click", () => setPdfPage(bm.page));
+            row.querySelector("[data-del-bm]").addEventListener("click", async () => {
+              const resp = await fetch(
+                `/api/files/${encodeURIComponent(pdfStudio.fileId)}/pdf/bookmarks/${encodeURIComponent(bm.id)}`,
+                { method: "DELETE" }
+              );
+              if (resp.ok) {
+                pdfStudio.bookmarks = pdfStudio.bookmarks.filter((b) => b.id !== bm.id);
+                refreshPdfChromeAndSidebar();
+                refreshPdfVisibleRibbons();
+                if (pdfStudio.theme === "notebook") renderPdfNotebookPane();
+              }
+            });
+            pdfBookmarksList.append(row);
+          }
+        }
+      }
+
+      refreshPdfSidebarNotes();
+    }
+
+    function refreshPdfSidebarNotes() {
+      const p = pdfStudio.currentPage || 1;
+      if (pdfGroupNotesBadge) pdfGroupNotesBadge.textContent = String(pdfStudio.notes.length);
+      if (pdfNoteFilterTabs) {
+        const pageTab = pdfNoteFilterTabs.querySelector('[data-note-filter="page"]');
+        if (pageTab) pageTab.textContent = `p. ${p} (${pdfNotesForPage(p).length})`;
+        pdfNoteFilterTabs.querySelectorAll("[data-note-filter]").forEach((btn) => {
+          btn.classList.toggle("active", btn.getAttribute("data-note-filter") === pdfStudio.sidebarNoteFilter);
+        });
+      }
+      if (!pdfSidebarNotesList) return;
+      pdfSidebarNotesList.innerHTML = "";
+      let list = pdfStudio.notes;
+      if (pdfStudio.sidebarNoteFilter === "page") {
+        list = list.filter((n) => n.page === p);
+      } else if (pdfStudio.sidebarNoteFilter === "pinned") {
+        list = list.filter((n) => n.pinned);
+      }
+      if (!list.length) {
+        pdfSidebarNotesList.innerHTML = `<div class="inspector-empty">${
+          pdfStudio.sidebarNoteFilter === "page"
+            ? `No notes on page ${p} yet. Jot one above or open Notebook mode.`
+            : "No notes in this view yet."
+        }</div>`;
+        return;
+      }
+      for (const note of list) {
+        const card = document.createElement("div");
+        card.className = "pdf-note-item";
+        card.dataset.color = note.color || "amber";
+        const pgBadge = note.page > 0 ? `p. ${note.page}` : "General";
+        card.innerHTML =
+          `<div class="pdf-item-head">` +
+            `<div style="display:flex; align-items:center; gap:5px;">` +
+              `<button type="button" class="pdf-page-chip" data-jump-note="${note.page}">${pgBadge}</button>` +
+              `<span class="inspector-count">${escapeHtml(note.kind || "note")}</span>` +
+            `</div>` +
+            `<div style="display:flex; gap:2px;">` +
+              `<button type="button" class="icon-btn" style="width:20px; height:20px; font-size:11px; ${note.pinned ? "color:#fbbf24;" : ""}" data-pin-note="${escapeHtml(note.id)}" title="${note.pinned ? "Unpin" : "Pin"}">★</button>` +
+              `<button type="button" class="icon-btn" style="width:20px; height:20px; font-size:11px;" data-del-note="${escapeHtml(note.id)}" title="Delete note">✕</button>` +
+            `</div>` +
+          `</div>` +
+          (note.title ? `<div style="font-size:12px; font-weight:620; color:var(--text);">${escapeHtml(note.title)}</div>` : "") +
+          (note.quote ? `<div style="font-size:11px; font-style:italic; color:var(--muted); border-left:2px solid rgba(167,139,250,0.45); padding-left:6px;">“${escapeHtml(note.quote.slice(0, 140))}${note.quote.length > 140 ? "…" : ""}”</div>` : "") +
+          (note.content ? `<div style="font-size:12px; color:var(--text-soft); white-space:pre-wrap; word-break:break-word;">${escapeHtml(note.content)}</div>` : "");
+        card.querySelector("[data-jump-note]").addEventListener("click", () => {
+          if (note.page > 0) setPdfPage(note.page);
+        });
+        card.querySelector("[data-pin-note]").addEventListener("click", () => togglePinPdfNote(note));
+        card.querySelector("[data-del-note]").addEventListener("click", () => deletePdfNoteById(note.id));
+        pdfSidebarNotesList.append(card);
+      }
+    }
+
+    function renderPdfOutlineSidebar() {
+      if (!pdfOutlineList) return;
+      pdfOutlineList.innerHTML = "";
+      if (pdfGroupOutlineBadge) pdfGroupOutlineBadge.textContent = String(pdfStudio.outline.length);
+      const outlineGroup = readerPdfToolsWrap.querySelector('details[data-pdf-group="outline"]');
+      if (!pdfStudio.outline.length) {
+        pdfOutlineList.innerHTML =
+          '<div class="inspector-empty">No embedded chapter outline in this PDF.</div>';
+        return;
+      }
+      if (outlineGroup && !outlineGroup.dataset.userToggled) {
+        outlineGroup.open = true;
+      }
+      for (const item of pdfStudio.outline) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "inspector-toc-btn";
+        btn.style.paddingLeft = `${8 + (item.level || 0) * 12}px`;
+        btn.style.display = "flex";
+        btn.style.justifyContent = "space-between";
+        btn.style.gap = "6px";
+        btn.innerHTML =
+          `<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(item.title)}</span>` +
+          `<span class="inspector-count">p.${item.page}</span>`;
+        btn.title = `${item.title} (Page ${item.page})`;
+        btn.addEventListener("click", () => setPdfPage(item.page));
+        pdfOutlineList.append(btn);
+      }
+    }
+
+    async function loadPdfPageTextIntoDrawer(page) {
+      if (!pdfPageTextBox) return;
+      pdfPageTextBox.textContent = `Extracting text from page ${page}…`;
+      const txt = await fetchPdfPageTextCached(page);
+      pdfPageTextBox.textContent = txt || `(No extractable text found on page ${page}.)`;
+    }
+
+    function makePdfPageRibbonBtn(page) {
+      const bm = pdfBookmarkForPage(page);
+      const ribbon = document.createElement("button");
+      ribbon.type = "button";
+      ribbon.className = `pdf-corner-ribbon${bm ? " active" : ""}`;
+      ribbon.setAttribute("data-ribbon-page", String(page));
+      if (bm) ribbon.setAttribute("data-color", bm.color);
+      ribbon.title = bm
+        ? `Bookmarked: ${bm.label || `Page ${page}`} (click to remove)`
+        : `Bookmark page ${page}`;
+      ribbon.addEventListener("click", (e) => {
+        e.stopPropagation();
+        togglePdfBookmarkOnPage(page);
+      });
+      return ribbon;
+    }
+
+    function makePdfPageImgWrap(page, { lazy = false, maxWidthPx = 780 } = {}) {
+      const wrap = document.createElement("div");
+      wrap.className = "pdf-page-img-wrap";
+      wrap.style.aspectRatio = `${pdfStudio.aspectRatio} / 1`;
+      if (maxWidthPx) wrap.style.width = `${Math.round(maxWidthPx)}px`;
+
+      const loading = document.createElement("div");
+      loading.className = "pdf-page-loading";
+      loading.textContent = `Page ${page}…`;
+      wrap.append(loading);
+
+      const img = document.createElement("img");
+      img.className = "pdf-page-img";
+      img.alt = `${pdfStudio.title || "PDF"} — Page ${page}`;
+      img.decoding = "async";
+      img.style.opacity = "0";
+      img.addEventListener("load", () => {
+        img.style.opacity = "1";
+        loading.remove();
+      });
+      img.addEventListener("error", () => {
+        loading.textContent = `Could not render page ${page}`;
+      });
+
+      const src = pdfPageImgUrl(pdfStudio.fileId, page, pdfPreferredDpi());
+      if (lazy) {
+        img.dataset.lazySrc = src;
+      } else {
+        img.src = src;
+      }
+      wrap.append(img);
+      return wrap;
+    }
+
+    function renderPdfNotebookPane() {
+      const sheet = readerBody.querySelector("#pdfNotebookSheet");
+      const entriesEl = readerBody.querySelector("#pdfNotebookEntries");
+      const titleEl = readerBody.querySelector("#pdfNotebookTitle");
+      const stickyTabsEl = readerBody.querySelector("#pdfStickyTabs");
+      const saveTargetEl = readerBody.querySelector("#pdfNbSaveTarget");
+      if (!sheet || !entriesEl) return;
+
+      const p = pdfStudio.currentPage || 1;
+      sheet.dataset.nbPaper = pdfStudio.notebookPaper;
+
+      if (titleEl) {
+        titleEl.textContent =
+          pdfStudio.notebookScope === "page"
+            ? `Page ${p} Notebook`
+            : pdfStudio.notebookScope === "general"
+              ? "General Book Notes"
+              : "All Book Notes";
+      }
+      if (saveTargetEl) {
+        saveTargetEl.textContent =
+          pdfStudio.notebookScope === "general" ? "General" : `p. ${p}`;
+      }
+
+      sheet.querySelectorAll(".pdf-nb-tab[data-nb-scope]").forEach((btn) => {
+        const sc = btn.getAttribute("data-nb-scope");
+        btn.classList.toggle("active", sc === pdfStudio.notebookScope);
+        if (sc === "page") btn.textContent = `This Page (${pdfNotesForPage(p).length})`;
+        else if (sc === "all") btn.textContent = `All (${pdfStudio.notes.length})`;
+        else if (sc === "general") {
+          btn.textContent = `General (${pdfStudio.notes.filter((n) => n.page === 0).length})`;
+        }
+      });
+
+      sheet.querySelectorAll(".pdf-nb-paper-btn[data-nb-paper]").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-nb-paper") === pdfStudio.notebookPaper);
+      });
+
+      // Render color-coded physical sticky tabs for bookmarked/annotated pages
+      if (stickyTabsEl) {
+        stickyTabsEl.innerHTML = "";
+        const tabMap = new Map();
+        for (const bm of pdfStudio.bookmarks) {
+          if (!tabMap.has(bm.page)) tabMap.set(bm.page, bm.color || "amber");
+        }
+        for (const n of pdfStudio.notes) {
+          if (n.page > 0 && !tabMap.has(n.page)) tabMap.set(n.page, n.color || "violet");
+        }
+        const sortedPages = Array.from(tabMap.keys()).sort((a, b) => a - b).slice(0, 14);
+        for (const pg of sortedPages) {
+          const tab = document.createElement("button");
+          tab.type = "button";
+          tab.className = `pdf-sticky-tab${pg === p ? " active" : ""}`;
+          tab.dataset.color = tabMap.get(pg);
+          tab.textContent = `p.${pg}`;
+          tab.title = `Flip book & notebook to Page ${pg}`;
+          tab.addEventListener("click", () => {
+            pdfStudio.notebookScope = "page";
+            setPdfPage(pg);
+          });
+          stickyTabsEl.append(tab);
+        }
+      }
+
+      // Render notebook entries synced to current page (or All / General)
+      entriesEl.innerHTML = "";
+      let list = pdfStudio.notes;
+      if (pdfStudio.notebookScope === "page") {
+        list = list.filter((n) => n.page === p);
+      } else if (pdfStudio.notebookScope === "general") {
+        list = list.filter((n) => n.page === 0);
+      }
+
+      if (!list.length) {
+        const empty = document.createElement("div");
+        empty.style.cssText =
+          "padding:18px 8px; font-size:12.5px; color:var(--pdf-nb-muted); font-style:italic;";
+        empty.textContent =
+          pdfStudio.notebookScope === "page"
+            ? `No notes anchored to Page ${p} yet. Write directly below or click “Quote Page” to pull text from Page ${p}.`
+            : "No notes recorded in this section yet.";
+        entriesEl.append(empty);
+        return;
+      }
+
+      for (const note of list) {
+        const card = document.createElement("div");
+        card.className = "pdf-nb-card";
+        card.dataset.color = note.color || "amber";
+        const pgLabel = note.page > 0 ? `Page ${note.page}` : "General";
+        card.innerHTML =
+          `<div class="pdf-nb-card-meta">` +
+            `<div style="display:flex; align-items:center; gap:6px;">` +
+              `<button type="button" class="pdf-page-chip" data-nb-jump="${note.page}">${pgLabel}</button>` +
+              `<span style="text-transform:uppercase; font-size:10px; font-weight:650;">${escapeHtml(note.kind || "note")}</span>` +
+              (note.title ? `<strong style="color:var(--pdf-nb-ink); font-size:12px;">${escapeHtml(note.title)}</strong>` : "") +
+            `</div>` +
+            `<div style="display:flex; gap:4px; align-items:center;">` +
+              `<button type="button" style="font-size:11px; color:${note.pinned ? "#d97706" : "var(--pdf-nb-muted)"};" data-nb-pin="${escapeHtml(note.id)}" title="${note.pinned ? "Unpin" : "Pin"}">★</button>` +
+              `<button type="button" style="font-size:11px; color:var(--pdf-nb-muted);" data-nb-edit="${escapeHtml(note.id)}" title="Edit note">Edit</button>` +
+              `<button type="button" style="font-size:11px; color:var(--pdf-nb-muted);" data-nb-del="${escapeHtml(note.id)}" title="Delete note">✕</button>` +
+            `</div>` +
+          `</div>` +
+          (note.quote ? `<blockquote class="pdf-nb-quote">${escapeHtml(note.quote)}</blockquote>` : "") +
+          (note.content ? `<div class="pdf-nb-body">${escapeHtml(note.content)}</div>` : "");
+
+        card.querySelector("[data-nb-jump]").addEventListener("click", () => {
+          if (note.page > 0) setPdfPage(note.page);
+        });
+        card.querySelector("[data-nb-pin]").addEventListener("click", () => togglePinPdfNote(note));
+        card.querySelector("[data-nb-del]").addEventListener("click", () => deletePdfNoteById(note.id));
+        card.querySelector("[data-nb-edit]").addEventListener("click", () => {
+          pdfStudio.editingNoteId = note.id;
+          const titleInp = readerBody.querySelector("#pdfNbTitleInput");
+          const bodyInp = readerBody.querySelector("#pdfNbBodyInput");
+          const quoteInp = readerBody.querySelector("#pdfNbQuoteInput");
+          const kindSel = readerBody.querySelector("#pdfNbKindSelect");
+          if (titleInp) titleInp.value = note.title || "";
+          if (bodyInp) {
+            bodyInp.value = note.content || "";
+            bodyInp.focus();
+          }
+          if (quoteInp) {
+            quoteInp.value = note.quote || "";
+            quoteInp.hidden = !note.quote;
+          }
+          if (kindSel) kindSel.value = note.kind || "note";
+          pdfStudio.selectedNbColor = note.color || "amber";
+          const saveBtn = readerBody.querySelector("#pdfNbSaveBtn");
+          if (saveBtn) saveBtn.textContent = "Update Note";
+        });
+        entriesEl.append(card);
+      }
+    }
+
+    function renderPdfStage() {
+      const stage = readerBody.querySelector("#pdfStage");
+      if (!stage) return;
+
+      if (pdfStudio.scrollObserver) {
+        pdfStudio.scrollObserver.disconnect();
+        pdfStudio.scrollObserver = null;
+      }
+      if (pdfStudio.lazyObserver) {
+        pdfStudio.lazyObserver.disconnect();
+        pdfStudio.lazyObserver = null;
+      }
+
+      stage.innerHTML = "";
+      const total = pdfStudio.totalPages || 0;
+
+      // Graceful fallback when Poppler pdftoppm is unavailable or PDF has 0 pages
+      if (!pdfStudio.hasRenderer || total === 0) {
+        stage.style.padding = "0";
+        const src = `${pdfStudio.doc.embed_url}#page=${pdfStudio.currentPage || 1}`;
+        stage.innerHTML = `<iframe class="reader-embedded-pdf" src="${escapeHtml(src)}" title="${escapeHtml(pdfStudio.title || "PDF Preview")}"></iframe>`;
+        return;
+      }
+
+      stage.style.padding = "";
+      const stageWidth = Math.max(320, stage.clientWidth - 40);
+
+      // 1. BOOK THEME: Facing 2-page physical open book spread
+      if (pdfStudio.theme === "book") {
+        const [leftPage, rightPage] = getPdfBookSpread(pdfStudio.currentPage);
+        const desk = document.createElement("div");
+        desk.className = "pdf-book-desk";
+
+        const running = document.createElement("div");
+        running.className = "pdf-book-running-bar";
+        const spreadLabel =
+          leftPage && rightPage
+            ? `Pages ${leftPage}–${rightPage} of ${total}`
+            : `Page ${leftPage || rightPage} of ${total}${leftPage === null && rightPage === 1 ? " · Cover" : ""}`;
+        running.innerHTML =
+          `<span>${escapeHtml(pdfStudio.title || "Book")}${pdfStudio.author ? ` · ${escapeHtml(pdfStudio.author)}` : ""}</span>` +
+          `<span>${escapeHtml(spreadLabel)}</span>`;
+        desk.append(running);
+
+        const spreadWrap = document.createElement("div");
+        spreadWrap.className = "pdf-book-spread-wrap";
+        const spread = document.createElement("div");
+        spread.className = "pdf-book-spread";
+
+        const isSolo = !leftPage || !rightPage;
+        const maxLeafW = isSolo
+          ? Math.min(stageWidth * 0.82, 620 * pdfStudio.zoom)
+          : Math.min((stageWidth - 44) / 2, 540 * pdfStudio.zoom);
+
+        const buildLeaf = (pg, sideClass, isPrev, isNext) => {
+          const leaf = document.createElement("div");
+          leaf.className = `pdf-book-leaf ${sideClass}`;
+          leaf.append(makePdfPageRibbonBtn(pg));
+          leaf.append(makePdfPageImgWrap(pg, { lazy: false, maxWidthPx: maxLeafW }));
+
+          const folio = document.createElement("span");
+          folio.className = "pdf-book-folio";
+          folio.textContent = String(pg);
+          leaf.append(folio);
+
+          if (isPrev) {
+            const prevZone = document.createElement("button");
+            prevZone.type = "button";
+            prevZone.className = "pdf-book-turn-zone prev";
+            prevZone.title = "Previous spread (←)";
+            prevZone.disabled = pg <= 1;
+            prevZone.innerHTML =
+              '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"></path></svg>';
+            prevZone.addEventListener("click", () => stepPdfPage(-1));
+            leaf.append(prevZone);
+          }
+          if (isNext) {
+            const nextZone = document.createElement("button");
+            nextZone.type = "button";
+            nextZone.className = "pdf-book-turn-zone next";
+            nextZone.title = "Next spread (→)";
+            nextZone.disabled = pg >= total;
+            nextZone.innerHTML =
+              '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 18 6-6-6-6"></path></svg>';
+            nextZone.addEventListener("click", () => stepPdfPage(1));
+            leaf.append(nextZone);
+          }
+          return leaf;
+        };
+
+        if (leftPage && rightPage) {
+          spread.append(buildLeaf(leftPage, "left-leaf", true, false));
+          const crease = document.createElement("div");
+          crease.className = "pdf-book-spine-crease";
+          spread.append(crease);
+          spread.append(buildLeaf(rightPage, "right-leaf", false, true));
+        } else {
+          const soloPg = leftPage || rightPage || 1;
+          spread.append(buildLeaf(soloPg, "solo-cover", true, true));
+        }
+
+        spreadWrap.append(spread);
+        desk.append(spreadWrap);
+
+        const navFoot = document.createElement("div");
+        navFoot.className = "pdf-book-nav-footer";
+        navFoot.innerHTML =
+          `<button type="button" class="btn-sm" id="pdfBookPrevBtn" ${pdfStudio.currentPage <= 1 ? "disabled" : ""}>← Prev</button>` +
+          `<span>${escapeHtml(spreadLabel)}</span>` +
+          `<button type="button" class="btn-sm" id="pdfBookNextBtn" ${(rightPage || leftPage || 1) >= total ? "disabled" : ""}>Next →</button>`;
+        navFoot.querySelector("#pdfBookPrevBtn").addEventListener("click", () => stepPdfPage(-1));
+        navFoot.querySelector("#pdfBookNextBtn").addEventListener("click", () => stepPdfPage(1));
+        desk.append(navFoot);
+
+        stage.append(desk);
+        const tail = rightPage || leftPage || 1;
+        prefetchPdfPages([tail + 1, tail + 2]);
+        return;
+      }
+
+      // 2. NOTEBOOK THEME: Book Page on left + Smartly Integrated Side Notebook on right!
+      if (pdfStudio.theme === "notebook") {
+        const p = pdfStudio.currentPage || 1;
+        const desk = document.createElement("div");
+        desk.className = "pdf-notebook-desk";
+
+        const bookCol = document.createElement("div");
+        bookCol.className = "pdf-notebook-book-col";
+
+        const bookTop = document.createElement("div");
+        bookTop.className = "pdf-notebook-book-actions";
+        bookTop.innerHTML =
+          `<span><strong>Page ${p}</strong> of ${total}</span>` +
+          `<div style="display:flex; gap:5px;">` +
+            `<button type="button" class="btn-sm" id="pdfNbPrevPg" ${p <= 1 ? "disabled" : ""}>← Prev</button>` +
+            `<button type="button" class="btn-sm" id="pdfNbNextPg" ${p >= total ? "disabled" : ""}>Next →</button>` +
+            `<button type="button" class="btn-sm" id="pdfNbGrabQuoteBtn" title="Pull an excerpt from Page ${p} into your notebook">“ Quote Page</button>` +
+          `</div>`;
+        bookTop.querySelector("#pdfNbPrevPg").addEventListener("click", () => stepPdfPage(-1));
+        bookTop.querySelector("#pdfNbNextPg").addEventListener("click", () => stepPdfPage(1));
+        bookCol.append(bookTop);
+
+        const leaf = document.createElement("div");
+        leaf.className = "pdf-book-leaf solo-cover";
+        leaf.style.maxWidth = "100%";
+        const maxBookW = Math.min(stageWidth * 0.54, 620 * pdfStudio.zoom);
+        leaf.append(makePdfPageRibbonBtn(p));
+        leaf.append(makePdfPageImgWrap(p, { lazy: false, maxWidthPx: maxBookW }));
+        bookCol.append(leaf);
+
+        // Spiral / Stitched Notebook Binding
+        const binding = document.createElement("div");
+        binding.className = "pdf-notebook-binding";
+        binding.setAttribute("aria-hidden", "true");
+        for (let i = 0; i < 11; i++) {
+          const ring = document.createElement("span");
+          ring.className = "pdf-binding-ring";
+          binding.append(ring);
+        }
+
+        // Right Integrated Notebook Sheet + Sticky Page Tabs
+        const nbWrap = document.createElement("div");
+        nbWrap.className = "pdf-notebook-sheet-wrap";
+
+        const sheet = document.createElement("div");
+        sheet.id = "pdfNotebookSheet";
+        sheet.className = "pdf-notebook-sheet";
+        sheet.dataset.nbPaper = pdfStudio.notebookPaper;
+        sheet.innerHTML =
+          `<div class="pdf-notebook-head">` +
+            `<div class="pdf-notebook-title">` +
+              `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>` +
+              `<span id="pdfNotebookTitle">Page ${p} Notebook</span>` +
+            `</div>` +
+            `<div class="pdf-nb-paper-pills" role="group" aria-label="Notebook paper style">` +
+              `<button type="button" class="pdf-nb-paper-btn" data-nb-paper="lined">Lined</button>` +
+              `<button type="button" class="pdf-nb-paper-btn" data-nb-paper="dot">Dot</button>` +
+              `<button type="button" class="pdf-nb-paper-btn" data-nb-paper="grid">Grid</button>` +
+              `<button type="button" class="pdf-nb-paper-btn" data-nb-paper="blank">Blank</button>` +
+            `</div>` +
+            `<div class="pdf-notebook-scope-tabs" role="tablist">` +
+              `<button type="button" class="pdf-nb-tab" data-nb-scope="page">This Page</button>` +
+              `<button type="button" class="pdf-nb-tab" data-nb-scope="all">All</button>` +
+              `<button type="button" class="pdf-nb-tab" data-nb-scope="general">General</button>` +
+            `</div>` +
+          `</div>` +
+          `<div id="pdfNotebookEntries" class="pdf-notebook-entries"></div>` +
+          `<div class="pdf-notebook-composer">` +
+            `<input id="pdfNbTitleInput" class="pdf-nb-input" type="text" placeholder="Heading or concept (optional)…">` +
+            `<textarea id="pdfNbQuoteInput" class="pdf-nb-textarea" rows="2" placeholder="Quoted passage from page…" hidden></textarea>` +
+            `<textarea id="pdfNbBodyInput" class="pdf-nb-textarea" rows="3" placeholder="Write notes linked to Page ${p}… (Ctrl+Enter to save)"></textarea>` +
+            `<div class="pdf-nb-composer-row">` +
+              `<div style="display:flex; align-items:center; gap:6px;">` +
+                `<select id="pdfNbKindSelect" class="pdf-mini-select" style="width:auto;" aria-label="Entry kind">` +
+                  `<option value="note">Note</option>` +
+                  `<option value="highlight">Highlight</option>` +
+                  `<option value="question">Question</option>` +
+                  `<option value="summary">Summary</option>` +
+                `</select>` +
+                `<div id="pdfNbColorDots" class="pdf-color-dots">` +
+                  `<button type="button" class="pdf-color-dot active" data-color="amber" title="Amber"></button>` +
+                  `<button type="button" class="pdf-color-dot" data-color="rose" title="Rose"></button>` +
+                  `<button type="button" class="pdf-color-dot" data-color="emerald" title="Emerald"></button>` +
+                  `<button type="button" class="pdf-color-dot" data-color="violet" title="Violet"></button>` +
+                  `<button type="button" class="pdf-color-dot" data-color="sky" title="Sky"></button>` +
+                `</div>` +
+              `</div>` +
+              `<button id="pdfNbSaveBtn" type="button" class="btn-sm primary">Save to <span id="pdfNbSaveTarget">p. ${p}</span></button>` +
+            `</div>` +
+          `</div>`;
+
+        const stickyTabs = document.createElement("div");
+        stickyTabs.id = "pdfStickyTabs";
+        stickyTabs.className = "pdf-sticky-tabs";
+
+        nbWrap.append(sheet, stickyTabs);
+        desk.append(bookCol, binding, nbWrap);
+        stage.append(desk);
+
+        // Wire Notebook controls
+        sheet.querySelectorAll("[data-nb-scope]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            pdfStudio.notebookScope = btn.getAttribute("data-nb-scope") || "page";
+            renderPdfNotebookPane();
+          });
+        });
+        sheet.querySelectorAll("[data-nb-paper]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            pdfStudio.notebookPaper = btn.getAttribute("data-nb-paper") || "lined";
+            renderPdfNotebookPane();
+            schedulePdfStateSave();
+          });
+        });
+        sheet.querySelectorAll("#pdfNbColorDots .pdf-color-dot").forEach((dot) => {
+          dot.classList.toggle("active", dot.getAttribute("data-color") === pdfStudio.selectedNbColor);
+          dot.addEventListener("click", () => {
+            pdfStudio.selectedNbColor = dot.getAttribute("data-color") || "amber";
+            sheet.querySelectorAll("#pdfNbColorDots .pdf-color-dot").forEach((d) => {
+              d.classList.toggle("active", d === dot);
+            });
+          });
+        });
+
+        const submitNotebookNote = async () => {
+          const titleInp = sheet.querySelector("#pdfNbTitleInput");
+          const bodyInp = sheet.querySelector("#pdfNbBodyInput");
+          const quoteInp = sheet.querySelector("#pdfNbQuoteInput");
+          const kindSel = sheet.querySelector("#pdfNbKindSelect");
+          const targetPage = pdfStudio.notebookScope === "general" ? 0 : (pdfStudio.currentPage || 1);
+          const saved = await createOrUpdatePdfNote({
+            noteId: pdfStudio.editingNoteId,
+            page: targetPage,
+            title: titleInp ? titleInp.value : "",
+            content: bodyInp ? bodyInp.value : "",
+            quote: quoteInp ? quoteInp.value : "",
+            color: pdfStudio.selectedNbColor || "amber",
+            kind: kindSel ? kindSel.value : "note",
+          });
+          if (saved) {
+            pdfStudio.editingNoteId = null;
+            if (titleInp) titleInp.value = "";
+            if (bodyInp) bodyInp.value = "";
+            if (quoteInp) {
+              quoteInp.value = "";
+              quoteInp.hidden = true;
+            }
+            const saveBtn = sheet.querySelector("#pdfNbSaveBtn");
+            if (saveBtn) {
+              saveBtn.innerHTML = `Save to <span id="pdfNbSaveTarget">${targetPage ? `p. ${targetPage}` : "General"}</span>`;
+            }
+          }
+        };
+
+        sheet.querySelector("#pdfNbSaveBtn").addEventListener("click", submitNotebookNote);
+        sheet.querySelector("#pdfNbBodyInput").addEventListener("keydown", (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+            e.preventDefault();
+            submitNotebookNote();
+          }
+        });
+
+        bookTop.querySelector("#pdfNbGrabQuoteBtn").addEventListener("click", async () => {
+          const txt = await fetchPdfPageTextCached(pdfStudio.currentPage || 1);
+          const quoteInp = sheet.querySelector("#pdfNbQuoteInput");
+          if (quoteInp) {
+            const snippet = (txt || "").replace(/\s+/g, " ").trim().slice(0, 320);
+            quoteInp.value = snippet || `(Page ${pdfStudio.currentPage} quote)`;
+            quoteInp.hidden = false;
+            quoteInp.focus();
+            quoteInp.select();
+          }
+        });
+
+        if (pdfStudio.pendingQuoteText) {
+          const quoteInp = sheet.querySelector("#pdfNbQuoteInput");
+          if (quoteInp) {
+            quoteInp.value = pdfStudio.pendingQuoteText;
+            quoteInp.hidden = false;
+          }
+          pdfStudio.pendingQuoteText = "";
+        }
+
+        renderPdfNotebookPane();
+        prefetchPdfPages([p + 1, p + 2]);
+        return;
+      }
+
+      // 3. FOCUS THEME: Single centered page
+      if (pdfStudio.theme === "focus") {
+        const p = pdfStudio.currentPage || 1;
+        const desk = document.createElement("div");
+        desk.className = "pdf-book-desk";
+        const maxW = Math.min(stageWidth * 0.9, 760 * pdfStudio.zoom);
+        const card = document.createElement("div");
+        card.className = "pdf-page-card";
+        card.append(makePdfPageRibbonBtn(p));
+        card.append(makePdfPageImgWrap(p, { lazy: false, maxWidthPx: maxW }));
+        desk.append(card);
+
+        const navFoot = document.createElement("div");
+        navFoot.className = "pdf-book-nav-footer";
+        navFoot.innerHTML =
+          `<button type="button" class="btn-sm" id="pdfFocusPrev" ${p <= 1 ? "disabled" : ""}>← Prev</button>` +
+          `<span>Page ${p} of ${total}</span>` +
+          `<button type="button" class="btn-sm" id="pdfFocusNext" ${p >= total ? "disabled" : ""}>Next →</button>`;
+        navFoot.querySelector("#pdfFocusPrev").addEventListener("click", () => stepPdfPage(-1));
+        navFoot.querySelector("#pdfFocusNext").addEventListener("click", () => stepPdfPage(1));
+        desk.append(navFoot);
+        stage.append(desk);
+        prefetchPdfPages([p + 1]);
+        return;
+      }
+
+      // 4. SCROLL THEME: Continuous lazy-loaded multi-page stream with live page tracking
+      const stack = document.createElement("div");
+      stack.className = "pdf-scroll-stack";
+      const pageWidth = Math.min(stageWidth * 0.94, 780 * pdfStudio.zoom);
+
+      pdfStudio.lazyObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const img = entry.target.querySelector("img[data-lazy-src]");
+            if (img && img.dataset.lazySrc) {
+              img.src = img.dataset.lazySrc;
+              delete img.dataset.lazySrc;
+            }
+          }
+        },
+        { root: stage, rootMargin: "700px 0px" }
+      );
+
+      pdfStudio.scrollObserver = new IntersectionObserver(
+        (entries) => {
+          let bestPage = null;
+          let bestRatio = 0;
+          for (const entry of entries) {
+            if (entry.isIntersecting && entry.intersectionRatio >= bestRatio) {
+              bestRatio = entry.intersectionRatio;
+              bestPage = Number(entry.target.getAttribute("data-pdf-page"));
+            }
+          }
+          if (bestPage && bestPage !== pdfStudio.currentPage) {
+            setPdfPage(bestPage, { fromScroll: true, save: true });
+          }
+        },
+        { root: stage, threshold: [0.35, 0.65] }
+      );
+
+      for (let pg = 1; pg <= total; pg++) {
+        const card = document.createElement("div");
+        card.className = "pdf-page-card";
+        card.setAttribute("data-pdf-page", String(pg));
+        const head = document.createElement("div");
+        head.className = "pdf-page-card-head";
+        const noteCount = pdfNotesForPage(pg).length;
+        head.innerHTML =
+          `<span>Page ${pg} of ${total}</span>` +
+          `<div style="display:flex; gap:6px; align-items:center;">` +
+            (noteCount ? `<button type="button" class="pdf-page-chip" data-open-nb-pg="${pg}">${noteCount} note${noteCount === 1 ? "" : "s"}</button>` : "") +
+            `<button type="button" style="font-size:11px; color:var(--muted);" data-bm-pg="${pg}">${pdfBookmarkForPage(pg) ? "★ Bookmarked" : "☆ Bookmark"}</button>` +
+          `</div>`;
+        head.querySelector("[data-bm-pg]").addEventListener("click", () => togglePdfBookmarkOnPage(pg));
+        const openNbBtn = head.querySelector("[data-open-nb-pg]");
+        if (openNbBtn) {
+          openNbBtn.addEventListener("click", () => {
+            pdfStudio.currentPage = pg;
+            setPdfTheme("notebook");
+          });
+        }
+        card.append(head);
+        card.append(makePdfPageRibbonBtn(pg));
+        card.append(
+          makePdfPageImgWrap(pg, {
+            lazy: Math.abs(pg - pdfStudio.currentPage) > 2,
+            maxWidthPx: pageWidth,
+          })
+        );
+        stack.append(card);
+        pdfStudio.lazyObserver.observe(card);
+        pdfStudio.scrollObserver.observe(card);
+      }
+
+      stage.append(stack);
+
+      // Jump immediately to last-read page on initial render
+      if (pdfStudio.currentPage > 1) {
+        requestAnimationFrame(() => {
+          const targetCard = stack.querySelector(`.pdf-page-card[data-pdf-page="${pdfStudio.currentPage}"]`);
+          if (targetCard) targetCard.scrollIntoView({ behavior: "auto", block: "start" });
+        });
+      }
+    }
+
+    async function mountPdfBookStudio(doc) {
+      const seq = ++pdfStudio.loadSeq;
+      if (pdfStudio.fileId && pdfStudio.fileId !== doc.file_id) {
+        schedulePdfStateSave({ immediate: true });
+      }
+      pdfStudio.fileId = doc.file_id || null;
+      pdfStudio.doc = doc;
+      pdfStudio.title = doc.title || "PDF Document";
+      pdfStudio.author = "";
+      pdfStudio.totalPages = 0;
+      pdfStudio.outline = [];
+      pdfStudio.bookmarks = [];
+      pdfStudio.notes = [];
+      pdfStudio.resumedFromPage = 0;
+      pdfStudio.pageTextCache.clear();
+      pdfStudio.editingNoteId = null;
+
+      readerPane.classList.add("is-pdf-view");
+      if (readerMdInspectorWrap) readerMdInspectorWrap.hidden = true;
+      if (readerPdfToolsWrap) readerPdfToolsWrap.hidden = false;
+      restorePdfToolGroupStates();
+      syncReaderRailsAndFullscreen();
+
+      // Hydrate instant local cache before network response arrives
+      const localCached = pdfStudio.fileId ? loadPdfLocalCache()[pdfStudio.fileId] : null;
+      pdfStudio.currentPage = Math.max(1, Number((localCached && localCached.last_page) || 1));
+      pdfStudio.zoom = Number((localCached && localCached.zoom) || 1.0);
+      pdfStudio.theme = (localCached && localCached.theme) || "scroll";
+      pdfStudio.paperTone = (localCached && localCached.paper_tone) || "original";
+      pdfStudio.notebookPaper = (localCached && localCached.notebook_paper) || "lined";
+      pdfStudio.coverSolo = localCached && typeof localCached.cover_solo === "boolean" ? localCached.cover_solo : true;
+
+      readerBody.contentEditable = "false";
+      readerBody.className = "";
+      readerBody.innerHTML =
+        `<div id="pdfStudioRoot" class="pdf-studio-root" data-pdf-theme="${escapeHtml(pdfStudio.theme)}" data-paper-tone="${escapeHtml(pdfStudio.paperTone)}">` +
+          `<div class="pdf-bar">` +
+            `<div class="pdf-bar-group">` +
+              `<button id="pdfBarPrevBtn" class="icon-btn" type="button" title="Previous page (←)">` +
+                `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"></path></svg>` +
+              `</button>` +
+              `<div class="pdf-page-pill">` +
+                `<input id="pdfBarPageInput" class="pdf-page-input" type="number" min="1" value="${pdfStudio.currentPage}" aria-label="Current page">` +
+                `<span id="pdfBarTotalPages">/ …</span>` +
+              `</div>` +
+              `<button id="pdfBarNextBtn" class="icon-btn" type="button" title="Next page (→)">` +
+                `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"></path></svg>` +
+              `</button>` +
+              `<button id="pdfBarBookmarkBtn" class="icon-btn pdf-bookmark-toggle" type="button" title="Bookmark this page (B)">` +
+                `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"></path></svg>` +
+              `</button>` +
+              `<span id="pdfResumePill" class="pdf-resume-pill" hidden></span>` +
+            `</div>` +
+            `<div class="pdf-bar-group">` +
+              `<div class="pdf-theme-switcher" role="group" aria-label="PDF Reading Theme">` +
+                `<button type="button" class="pdf-theme-btn" data-pdf-theme="scroll" title="Continuous vertical page scroll">▭ Scroll</button>` +
+                `<button type="button" class="pdf-theme-btn" data-pdf-theme="book" title="Open 2-page physical Book spread">▯▯ Book</button>` +
+                `<button type="button" class="pdf-theme-btn" data-pdf-theme="notebook" title="Book page with smartly synced Side Notebook">▯≡ Notebook</button>` +
+                `<button type="button" class="pdf-theme-btn" data-pdf-theme="focus" title="Single focused page">▢ Focus</button>` +
+              `</div>` +
+              `<div class="pdf-tone-strip" role="group" aria-label="Paper lighting theme">` +
+                `<button type="button" class="pdf-tone-dot" data-tone="original" title="Original White Paper"></button>` +
+                `<button type="button" class="pdf-tone-dot" data-tone="warm" title="Warm Book Ivory"></button>` +
+                `<button type="button" class="pdf-tone-dot" data-tone="parchment" title="Classic Parchment"></button>` +
+                `<button type="button" class="pdf-tone-dot" data-tone="dark" title="Dark Ink Night Mode"></button>` +
+                `<button type="button" class="pdf-tone-dot" data-tone="midnight" title="Midnight Low-Glare"></button>` +
+              `</div>` +
+            `</div>` +
+            `<div class="pdf-bar-group">` +
+              `<button id="pdfBarZoomOutBtn" class="icon-btn" type="button" title="Zoom out">−</button>` +
+              `<span id="pdfBarZoomLabel" class="pdf-zoom-label">100%</span>` +
+              `<button id="pdfBarZoomInBtn" class="icon-btn" type="button" title="Zoom in">+</button>` +
+              `<button id="pdfBarAskBtn" class="btn-sm" type="button" title="Ask AI about current page">Ask AI</button>` +
+              `<button id="pdfBarToolsBtn" class="btn-sm primary" type="button" title="Expand or collapse PDF Tools right sidebar">Tools</button>` +
+            `</div>` +
+          `</div>` +
+          `<div class="pdf-progress-line"><div id="pdfProgressLineFill" class="pdf-progress-line-fill"></div></div>` +
+          `<div id="pdfStage" class="pdf-stage"><div class="reader-state-box"><strong>Opening PDF Book Studio…</strong></div></div>` +
+        `</div>`;
+
+      // Wire top bar interactions
+      readerBody.querySelector("#pdfBarPrevBtn").addEventListener("click", () => stepPdfPage(-1));
+      readerBody.querySelector("#pdfBarNextBtn").addEventListener("click", () => stepPdfPage(1));
+      const barPageInput = readerBody.querySelector("#pdfBarPageInput");
+      barPageInput.addEventListener("change", () => setPdfPage(Number(barPageInput.value) || 1));
+      barPageInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          setPdfPage(Number(barPageInput.value) || 1);
+          barPageInput.blur();
+        }
+      });
+      readerBody.querySelector("#pdfBarBookmarkBtn").addEventListener("click", () => {
+        togglePdfBookmarkOnPage(pdfStudio.currentPage || 1);
+      });
+      readerBody.querySelectorAll(".pdf-theme-btn[data-pdf-theme]").forEach((btn) => {
+        btn.addEventListener("click", () => setPdfTheme(btn.getAttribute("data-pdf-theme")));
+      });
+      readerBody.querySelectorAll(".pdf-tone-dot[data-tone]").forEach((btn) => {
+        btn.addEventListener("click", () => setPdfPaperTone(btn.getAttribute("data-tone")));
+      });
+      readerBody.querySelector("#pdfBarZoomOutBtn").addEventListener("click", () => setPdfZoom(pdfStudio.zoom - 0.15));
+      readerBody.querySelector("#pdfBarZoomInBtn").addEventListener("click", () => setPdfZoom(pdfStudio.zoom + 0.15));
+      readerBody.querySelector("#pdfBarAskBtn").addEventListener("click", askAiAboutCurrentPdfPage);
+      readerBody.querySelector("#pdfBarToolsBtn").addEventListener("click", () => {
+        readerInspectorOpen = !readerInspectorOpen;
+        syncReaderRailsAndFullscreen();
+      });
+
+      // Active reading session timer (ticks every 15s while visible)
+      if (pdfStudio.tickTimer) clearInterval(pdfStudio.tickTimer);
+      pdfStudio.tickTimer = setInterval(() => {
+        if (!pdfStudio.fileId || document.hidden || readerPane.hidden) return;
+        pdfStudio.unsentSeconds += 15;
+        if (pdfSidebarTimeLabel) {
+          pdfSidebarTimeLabel.textContent = `${formatPdfReadingTime(pdfStudio.readingSeconds + pdfStudio.unsentSeconds)} read`;
+        }
+        if (pdfStudio.unsentSeconds >= 30) {
+          schedulePdfStateSave();
+        }
+      }, 15000);
+
+      if (!pdfStudio.fileId) {
+        pdfStudio.hasRenderer = false;
+        renderPdfStage();
+        refreshPdfChromeAndSidebar();
+        return;
+      }
+
+      try {
+        const resp = await fetch(`/api/files/${encodeURIComponent(pdfStudio.fileId)}/pdf/info`);
+        if (seq !== pdfStudio.loadSeq) return;
+        if (resp.ok) {
+          const info = await resp.json();
+          pdfStudio.title = info.title || doc.title || info.filename;
+          pdfStudio.author = info.author || "";
+          pdfStudio.totalPages = Number(info.total_pages || 0);
+          pdfStudio.aspectRatio = Number(info.page_aspect_ratio || 0.7727);
+          pdfStudio.hasRenderer = Boolean(info.has_renderer);
+          pdfStudio.outline = Array.isArray(info.outline) ? info.outline : [];
+          pdfStudio.bookmarks = Array.isArray(info.bookmarks) ? info.bookmarks : [];
+          pdfStudio.notes = Array.isArray(info.notes) ? info.notes : [];
+          if (info.state) {
+            pdfStudio.currentPage = Math.max(
+              1,
+              Math.min(Number(info.state.last_page || 1), Math.max(1, pdfStudio.totalPages || 1))
+            );
+            pdfStudio.zoom = Number(info.state.zoom || 1.0);
+            pdfStudio.theme = info.state.theme || "scroll";
+            pdfStudio.paperTone = info.state.paper_tone || "original";
+            pdfStudio.notebookPaper = info.state.notebook_paper || "lined";
+            pdfStudio.coverSolo = Boolean(info.state.cover_solo);
+            pdfStudio.readingSeconds = Number(info.state.reading_seconds || 0);
+            if (pdfStudio.currentPage > 1) {
+              pdfStudio.resumedFromPage = pdfStudio.currentPage;
+            }
+          }
+          const root = readerBody.querySelector("#pdfStudioRoot");
+          if (root) {
+            root.dataset.pdfTheme = pdfStudio.theme;
+            root.dataset.paperTone = pdfStudio.paperTone;
+          }
+          const resumePill = readerBody.querySelector("#pdfResumePill");
+          if (resumePill && pdfStudio.resumedFromPage > 1) {
+            resumePill.innerHTML =
+              `Resumed p. ${pdfStudio.resumedFromPage} <button type="button" id="pdfResumeStartBtn">p. 1</button>`;
+            resumePill.hidden = false;
+            resumePill.querySelector("#pdfResumeStartBtn").addEventListener("click", () => {
+              resumePill.hidden = true;
+              setPdfPage(1);
+            });
+            setTimeout(() => {
+              if (resumePill && resumePill.isConnected) resumePill.hidden = true;
+            }, 6500);
+          }
+        }
+      } catch (_) {}
+
+      if (seq !== pdfStudio.loadSeq) return;
+      renderPdfOutlineSidebar();
+      renderPdfStage();
+      refreshPdfChromeAndSidebar();
+    }
+
+    // Wire static right-sidebar PDF Tool group interactions once
+    if (readerPdfToolsWrap) {
+      readerPdfToolsWrap.querySelectorAll("details.pdf-tool-group").forEach((el) => {
+        el.addEventListener("toggle", () => {
+          el.dataset.userToggled = "1";
+          persistPdfToolGroupStates();
+        });
+      });
+    }
+    if (pdfToolsToggleAllBtn) {
+      pdfToolsToggleAllBtn.addEventListener("click", () => {
+        const groups = Array.from(readerPdfToolsWrap.querySelectorAll("details.pdf-tool-group"));
+        const anyOpen = groups.some((g) => g.open);
+        groups.forEach((g) => {
+          g.open = !anyOpen;
+          g.dataset.userToggled = "1";
+        });
+        persistPdfToolGroupStates();
+      });
+    }
+    if (readerSidePdfToolsBtn) {
+      readerSidePdfToolsBtn.addEventListener("click", () => {
+        readerInspectorOpen = !readerInspectorOpen;
+        syncReaderRailsAndFullscreen();
+      });
+    }
+    if (pdfJumpPageBtn && pdfJumpPageInput) {
+      const doJump = () => {
+        const val = Number(pdfJumpPageInput.value);
+        if (val >= 1) {
+          setPdfPage(val);
+          pdfJumpPageInput.value = "";
+        }
+      };
+      pdfJumpPageBtn.addEventListener("click", doJump);
+      pdfJumpPageInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          doJump();
+        }
+      });
+    }
+    if (pdfSidebarThemeGrid) {
+      pdfSidebarThemeGrid.querySelectorAll("[data-pdf-theme]").forEach((btn) => {
+        btn.addEventListener("click", () => setPdfTheme(btn.getAttribute("data-pdf-theme")));
+      });
+    }
+    if (pdfSidebarToneDots) {
+      pdfSidebarToneDots.querySelectorAll("[data-tone]").forEach((btn) => {
+        btn.addEventListener("click", () => setPdfPaperTone(btn.getAttribute("data-tone")));
+      });
+    }
+    if (pdfCoverSoloToggle) {
+      pdfCoverSoloToggle.addEventListener("change", () => {
+        pdfStudio.coverSolo = Boolean(pdfCoverSoloToggle.checked);
+        if (pdfStudio.theme === "book") renderPdfStage();
+        schedulePdfStateSave();
+      });
+    }
+    if (pdfBookmarkColorDots) {
+      pdfBookmarkColorDots.querySelectorAll(".pdf-color-dot").forEach((dot) => {
+        dot.addEventListener("click", () => {
+          pdfStudio.selectedBmColor = dot.getAttribute("data-color") || "amber";
+          pdfBookmarkColorDots.querySelectorAll(".pdf-color-dot").forEach((d) => {
+            d.classList.toggle("active", d === dot);
+          });
+        });
+      });
+    }
+    if (pdfAddBookmarkBtn) {
+      pdfAddBookmarkBtn.addEventListener("click", async () => {
+        const lbl = (pdfBookmarkLabelInput && pdfBookmarkLabelInput.value.trim()) || "";
+        await togglePdfBookmarkOnPage(
+          pdfStudio.currentPage || 1,
+          lbl || `Page ${pdfStudio.currentPage || 1}`,
+          pdfStudio.selectedBmColor
+        );
+        if (pdfBookmarkLabelInput) pdfBookmarkLabelInput.value = "";
+      });
+    }
+    if (pdfNoteFilterTabs) {
+      pdfNoteFilterTabs.querySelectorAll("[data-note-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          pdfStudio.sidebarNoteFilter = btn.getAttribute("data-note-filter") || "page";
+          refreshPdfSidebarNotes();
+        });
+      });
+    }
+    if (pdfQuickNoteSaveBtn && pdfQuickNoteInput) {
+      const saveQuickNote = async () => {
+        const txt = pdfQuickNoteInput.value.trim();
+        if (!txt) return;
+        const saved = await createOrUpdatePdfNote({
+          page: pdfStudio.currentPage || 1,
+          content: txt,
+          kind: (pdfQuickNoteKind && pdfQuickNoteKind.value) || "note",
+          color: pdfStudio.selectedBmColor || "amber",
+        });
+        if (saved) pdfQuickNoteInput.value = "";
+      };
+      pdfQuickNoteSaveBtn.addEventListener("click", saveQuickNote);
+      pdfQuickNoteInput.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+          e.preventDefault();
+          saveQuickNote();
+        }
+      });
+    }
+    if (pdfOpenNotebookModeBtn) {
+      pdfOpenNotebookModeBtn.addEventListener("click", () => setPdfTheme("notebook"));
+    }
+    if (pdfSearchBookBtn && pdfSearchBookInput) {
+      const runBookSearch = async () => {
+        if (!pdfStudio.fileId) return;
+        const q = pdfSearchBookInput.value.trim();
+        if (!q) {
+          pdfSearchResultsList.hidden = true;
+          pdfSearchResultsList.innerHTML = "";
+          return;
+        }
+        pdfSearchResultsList.hidden = false;
+        pdfSearchResultsList.innerHTML = '<div class="inspector-empty">Searching book…</div>';
+        try {
+          const resp = await fetch(
+            `/api/files/${encodeURIComponent(pdfStudio.fileId)}/pdf/search?q=${encodeURIComponent(q)}`
+          );
+          if (!resp.ok) {
+            pdfSearchResultsList.innerHTML = '<div class="inspector-empty">Search failed.</div>';
+            return;
+          }
+          const data = await resp.json();
+          pdfSearchResultsList.innerHTML = "";
+          if (!data.matches || !data.matches.length) {
+            pdfSearchResultsList.innerHTML = `<div class="inspector-empty">No matches for “${escapeHtml(q)}”.</div>`;
+            return;
+          }
+          for (const hit of data.matches) {
+            const item = document.createElement("button");
+            item.type = "button";
+            item.className = "pdf-search-hit";
+            item.style.textAlign = "left";
+            item.innerHTML =
+              `<div class="pdf-item-head">` +
+                `<span class="pdf-page-chip">p. ${hit.page}</span>` +
+                `<span class="inspector-count">${hit.count} hit${hit.count === 1 ? "" : "s"}</span>` +
+              `</div>` +
+              `<div style="font-size:11.5px; color:var(--text-soft);">${escapeHtml(hit.snippet)}</div>`;
+            item.addEventListener("click", () => setPdfPage(hit.page));
+            pdfSearchResultsList.append(item);
+          }
+        } catch (_) {
+          pdfSearchResultsList.innerHTML = '<div class="inspector-empty">Search error.</div>';
+        }
+      };
+      pdfSearchBookBtn.addEventListener("click", runBookSearch);
+      pdfSearchBookInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          runBookSearch();
+        }
+      });
+    }
+    if (pdfAskAiPageBtn) {
+      pdfAskAiPageBtn.addEventListener("click", askAiAboutCurrentPdfPage);
+    }
+    if (pdfInspectPageTextBtn && pdfPageTextDrawer) {
+      pdfInspectPageTextBtn.addEventListener("click", () => {
+        pdfPageTextDrawer.hidden = !pdfPageTextDrawer.hidden;
+        if (!pdfPageTextDrawer.hidden) {
+          loadPdfPageTextIntoDrawer(pdfStudio.currentPage || 1);
+        }
+      });
+    }
+    if (pdfCopyPageTextBtn && pdfPageTextBox) {
+      pdfCopyPageTextBtn.addEventListener("click", async () => {
+        const txt = pdfPageTextBox.textContent || "";
+        if (!txt) return;
+        try {
+          await navigator.clipboard.writeText(txt);
+          pdfCopyPageTextBtn.textContent = "Copied!";
+          setTimeout(() => { pdfCopyPageTextBtn.textContent = "Copy Text"; }, 1200);
+        } catch (_) {}
+      });
+    }
+    if (pdfQuotePageTextBtn && pdfPageTextBox) {
+      pdfQuotePageTextBtn.addEventListener("click", () => {
+        const sel = (window.getSelection && window.getSelection().toString().trim()) || "";
+        const excerpt = sel || (pdfPageTextBox.textContent || "").replace(/\s+/g, " ").trim().slice(0, 320);
+        if (!excerpt) return;
+        pdfStudio.pendingQuoteText = excerpt;
+        setPdfTheme("notebook");
+      });
+    }
+    if (pdfExportNotesBtn) {
+      pdfExportNotesBtn.addEventListener("click", async () => {
+        if (!pdfStudio.fileId) return;
+        const orig = pdfExportNotesBtn.textContent;
+        pdfExportNotesBtn.disabled = true;
+        pdfExportNotesBtn.textContent = "Exporting…";
+        try {
+          const resp = await fetch(
+            `/api/files/${encodeURIComponent(pdfStudio.fileId)}/pdf/export-notes`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ save_to_files: true }),
+            }
+          );
+          if (resp.ok) {
+            const data = await resp.json();
+            await loadFilesList();
+            pdfExportNotesBtn.textContent = "Saved! Opening…";
+            setTimeout(() => {
+              pdfExportNotesBtn.textContent = orig;
+              pdfExportNotesBtn.disabled = false;
+            }, 1400);
+            if (data.markdown) {
+              openLocalStudioMarkdownDoc(data.markdown, {
+                filename: data.filename || "study_notes.md",
+                fileId: data.file ? data.file.id : null,
+                domain: "files",
+              });
+            }
+            return;
+          }
+        } catch (_) {}
+        pdfExportNotesBtn.textContent = orig;
+        pdfExportNotesBtn.disabled = false;
+      });
+    }
+
     function renderReaderBodyOnly() {
       if (!readerCurrentDoc) return;
+      const isPdf = readerCurrentDoc.embed_kind === "pdf" && Boolean(readerCurrentDoc.embed_url);
       const isEmbed =
         (readerCurrentDoc.embed_kind === "pdf" || readerCurrentDoc.embed_kind === "image") &&
         Boolean(readerCurrentDoc.embed_url);
       readerPane.classList.toggle("is-embed-view", isEmbed);
 
-      if (readerCurrentDoc.embed_kind === "pdf" && readerCurrentDoc.embed_url) {
+      if (isPdf) {
         readerHeroCallout.hidden = true;
         readerTemplateHeader.hidden = true;
         readerTemplateColophon.hidden = true;
-        readerBody.contentEditable = "false";
-        readerBody.className = "";
-        readerBody.innerHTML = `<iframe class="reader-embedded-pdf" src="${escapeHtml(readerCurrentDoc.embed_url)}" title="${escapeHtml(readerCurrentDoc.title || "PDF Preview")}"></iframe>`;
+        mountPdfBookStudio(readerCurrentDoc);
         return;
+      }
+      if (pdfStudio.fileId || readerPane.classList.contains("is-pdf-view")) {
+        cleanupPdfStudio();
       }
       if (readerCurrentDoc.embed_kind === "image" && readerCurrentDoc.embed_url) {
         readerHeroCallout.hidden = true;
@@ -12275,6 +15256,9 @@
     });
 
     function closeReaderCompletely() {
+      if (pdfStudio.fileId || readerPane.classList.contains("is-pdf-view")) {
+        cleanupPdfStudio();
+      }
       setReaderFullPage(false);
       readerPane.hidden = true;
     }
@@ -14781,6 +17765,15 @@ Start writing your Markdown document here. Switch templates above to preview it 
         kindTag.className = f.kind === "export" ? "tag accent" : "tag ok";
         kindTag.textContent = f.kind === "export" ? "Export" : "Upload";
         title.append(badge, nm, kindTag);
+        if ((f.file_format === "pdf" || (f.filename || "").toLowerCase().endsWith(".pdf")) && f.last_page && f.total_pages) {
+          const pct = Math.min(100, Math.round((f.last_page / f.total_pages) * 100));
+          const progTag = document.createElement("span");
+          progTag.className = "tag";
+          progTag.style.fontFamily = "var(--font-mono)";
+          progTag.textContent = `p.${f.last_page}/${f.total_pages} · ${pct}%`;
+          progTag.title = `Resume on page ${f.last_page} (${f.reading_theme || "scroll"} theme)`;
+          title.append(progTag);
+        }
         const sub = document.createElement("div");
         sub.className = "panel-row-sub";
         sub.textContent = [f.size_label, f.summary].filter(Boolean).join(" · ");
@@ -14940,6 +17933,39 @@ Start writing your Markdown document here. Switch templates above to preview it 
     stopBtn.addEventListener("click", stopActiveRun);
 
     window.addEventListener("keydown", (e) => {
+      // PDF Book Studio keyboard shortcuts (←/→ turn pages, B toggles bookmark)
+      if (
+        !readerPane.hidden &&
+        readerPane.classList.contains("is-pdf-view") &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        const tag = document.activeElement && document.activeElement.tagName;
+        const isTyping =
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          (document.activeElement && document.activeElement.isContentEditable);
+        if (!isTyping) {
+          if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            stepPdfPage(-1);
+            return;
+          }
+          if (e.key === "ArrowRight") {
+            e.preventDefault();
+            stepPdfPage(1);
+            return;
+          }
+          if (e.key.toLowerCase() === "b") {
+            e.preventDefault();
+            togglePdfBookmarkOnPage(pdfStudio.currentPage || 1);
+            return;
+          }
+        }
+      }
+
       // Obsidian-style Markdown Reader shortcuts when Reader is open
       if (!readerPane.hidden && (e.ctrlKey || e.metaKey)) {
         const keyLower = e.key.toLowerCase();
