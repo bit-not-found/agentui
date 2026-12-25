@@ -117,6 +117,7 @@ class _StreamedStepResult:
     thinking: str
     tool_calls: list[ParsedToolCall]
     usage: UsageInfo | None
+    streamed_visible: bool = False
 
 
 _UNFULFILLED_SEARCH_TEXT_RE = re.compile(
@@ -566,7 +567,7 @@ class RunManager:
         chunk_timeout: float | None = None,
         text_sink: list[str],
         thinking_sink: list[str],
-        contain_in_stage1: bool = False,
+        buffer_pre_tool: bool = False,
     ) -> _StreamedStepResult:
         """Stream one Ollama chat step with FIFO queueing, prefill heartbeat, and watchdogs."""
         ft_timeout = first_token_timeout or self._settings.llm_first_token_timeout_seconds
@@ -594,6 +595,26 @@ class RunManager:
         final_usage: UsageInfo | None = None
         received_any = False
         tag_splitter = _ThinkTagSplitter()
+        pending_vis: list[str] = []
+        streamed_visible = False
+
+        async def _emit_visible_delta(chunk_text: str) -> None:
+            nonlocal streamed_visible
+            if not chunk_text:
+                return
+            if not buffer_pre_tool or streamed_visible:
+                streamed_visible = True
+                await emit(RunEvent.message_delta(chunk_text))
+                return
+            pending_vis.append(chunk_text)
+            if not collected_calls:
+                buffered = "".join(pending_vis)
+                if len(buffered) >= 180 and not _is_unfulfilled_search_stub(
+                    buffered, "".join(thinking_sink)
+                ):
+                    pending_vis.clear()
+                    streamed_visible = True
+                    await emit(RunEvent.message_delta(buffered))
 
         def _on_response_open(resp: httpx.Response) -> None:
             active.upstream_response = resp
@@ -639,17 +660,7 @@ class RunManager:
                         await emit(RunEvent.thinking_delta(inline_think))
                     if vis_delta:
                         text_sink.append(vis_delta)
-                        if contain_in_stage1:
-                            await emit(
-                                RunEvent.agent_stage(
-                                    stage="research",
-                                    title="Stage 1 · Research Agent",
-                                    text=vis_delta,
-                                    done=False,
-                                )
-                            )
-                        else:
-                            await emit(RunEvent.message_delta(vis_delta))
+                        await _emit_visible_delta(vis_delta)
 
                 if parsed.tool_calls:
                     for call in parsed.tool_calls:
@@ -669,17 +680,7 @@ class RunManager:
                         await emit(RunEvent.thinking_delta(tail_think))
                     if tail_vis:
                         text_sink.append(tail_vis)
-                        if contain_in_stage1:
-                            await emit(
-                                RunEvent.agent_stage(
-                                    stage="research",
-                                    title="Stage 1 · Research Agent",
-                                    text=tail_vis,
-                                    done=False,
-                                )
-                            )
-                        else:
-                            await emit(RunEvent.message_delta(tail_vis))
+                        await _emit_visible_delta(tail_vis)
                     if parsed.usage is not None:
                         final_usage = parsed.usage
                         await emit(RunEvent.usage(final_usage))
@@ -690,17 +691,7 @@ class RunManager:
                 await emit(RunEvent.thinking_delta(tail_think))
             if tail_vis:
                 text_sink.append(tail_vis)
-                if contain_in_stage1:
-                    await emit(
-                        RunEvent.agent_stage(
-                            stage="research",
-                            title="Stage 1 · Research Agent",
-                            text=tail_vis,
-                            done=False,
-                        )
-                    )
-                else:
-                    await emit(RunEvent.message_delta(tail_vis))
+                await _emit_visible_delta(tail_vis)
         finally:
             first_chunk_event.set()
             heartbeat_task.cancel()
@@ -714,6 +705,7 @@ class RunManager:
             thinking="".join(thinking_sink),
             tool_calls=collected_calls,
             usage=final_usage,
+            streamed_visible=streamed_visible,
         )
 
     async def _run_orchestrator_pass(
@@ -1311,9 +1303,10 @@ class RunManager:
                 for p in m.parts
             )
             # Resolve generic `/<skill-name>` or custom skill slash command before routing
-            # (keeps built-in /search, /council, /media, /archive, /memory, /todo intact).
+            # (keeps built-in /search, /research, /council, /media, /archive, /memory, /todo).
             _core_slash_cmds = {
                 "/search",
+                "/research",
                 "/council",
                 "/media",
                 "/archive",
@@ -1368,7 +1361,8 @@ class RunManager:
             if (
                 active_skill_name is None
                 and self._skill_registry is not None
-                and route.reason not in ("slash_search_command", "slash_council_command")
+                and route.reason
+                not in ("slash_search_command", "slash_research_command", "slash_council_command")
             ):
                 matched_skills = self._skill_registry.match_skills_for_prompt(
                     route.effective_user_text or routing_input_text,
@@ -1618,28 +1612,6 @@ class RunManager:
             final_citations: list[CitationPart] = []
             research_notes: list[str] = [planner_brief] if planner_brief else []
             stage1_notes: list[str] = []
-            if planner_brief:
-                plan_line = f"Plan: {planner_brief}"
-                if use_proactive_exec and planned_calls:
-                    dispatch_items = []
-                    for pc in planned_calls:
-                        arg_v = (
-                            pc.arguments.get("query")
-                            or pc.arguments.get("topic")
-                            or pc.arguments.get("url")
-                            or ""
-                        )
-                        dispatch_items.append(f"{pc.tool_name}({arg_v})")
-                    plan_line += "\nDispatching: " + ", ".join(dispatch_items)
-                stage1_notes.append(plan_line)
-                await emit(
-                    RunEvent.agent_stage(
-                        stage="research",
-                        title="Stage 1 · Research Agent",
-                        text=plan_line + "\n",
-                        done=False,
-                    )
-                )
             tool_observations: list[tuple[str, dict[str, Any], bool, str]] = []
             seen_call_keys: set[str] = set()
 
@@ -2062,7 +2034,7 @@ class RunManager:
                     stream=True,
                 )
 
-                contain_step = bool(enabled_tools)
+                buffer_step = bool(enabled_tools)
                 try:
                     step_res = await self._stream_llm_step(
                         active=active,
@@ -2073,7 +2045,7 @@ class RunManager:
                         heartbeat_label="Model reading context on CPU",
                         text_sink=text_chunks,
                         thinking_sink=thinking_chunks,
-                        contain_in_stage1=contain_step,
+                        buffer_pre_tool=buffer_step,
                     )
                 except _StepStallTimeout as stall:
                     await task_queue.finish(step_task, status="timed_out", detail=str(stall))
@@ -2118,15 +2090,16 @@ class RunManager:
                             )
 
                 # Unfulfilled Search Stub Nudge (NO auto-executing web_search!):
-                # The Research Agent only searches when its own reasoning decides to invoke a
-                # tool call with its own search query. If it wrote a bare "I'll search for..."
-                # stub without emitting a tool call, contain the stub inside Stage 1 and nudge
-                # the Research Agent ONCE to either invoke its own tool call or answer directly.
+                # The model only searches when its own reasoning decides to invoke a tool call
+                # with its own search query. If it wrote a bare "I'll search for..." stub
+                # without emitting a tool call, contain the stub out of visible output and nudge
+                # ONCE to either invoke its own tool call or answer directly.
                 if (
                     not collected_calls
                     and not used_tools
                     and enabled_tools
                     and not stub_nudge_used
+                    and not step_res.streamed_visible
                     and (step_idx + 1 < loop1_steps)
                     and _is_unfulfilled_search_stub(assistant_text, step_res.thinking)
                 ):
@@ -2134,7 +2107,7 @@ class RunManager:
                     await task_queue.finish(
                         step_task,
                         status="done",
-                        detail="Nudging Research Agent to invoke tool call directly",
+                        detail="Nudging model to invoke tool call directly",
                     )
                     thinking_text = step_res.thinking.strip()
                     if thinking_text:
@@ -2142,14 +2115,22 @@ class RunManager:
                     if assistant_text.strip():
                         stage1_notes.append(assistant_text.strip())
                         research_notes.append(assistant_text.strip())
+                        await emit(
+                            RunEvent.agent_stage(
+                                stage="tool_step",
+                                title="Agent Step",
+                                text=assistant_text.strip(),
+                                done=False,
+                            )
+                        )
                     stub_parts: list[MessagePart] = []
                     if thinking_text:
                         stub_parts.append(ThinkingPart(text=step_res.thinking))
                     if assistant_text.strip():
                         stub_parts.append(
                             AgentStagePart(
-                                stage="research",
-                                title="Stage 1 · Research Agent",
+                                stage="tool_step",
+                                title="Agent Step",
                                 text=assistant_text.strip(),
                                 done=False,
                             )
@@ -2166,7 +2147,7 @@ class RunManager:
                         last_parent_id = stub_msg.id
                         history.append(stub_msg)
                         await emit(RunEvent.message_done(message_id=stub_msg.id))
-                    # Append transient in-memory nudge so the Research Agent itself chooses
+                    # Append transient in-memory nudge so the model itself chooses
                     # whether to call web_search/fetch_url with its own query or answer directly.
                     history.append(
                         Message(
@@ -2189,7 +2170,7 @@ class RunManager:
                         )
                     )
                     logger.info(
-                        "Nudged Research Agent to invoke tool directly run_id=%s step=%d",
+                        "Nudged model to invoke tool directly run_id=%s step=%d",
                         run_id,
                         step_idx + 1,
                     )
@@ -2224,39 +2205,38 @@ class RunManager:
 
                 has_real_final_answer = (not collected_calls) and bool(assistant_text.strip())
                 if collected_calls:
-                    # Keep any Stage 1 preamble cleanly inside AgentStagePart (NOT visible TextPart)
-                    if assistant_text.strip():
+                    # Keep any short pre-tool preamble out of visible TextPart
+                    if assistant_text.strip() and not step_res.streamed_visible:
                         stage1_notes.append(assistant_text.strip())
                         research_notes.append(assistant_text.strip())
                         parts.append(
                             AgentStagePart(
-                                stage="research",
-                                title="Stage 1 · Research Agent",
+                                stage="tool_step",
+                                title="Agent Step",
                                 text=assistant_text.strip(),
                                 done=False,
                             )
                         )
                 else:
-                    if contain_step and assistant_text.strip():
-                        # Stage 1 answered cleanly without another tool -> promote to visible!
+                    if stage1_notes:
                         await emit(
                             RunEvent.agent_stage(
-                                stage="research",
-                                title="Stage 1 · Research Agent",
+                                stage="tool_step",
+                                title="Agent Step",
                                 text="",
                                 done=True,
                             )
                         )
-                        await emit(RunEvent.message_delta(assistant_text))
-                    if stage1_notes:
                         parts.append(
                             AgentStagePart(
-                                stage="research",
-                                title="Stage 1 · Research Agent",
+                                stage="tool_step",
+                                title="Agent Step",
                                 text="\n\n".join(stage1_notes),
                                 done=True,
                             )
                         )
+                    if assistant_text.strip() and not step_res.streamed_visible:
+                        await emit(RunEvent.message_delta(assistant_text))
                     if assistant_text or not parts:
                         parts.append(TextPart(text=assistant_text))
 
@@ -2475,16 +2455,19 @@ class RunManager:
                 used_council = any(
                     n == "consult_council" and ok for n, _, ok, _ in tool_observations
                 )
+                used_deep_research = any(
+                    n == "deep_research" and ok for n, _, ok, _ in tool_observations
+                )
                 model_cap = (
                     1200
                     if active_skill_name == "media-curator"
                     else (
                         (
-                            4200
+                            4400
                             if (caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0)
-                            else 5600
+                            else 5800
                         )
-                        if used_council
+                        if (used_council or used_deep_research)
                         else (
                             3400
                             if (caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0)
@@ -2493,8 +2476,8 @@ class RunManager:
                     )
                 )
                 dossier_budget = (
-                    min(model_cap, max(3200, int(effective_num_ctx * 2.0)))
-                    if used_council
+                    min(model_cap, max(3600, int(effective_num_ctx * 2.0)))
+                    if (used_council or used_deep_research)
                     else min(
                         self._settings.synthesis_max_dossier_chars,
                         model_cap,
@@ -2510,6 +2493,7 @@ class RunManager:
                 run_3pass_council = (
                     self._settings.enable_verification_pass
                     and has_web_search
+                    and not used_deep_research
                     and active_skill_name != "media-curator"
                     and any(
                         t.name == "web_search" and not t.requires_approval
@@ -2519,20 +2503,20 @@ class RunManager:
                 )
 
                 if run_3pass_council:
-                    # Close Stage 1 drawer cleanly before Pass 1 starts
+                    # Close any prior step drawer cleanly before Pass 1 starts
                     if stage1_notes:
                         await emit(
                             RunEvent.agent_stage(
-                                stage="research",
-                                title="Stage 1 · Research Agent",
+                                stage="tool_step",
+                                title="Agent Step",
                                 text="",
                                 done=True,
                             )
                         )
                         persisted_stages.append(
                             AgentStagePart(
-                                stage="research",
-                                title="Stage 1 · Research Agent",
+                                stage="tool_step",
+                                title="Agent Step",
                                 text="\n\n".join(stage1_notes),
                                 done=True,
                             )
@@ -3373,8 +3357,8 @@ class RunManager:
                 if stage1_notes and not stage1_closed:
                     await emit(
                         RunEvent.agent_stage(
-                            stage="research",
-                            title="Stage 1 · Research Agent",
+                            stage="tool_step",
+                            title="Agent Step",
                             text="",
                             done=True,
                         )
@@ -3382,8 +3366,8 @@ class RunManager:
                     persisted_stages.insert(
                         0,
                         AgentStagePart(
-                            stage="research",
-                            title="Stage 1 · Research Agent",
+                            stage="tool_step",
+                            title="Agent Step",
                             text="\n\n".join(stage1_notes),
                             done=True,
                         ),
@@ -3971,9 +3955,16 @@ class RunManager:
         obs_budget = max(900, max_chars - sum(len(s) for s in sections) - 160)
         evidence_parts: list[str] = []
 
-        # 1. Pack non-web tool outputs (e.g., fetch_url, consult_council, media_curate)
+        # 1. Pack non-web tool outputs (deep_research, fetch_url, consult_council, media_curate)
+        has_deep_research_obs = any(tn == "deep_research" and ok for _, tn, _, ok, _ in non_web_obs)
+        deep_research_text_blob = "\n".join(
+            content for _, tn, _, ok, content in non_web_obs if tn == "deep_research" and ok
+        )
         if non_web_obs:
-            non_web_budget = int(obs_budget * 0.45) if len(active_registry) > 0 else obs_budget
+            if has_deep_research_obs:
+                non_web_budget = int(obs_budget * 0.90) if len(active_registry) > 0 else obs_budget
+            else:
+                non_web_budget = int(obs_budget * 0.45) if len(active_registry) > 0 else obs_budget
             obs_blocks: list[str] = []
             ok_non_web = sum(1 for _, _, _, ok, _ in non_web_obs if ok)
             divisor = max(min(ok_non_web or len(non_web_obs), 3), 1)
@@ -4017,6 +4008,11 @@ class RunManager:
                     selected_records = active_registry.all_records()
             else:
                 all_recs = active_registry.all_records()
+                if has_deep_research_obs and deep_research_text_blob:
+                    # Avoid duplicating sources already summarized in the deep_research dossier
+                    all_recs = [
+                        rec for rec in all_recs if f"[{rec.id}]" not in deep_research_text_blob
+                    ]
                 max_sources = min(len(all_recs), 18 if pass2_audit_summary.strip() else 14)
                 if len(all_recs) <= max_sources:
                     selected_records = all_recs
@@ -4027,46 +4023,47 @@ class RunManager:
                 else:
                     selected_records = all_recs[:max_sources]
 
-            overhead = 4 * len(selected_records)
-            base_cap = max(140, (obs_budget - overhead) // max(len(selected_records), 1))
+            if selected_records:
+                overhead = 4 * len(selected_records)
+                base_cap = max(140, (obs_budget - overhead) // max(len(selected_records), 1))
 
-            raw_entries: list[tuple[str, str, str]] = []
-            for rec in selected_records:
-                clean_body = " ".join(rec.best_evidence_text().split())
-                head = f"[{rec.id}] {rec.title} ({rec.domain}): "
-                raw_entries.append((rec.id, head, clean_body))
+                raw_entries: list[tuple[str, str, str]] = []
+                for rec in selected_records:
+                    clean_body = " ".join(rec.best_evidence_text().split())
+                    head = f"[{rec.id}] {rec.title} ({rec.domain}): "
+                    raw_entries.append((rec.id, head, clean_body))
 
-            short_total = sum(
-                len(h) + len(b) for _, h, b in raw_entries if len(h) + len(b) <= base_cap
-            )
-            long_count = sum(1 for _, h, b in raw_entries if len(h) + len(b) > base_cap)
-            fair_cap = (
-                max(140, (obs_budget - overhead - short_total) // long_count)
-                if long_count
-                else base_cap
-            )
+                short_total = sum(
+                    len(h) + len(b) for _, h, b in raw_entries if len(h) + len(b) <= base_cap
+                )
+                long_count = sum(1 for _, h, b in raw_entries if len(h) + len(b) > base_cap)
+                fair_cap = (
+                    max(140, (obs_budget - overhead - short_total) // long_count)
+                    if long_count
+                    else base_cap
+                )
 
-            source_lines: list[str] = []
-            for _sid, head, clean_body in raw_entries:
-                avail = max(80, fair_cap - len(head))
-                if len(clean_body) <= avail:
-                    source_lines.append(f"{head}{clean_body}")
-                else:
-                    cut = clean_body[: avail - 1].rstrip()
-                    sp = cut.rfind(" ")
-                    if sp > avail // 2:
-                        cut = cut[:sp].rstrip()
-                    source_lines.append(f"{head}{cut}…")
+                source_lines: list[str] = []
+                for _sid, head, clean_body in raw_entries:
+                    avail = max(80, fair_cap - len(head))
+                    if len(clean_body) <= avail:
+                        source_lines.append(f"{head}{clean_body}")
+                    else:
+                        cut = clean_body[: avail - 1].rstrip()
+                        sp = cut.rfind(" ")
+                        if sp > avail // 2:
+                            cut = cut[:sp].rstrip()
+                        source_lines.append(f"{head}{cut}…")
 
-            q_note = (
-                f" (from {len(web_queries_run)} searches: {'; '.join(web_queries_run[:6])})"
-                if web_queries_run
-                else ""
-            )
-            evidence_parts.append(
-                f"Gathered Tool Evidence — Unified Grounded Web Sources{q_note} "
-                "(cite using these EXACT [N] numbers):\n" + "\n".join(source_lines)
-            )
+                q_note = (
+                    f" (from {len(web_queries_run)} searches: {'; '.join(web_queries_run[:6])})"
+                    if web_queries_run
+                    else ""
+                )
+                evidence_parts.append(
+                    f"Gathered Tool Evidence — Unified Grounded Web Sources{q_note} "
+                    "(cite using these EXACT [N] numbers):\n" + "\n".join(source_lines)
+                )
 
         # Place `<evidence>` block at the VERY END right before generation!
         if evidence_parts:

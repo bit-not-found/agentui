@@ -5886,6 +5886,14 @@
                   </svg>
                   <span>/search</span>
                 </button>
+                <button id="slashResearchBtn" class="chip-toggle" type="button" title="Prefix /research for extensive multi-source web research with per-source summaries">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path>
+                    <path d="M8 7h8"></path>
+                    <path d="M8 11h6"></path>
+                  </svg>
+                  <span>/research</span>
+                </button>
                 <button id="slashMediaBtn" class="chip-toggle" type="button" title="Prefix /media for personalized movies, TV shows, anime &amp; YouTube curation with poster art">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="2" y="4" width="20" height="16" rx="2"></rect>
@@ -6655,6 +6663,7 @@
     const sendBtn = document.getElementById("sendBtn");
     const stopBtn = document.getElementById("stopBtn");
     const slashSearchBtn = document.getElementById("slashSearchBtn");
+    const slashResearchBtn = document.getElementById("slashResearchBtn");
     const slashMediaBtn = document.getElementById("slashMediaBtn");
     const slashCouncilBtn = document.getElementById("slashCouncilBtn");
     const thinkToggleBtn = document.getElementById("thinkToggleBtn");
@@ -8662,7 +8671,7 @@
               updateStageDrawer(
                 currentUi,
                 p.stage || "research",
-                p.title || "Stage 1 · Research Agent",
+                p.title || "Agent Step",
                 p.text,
                 true
               );
@@ -9343,7 +9352,7 @@
         btn.addEventListener("click", () => wrap.classList.toggle("open"));
         wrap.append(btn, body);
         ui.stagesWrap.append(wrap);
-        entry = { wrap, label, badge, body, text: "", title: title || "Stage 1 · Research Agent" };
+        entry = { wrap, label, badge, body, text: "", title: title || "Agent Step" };
         ui.stageDrawers.set(key, entry);
       }
       if (title) entry.title = title;
@@ -9771,7 +9780,7 @@
         }
       } else if (eventName === "agent.stage") {
         const stageKey = String(data.stage || "research");
-        const stageTitle = data.title || "Stage 1 · Research Agent";
+        const stageTitle = data.title || "Agent Step";
         let stRec = session.stages.get(stageKey);
         if (!stRec) {
           stRec = { title: stageTitle, text: "", done: false };
@@ -14605,6 +14614,9 @@ Start writing your Markdown document here. Switch templates above to preview it 
     function syncSlashSearchChip() {
       const val = (promptInput.value || "").trimStart();
       slashSearchBtn.classList.toggle("active", /^\/(?:search|web)(?:\s|$)/i.test(val));
+      if (slashResearchBtn) {
+        slashResearchBtn.classList.toggle("active", /^\/research(?:\s|$)/i.test(val));
+      }
       if (slashMediaBtn) {
         slashMediaBtn.classList.toggle("active", /^\/media(?:\s|$)/i.test(val));
       }
@@ -14618,7 +14630,7 @@ Start writing your Markdown document here. Switch templates above to preview it 
       if (/^\/(?:search|web)\s*/i.test(val.trimStart())) {
         promptInput.value = val.replace(/^\s*\/(?:search|web)\s*/i, "");
       } else {
-        const cleaned = val.replace(/^\s*\/(?:media|council)\s*/i, "").trimStart();
+        const cleaned = val.replace(/^\s*\/(?:research|media|council)\s*/i, "").trimStart();
         promptInput.value = `/search ${cleaned}`;
       }
       autoSizeComposer();
@@ -14628,13 +14640,30 @@ Start writing your Markdown document here. Switch templates above to preview it 
       promptInput.setSelectionRange(len, len);
     });
 
+    if (slashResearchBtn) {
+      slashResearchBtn.addEventListener("click", () => {
+        const val = promptInput.value || "";
+        if (/^\/research\s*/i.test(val.trimStart())) {
+          promptInput.value = val.replace(/^\s*\/research\s*/i, "");
+        } else {
+          const cleaned = val.replace(/^\s*\/(?:search|web|media|council)\s*/i, "").trimStart();
+          promptInput.value = `/research ${cleaned}`;
+        }
+        autoSizeComposer();
+        syncSlashSearchChip();
+        promptInput.focus();
+        const len = promptInput.value.length;
+        promptInput.setSelectionRange(len, len);
+      });
+    }
+
     if (slashMediaBtn) {
       slashMediaBtn.addEventListener("click", () => {
         const val = promptInput.value || "";
         if (/^\/media\s*/i.test(val.trimStart())) {
           promptInput.value = val.replace(/^\s*\/media\s*/i, "");
         } else {
-          const cleaned = val.replace(/^\s*\/(?:search|web|council)\s*/i, "").trimStart();
+          const cleaned = val.replace(/^\s*\/(?:search|web|research|council)\s*/i, "").trimStart();
           promptInput.value = `/media ${cleaned}`;
         }
         autoSizeComposer();
@@ -14651,7 +14680,7 @@ Start writing your Markdown document here. Switch templates above to preview it 
         if (/^\/council\s*/i.test(val.trimStart())) {
           promptInput.value = val.replace(/^\s*\/council\s*/i, "");
         } else {
-          const cleaned = val.replace(/^\s*\/(?:search|web|media)\s*/i, "").trimStart();
+          const cleaned = val.replace(/^\s*\/(?:search|web|research|media)\s*/i, "").trimStart();
           promptInput.value = `/council ${cleaned}`;
         }
         autoSizeComposer();
@@ -14875,6 +14904,12 @@ Start writing your Markdown document here. Switch templates above to preview it 
       if (e.key === "Tab" && /^\/s(?:e(?:a(?:r(?:c(?:h)?)?)?)?)?$/i.test(promptInput.value.trim())) {
         e.preventDefault();
         promptInput.value = "/search ";
+        syncSlashSearchChip();
+        return;
+      }
+      if (e.key === "Tab" && /^\/r(?:e(?:s(?:e(?:a(?:r(?:c(?:h)?)?)?)?)?)?)?$/i.test(promptInput.value.trim())) {
+        e.preventDefault();
+        promptInput.value = "/research ";
         syncSlashSearchChip();
         return;
       }

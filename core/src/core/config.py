@@ -52,10 +52,17 @@ class Settings(BaseSettings):
         ),
     )
     enable_fast_orchestrator: bool = Field(
+        default=False,
+        description=(
+            "Optional pre-pass orchestrator before Loop 1 (disabled by default so the model uses "
+            "native tool calling directly during its reasoning steps without auto-search overrides)"
+        ),
+    )
+    enable_query_rewriter: bool = Field(
         default=True,
         description=(
-            "Run a short abstracted-thinking orchestrator pass with a compact catalog of "
-            "all enabled RAG/memory/web/media/council tools before answering complex turns"
+            "Run strict temperature=0.0 query rewriting for explicit `/search` commands so raw or "
+            "truncated user sentences are never passed directly to SearXNG"
         ),
     )
     orchestrator_model: str | None = Field(
@@ -181,11 +188,11 @@ class Settings(BaseSettings):
         ),
     )
     enable_verification_pass: bool = Field(
-        default=True,
+        default=False,
         description=(
-            "Enable the 3-pass Sequential Council ('Higher-Arc Think') on web research turns: "
-            "Pass 1 initial findings (collapsible) -> Pass 2 independent fact-check & deeper "
-            "web search (collapsible) -> Pass 3 clean final answer."
+            "Opt-in legacy 3-pass verification pipeline on web_search turns (disabled by default "
+            "so normal runs go straight through the clean harness without Research Agent overhead; "
+            "use `/research <topic>` or `deep_research` for extensive multi-source research)."
         ),
     )
     verification_pass_timeout_seconds: float = Field(

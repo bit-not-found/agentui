@@ -25,10 +25,18 @@ from core.tools.base import Tool, ToolSource
 RouteMode = Literal["direct", "proactive_ground", "tool_loop"]
 
 _SLASH_SEARCH_RE = re.compile(r"^/(?:search|web)(?:\s+(.*))?$", re.IGNORECASE | re.DOTALL)
+_SLASH_RESEARCH_RE = re.compile(r"^/research(?:\s+(.*))?$", re.IGNORECASE | re.DOTALL)
 _SLASH_ARCHIVE_RE = re.compile(r"^/(?:archive|memory|mem)(?:\s+(.*))?$", re.IGNORECASE | re.DOTALL)
 _SLASH_MEDIA_RE = re.compile(r"^/media(?:\s+(.*))?$", re.IGNORECASE | re.DOTALL)
 _SLASH_COUNCIL_RE = re.compile(r"^/cou?ncil(?:\s+(.*))?$", re.IGNORECASE | re.DOTALL)
 _SLASH_TODO_RE = re.compile(r"^/todos?(?:\s+(.*))?$", re.IGNORECASE | re.DOTALL)
+_DEEP_RESEARCH_INTENT_RE = re.compile(
+    r"\b((?:do|run|perform|conduct)\s+(?:an?\s+)?(?:extensive|deep|thorough|comprehensive)\s+research|"
+    r"(?:extensive|deep|thorough|comprehensive)\s+research\s+(?:on|into|about)|"
+    r"research\s+report\s+(?:on|about)|"
+    r"gather\s+(?:multiple\s+|diverse\s+)?sources\s+and\s+summarize)\b",
+    re.IGNORECASE,
+)
 _TODO_INTENT_RE = re.compile(
     r"\b(to-?do\s+list|my\s+to-?dos?|add\s+.{1,80}\s+to\s+(?:my\s+|the\s+)?to-?do|"
     r"mark\s+(?:todo|item|task)\s*#?\d+|check\s+off\s+(?:todo|item|task)|"
@@ -182,11 +190,14 @@ class RouteDecision:
 
 
 def parse_slash_command(text: str) -> tuple[str | None, str]:
-    """Parse explicit user slash commands like `/search`, `/archive`, `/media`, or `/council`."""
+    """Parse explicit slash commands (`/search`, `/research`, `/archive`, `/media`, `/council`)."""
     stripped = text.strip()
     match = _SLASH_SEARCH_RE.match(stripped)
     if match:
         return "search", (match.group(1) or "").strip()
+    research_match = _SLASH_RESEARCH_RE.match(stripped)
+    if research_match:
+        return "research", (research_match.group(1) or "").strip()
     arch_match = _SLASH_ARCHIVE_RE.match(stripped)
     if arch_match:
         return "archive", (arch_match.group(1) or "").strip()
@@ -254,6 +265,42 @@ def route_user_turn(
     ]
 
     text = user_text.strip()
+
+    # 0a. Explicit `/research <topic>` command: activates `research` skill & `deep_research` tool!
+    if slash_cmd == "research" and "deep_research" in by_name:
+        if not clean_text:
+            return RouteDecision(
+                mode="direct",
+                reason="empty_slash_research",
+                effective_user_text=text,
+                active_skill_name="research",
+            )
+        if enable_proactive_grounding and not by_name["deep_research"].requires_approval:
+            return RouteDecision(
+                mode="proactive_ground",
+                reason="slash_research_command",
+                selected_tools=[by_name["deep_research"]],
+                proactive_calls=[
+                    ProactiveCall(
+                        tool_name="deep_research",
+                        arguments={"topic": clean_text},
+                    )
+                ],
+                effective_user_text=clean_text,
+                active_skill_name="research",
+            )
+        research_tools = [
+            by_name[n]
+            for n in ("deep_research", "web_search", "fetch_url", "memory_search")
+            if n in by_name
+        ]
+        return RouteDecision(
+            mode="tool_loop",
+            reason="slash_research_tool_loop",
+            selected_tools=[*research_tools, *custom_tools],
+            effective_user_text=clean_text,
+            active_skill_name="research",
+        )
 
     # 0b. Explicit `/council <topic>` command or explicit council request -> 3-stage local Council!
     if (slash_cmd == "council" or _COUNCIL_INTENT_RE.search(text)) and (
@@ -554,6 +601,20 @@ def route_user_turn(
             orchestrate=True,
         )
 
+    # 1d. Explicit extensive/deep research request without `/research` slash command
+    if _DEEP_RESEARCH_INTENT_RE.search(text) and "deep_research" in by_name and not custom_tools:
+        research_tools = [
+            by_name[n]
+            for n in ("deep_research", "web_search", "fetch_url", "memory_search")
+            if n in by_name
+        ]
+        return RouteDecision(
+            mode="tool_loop",
+            reason="deep_research_intent",
+            selected_tools=research_tools,
+            active_skill_name="research",
+        )
+
     # 2. Explicit pasted URLs or exact UTC time: instant proactive grounding
     if enable_proactive_grounding and not custom_tools:
         if urls and "fetch_url" in by_name and not by_name["fetch_url"].requires_approval:
@@ -621,10 +682,10 @@ def route_user_turn(
     ):
         return RouteDecision(mode="direct", reason="direct_chat_no_tools_needed")
 
-    # 3. Reasoning-Driven Research Agent Tool Loop:
-    # Equip the Research Agent with its compact research toolkit (`web_search`, `fetch_url`,
-    # `memory_search`, `current_time`, plus custom tools) so its own reasoning steps decide
-    # whether any tool is needed and craft the exact search queries via native tool calling.
+    # 3. Normal Model-Driven Tool Loop (no Research Agent overhead):
+    # Equip the model with its compact native toolkit (`web_search`, `fetch_url`,
+    # `memory_search`, `current_time`, plus custom tools) so its own reasoning decides
+    # whether any tool is needed and crafts exact search queries via native tool calling.
     if (
         urls
         or needs_web
@@ -651,7 +712,7 @@ def route_user_turn(
                 else (
                     "model_driven_factual_search"
                     if may_benefit_from_search
-                    else ("preselected_tools" if custom_tools else "research_agent_tool_loop")
+                    else ("preselected_tools" if custom_tools else "model_driven_tool_loop")
                 )
             )
             return RouteDecision(

@@ -30,6 +30,10 @@ _TOOL_HINTS: dict[str, str] = {
     "web_search": (
         "web_search(query, deep=false|true): Live search (deep=true for research/lists/lyrics)."
     ),
+    "deep_research": (
+        "deep_research(topic, angles?, max_queries?): Extensive multi-angle web research "
+        "gathering diverse sources and returning clear per-source summaries."
+    ),
     "fetch_url": "fetch_url(url, question): Read full webpage & archive offline.",
     "memory_search": "memory_search(query, kind?): Deep MEMORILLA past-chat & archive search.",
     "current_time": "current_time(timezone?): Exact live clock.",

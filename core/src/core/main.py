@@ -42,6 +42,7 @@ from core.tools.documents import register_document_tools
 from core.tools.media_curator import MediaCuratorClient, register_media_curator_tools
 from core.tools.native import register_native_tools
 from core.tools.registry import ToolRegistry
+from core.tools.research import register_research_tool
 from core.tools.todo import register_todo_tools
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -128,6 +129,14 @@ def create_app(
         active_media_client: MediaCuratorClient | None = media_client
         if register_default_tools:
             register_native_tools(
+                registry,
+                settings=cfg,
+                rag_store=rag_store,
+                memory_store=memory_store,
+                search_client=active_search_client,
+                crawler=web_crawler,
+            )
+            register_research_tool(
                 registry,
                 settings=cfg,
                 rag_store=rag_store,
