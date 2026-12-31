@@ -22,6 +22,19 @@ dependencies = [
     "uvicorn[standard]>=0.32.0",
 ]
 
+[project.optional-dependencies]
+asr = [
+    "faster-whisper>=1.1.0",
+    "huggingface-hub>=0.30.0",
+    "numpy>=2.0.0",
+    "torch>=2.5.0",
+    "transformers>=5.27.0",
+]
+asr-fast = [
+    "faster-whisper>=1.1.0",
+    "huggingface-hub>=0.30.0",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.3.0",

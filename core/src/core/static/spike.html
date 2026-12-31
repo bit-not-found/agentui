@@ -2035,6 +2035,340 @@
       display: none;
     }
 
+    /* ---------------- Voice Transcribe Controls ---------------- */
+    .voice-model-pill {
+      max-width: 152px;
+      padding: 4px 9px;
+      font-size: 11.5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .voice-model-pill span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .voice-mic-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      position: relative;
+      flex-shrink: 0;
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+    }
+
+    .voice-mic-btn:hover:not(:disabled) {
+      background: var(--surface-hover);
+      border-color: #4b556a;
+      transform: scale(1.03);
+    }
+
+    .voice-mic-btn:focus-visible {
+      outline: 2px solid var(--blue);
+      outline-offset: 2px;
+    }
+
+    .voice-mic-btn.recording {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #fff;
+      box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55);
+      animation: voiceMicPulse 1.5s ease-out infinite;
+    }
+
+    .voice-mic-btn.transcribing {
+      background: var(--blue-soft);
+      border-color: rgba(122, 179, 255, 0.55);
+      color: var(--blue);
+      cursor: wait;
+    }
+
+    .voice-mic-btn.transcribing svg {
+      animation: voiceSpin 0.9s linear infinite;
+    }
+
+    @keyframes voiceMicPulse {
+      0% {
+        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55);
+      }
+      70% {
+        box-shadow: 0 0 0 10px rgba(239, 68, 68, 0);
+      }
+      100% {
+        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
+      }
+    }
+
+    @keyframes voiceSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    .voice-recording-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 11px;
+      border-radius: 12px;
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.32);
+      font-size: 12.5px;
+      color: var(--text);
+      flex-wrap: wrap;
+    }
+
+    .voice-recording-bar[hidden] {
+      display: none;
+    }
+
+    .voice-recording-bar.transcribing {
+      background: rgba(122, 179, 255, 0.1);
+      border-color: rgba(122, 179, 255, 0.36);
+    }
+
+    .voice-rec-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .voice-rec-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--danger);
+      flex-shrink: 0;
+      animation: voiceDotBlink 1s ease-in-out infinite;
+    }
+
+    .voice-recording-bar.transcribing .voice-rec-dot {
+      background: var(--blue);
+    }
+
+    @keyframes voiceDotBlink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    .voice-wave {
+      display: inline-flex;
+      align-items: center;
+      gap: 2.5px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    .voice-wave span {
+      width: 3px;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--danger);
+      transition: height 0.08s ease;
+    }
+
+    .voice-recording-bar.transcribing .voice-wave span {
+      background: var(--blue);
+      animation: voiceWaveIdle 0.9s ease-in-out infinite;
+    }
+
+    .voice-recording-bar.transcribing .voice-wave span:nth-child(2) { animation-delay: 0.12s; }
+    .voice-recording-bar.transcribing .voice-wave span:nth-child(3) { animation-delay: 0.24s; }
+    .voice-recording-bar.transcribing .voice-wave span:nth-child(4) { animation-delay: 0.36s; }
+    .voice-recording-bar.transcribing .voice-wave span:nth-child(5) { animation-delay: 0.48s; }
+
+    @keyframes voiceWaveIdle {
+      0%, 100% { height: 5px; }
+      50% { height: 15px; }
+    }
+
+    .voice-rec-timer {
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      color: var(--text);
+      font-size: 12px;
+    }
+
+    .voice-rec-meta {
+      color: var(--muted);
+      font-size: 11.5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .voice-rec-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .voice-dialog-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--border);
+      align-items: flex-end;
+    }
+
+    .voice-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+      min-width: 170px;
+    }
+
+    .voice-field label {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .voice-select {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 6px 9px;
+      font-size: 12.5px;
+      outline: none;
+    }
+
+    .voice-select:focus {
+      border-color: var(--blue);
+    }
+
+    .voice-model-card {
+      padding: 11px 13px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      transition: border-color 0.14s ease, background 0.14s ease;
+    }
+
+    .voice-model-card.active {
+      border-color: rgba(122, 179, 255, 0.55);
+      background: rgba(122, 179, 255, 0.06);
+    }
+
+    .voice-model-card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .voice-model-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .voice-model-desc {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .voice-model-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 11.5px;
+      color: var(--muted-dim);
+    }
+
+    .voice-setup-banner {
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      font-size: 12px;
+      color: #fde68a;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .voice-setup-banner code {
+      display: inline-block;
+      padding: 3px 7px;
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.35);
+      color: #fff;
+      font-size: 11.5px;
+      user-select: all;
+    }
+
+    .voice-custom-details {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 9px 12px;
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .voice-custom-details summary {
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+      user-select: none;
+    }
+
+    .voice-custom-form {
+      margin-top: 10px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .voice-custom-form .full {
+      grid-column: 1 / -1;
+    }
+
+    @media (max-width: 600px) {
+      .voice-model-pill {
+        max-width: 112px;
+      }
+      .voice-custom-form {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .voice-mic-btn.recording,
+      .voice-mic-btn.transcribing svg,
+      .voice-rec-dot,
+      .voice-recording-bar.transcribing .voice-wave span {
+        animation: none;
+      }
+    }
+
     .composer-status-row {
       margin-top: 6px;
       padding: 0 6px;
@@ -4225,6 +4559,7 @@
 
     .pdf-studio-root[data-pdf-theme="notebook"] .pdf-stage {
       padding: 0;
+      overflow: hidden !important;
     }
 
     .pdf-studio-root.is-zoomed .pdf-stage {
@@ -4300,6 +4635,7 @@
 
     .pdf-page-card:hover .pdf-corner-ribbon,
     .pdf-book-leaf:hover .pdf-corner-ribbon,
+    .pdf-notebook-book-col:hover .pdf-corner-ribbon,
     .pdf-corner-ribbon.active {
       opacity: 1;
     }
@@ -4419,7 +4755,7 @@
       background: linear-gradient(270deg, rgba(0, 0, 0, 0.22), transparent);
     }
 
-    /* --- NOTEBOOK-ASIDE THEME (Full-Viewport Resizable Book + Interactive Markdown Notebook) --- */
+    /* --- NOTEBOOK-ASIDE THEME (Full-Bleed Resizable Extracted Page + Zoomable Markdown Notebook) --- */
     .pdf-notebook-desk {
       width: 100%;
       height: 100%;
@@ -4427,9 +4763,11 @@
       display: flex;
       align-items: stretch;
       gap: 0;
+      padding: 0;
+      background: var(--paper-bg, var(--pdf-sheet-bg));
     }
 
-    @media (max-width: 900px) {
+    @media (max-width: 820px) {
       .pdf-notebook-desk {
         flex-direction: column;
       }
@@ -4444,51 +4782,188 @@
 
     .pdf-notebook-book-col {
       display: flex;
-      align-items: center;
-      justify-content: center;
-      min-width: 240px;
+      flex-direction: column;
+      min-width: 220px;
       min-height: 0;
       height: 100%;
-      padding: 10px 10px 10px 12px;
+      padding: 0;
       flex-shrink: 0;
+      position: relative;
       overflow: hidden;
+      background: var(--paper-bg, var(--pdf-sheet-bg));
     }
 
-    .pdf-studio-root.is-zoomed .pdf-notebook-book-col {
+    .pdf-nb-page-pane {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      height: 100%;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 14px 18px 18px;
+      background: var(--paper-bg, var(--pdf-sheet-bg));
+      color: var(--paper-prose, var(--pdf-nb-ink));
+      font-family: var(--tpl-font-body, var(--font-sans));
+      font-size: var(--pdf-nb-page-font-size, 15px);
+      line-height: 1.56;
+    }
+
+    .pdf-nb-page-pane > :first-child {
+      margin-top: 0;
+    }
+
+    .pdf-nb-page-pane > :last-child {
+      margin-bottom: 0;
+    }
+
+    .pdf-nb-page-pane h1,
+    .pdf-nb-page-pane h2,
+    .pdf-nb-page-pane h3,
+    .pdf-nb-page-pane h4 {
+      font-family: var(--tpl-font-heading, var(--tpl-font-body, var(--font-sans)));
+      color: var(--paper-ink, var(--pdf-nb-ink));
+      margin: 0.55em 0 0.3em;
+      line-height: 1.24;
+      font-size: 1.18em;
+    }
+
+    .pdf-nb-page-pane h1 {
+      font-size: 1.32em;
+    }
+
+    .pdf-nb-page-pane p {
+      margin: 0 0 0.65em;
+      color: var(--paper-prose, var(--pdf-nb-ink));
+    }
+
+    .pdf-nb-page-pane p::first-letter {
+      float: none !important;
+      font-size: inherit !important;
+      line-height: inherit !important;
+      padding: 0 !important;
+      margin: 0 !important;
+    }
+
+    .pdf-nb-page-pane li {
+      color: var(--paper-prose, var(--pdf-nb-ink));
+    }
+
+    .pdf-nb-page-pane img {
+      max-width: 100%;
+      height: auto;
+      display: block;
+      margin: 0 auto;
+      filter: var(--pdf-page-filter);
+    }
+
+    .pdf-nb-page-pane.is-scan-pane {
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       overflow: auto;
+      background: var(--pdf-sheet-bg);
+    }
+
+    .pdf-nb-page-pane.is-scan-pane img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .pdf-nb-page-pane.is-scan-pane.is-zoomed-scan {
+      align-items: flex-start;
+      justify-content: flex-start;
+    }
+
+    .pdf-nb-page-pane.is-scan-pane.is-zoomed-scan img {
+      height: auto;
+      max-width: none;
+    }
+
+    .pdf-notebook-book-col:hover .pdf-leaf-scan-toggle {
+      opacity: 1;
+    }
+
+    .pdf-nb-nav-btn {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 26px;
+      height: 40px;
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 17, 23, 0.56);
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.15s ease, background 0.15s ease;
+      z-index: 6;
+    }
+
+    .pdf-nb-nav-btn.prev { left: 4px; }
+    .pdf-nb-nav-btn.next { right: 4px; }
+
+    .pdf-notebook-book-col:hover .pdf-nb-nav-btn:not(:disabled) {
+      opacity: 0.82;
+      pointer-events: auto;
+    }
+
+    .pdf-nb-nav-btn:hover:not(:disabled) {
+      opacity: 1 !important;
+      background: rgba(139, 92, 246, 0.85);
+      color: #ffffff;
     }
 
     .pdf-notebook-resizer {
-      width: 10px;
+      width: 5px;
       flex-shrink: 0;
       cursor: col-resize;
+      position: relative;
       display: flex;
-      flex-direction: column;
-      justify-content: center;
       align-items: center;
-      gap: 14px;
-      background: linear-gradient(90deg, rgba(0, 0, 0, 0.24), rgba(255, 255, 255, 0.04), rgba(0, 0, 0, 0.16));
+      justify-content: center;
+      background: var(--pdf-nb-border);
       user-select: none;
+      touch-action: none;
       transition: background 0.14s ease;
+      z-index: 8;
+    }
+
+    .pdf-notebook-resizer::before {
+      content: "";
+      position: absolute;
+      inset: 0 -4px;
+    }
+
+    .pdf-notebook-resizer::after {
+      content: "";
+      width: 2px;
+      height: 36px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.5);
+      transition: background 0.14s ease, height 0.14s ease;
     }
 
     .pdf-notebook-resizer:hover,
     .pdf-notebook-resizer.dragging {
-      background: rgba(139, 92, 246, 0.24);
+      background: rgba(139, 92, 246, 0.55);
     }
 
-    .pdf-binding-ring {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: rgba(148, 163, 184, 0.45);
+    .pdf-notebook-resizer:hover::after,
+    .pdf-notebook-resizer.dragging::after {
+      background: #c4b5fd;
+      height: 56px;
     }
 
     .pdf-notebook-sheet-wrap {
       position: relative;
       display: flex;
       flex: 1 1 0;
-      min-width: 280px;
+      min-width: 220px;
       height: 100%;
       min-height: 0;
     }
@@ -4504,17 +4979,19 @@
       color: var(--pdf-nb-ink);
       overflow: hidden;
       position: relative;
+      --pdf-nb-font-size: 14.5px;
+      --pdf-nb-line-h: 27px;
     }
 
     .pdf-notebook-sheet[data-nb-paper="lined"] .pdf-nb-surface {
       background-image:
-        linear-gradient(90deg, transparent 34px, var(--pdf-nb-margin) 34px, var(--pdf-nb-margin) 35px, transparent 35px),
-        repeating-linear-gradient(180deg, transparent 0, transparent 27px, var(--pdf-nb-rule) 27px, var(--pdf-nb-rule) 28px);
+        linear-gradient(90deg, transparent 32px, var(--pdf-nb-margin) 32px, var(--pdf-nb-margin) 33px, transparent 33px),
+        repeating-linear-gradient(180deg, transparent 0, transparent calc(var(--pdf-nb-line-h) - 1px), var(--pdf-nb-rule) calc(var(--pdf-nb-line-h) - 1px), var(--pdf-nb-rule) var(--pdf-nb-line-h));
       background-attachment: local;
     }
 
     .pdf-notebook-sheet[data-nb-paper="dot"] .pdf-nb-surface {
-      background-image: radial-gradient(var(--pdf-nb-rule) 1.3px, transparent 1.3px);
+      background-image: radial-gradient(var(--pdf-nb-rule) 1.25px, transparent 1.25px);
       background-size: 20px 20px;
       background-attachment: local;
     }
@@ -4531,26 +5008,34 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-      padding: 8px 14px;
+      gap: 6px;
+      flex-wrap: nowrap;
+      height: 36px;
+      padding: 0 10px;
       border-bottom: 1px solid var(--pdf-nb-border);
-      background: rgba(127, 127, 127, 0.045);
+      background: rgba(127, 127, 127, 0.04);
       flex-shrink: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .pdf-notebook-head::-webkit-scrollbar {
+      display: none;
     }
 
     .pdf-notebook-title {
-      font-size: 12.5px;
-      font-weight: 660;
+      font-size: 12px;
+      font-weight: 600;
       color: var(--pdf-nb-ink);
       display: inline-flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
+      flex-shrink: 0;
     }
 
     .pdf-nb-save-status {
       font-family: var(--font-mono);
-      font-size: 10.5px;
+      font-size: 10px;
       color: var(--pdf-nb-muted);
       font-weight: 500;
     }
@@ -4558,21 +5043,23 @@
     .pdf-notebook-controls {
       display: flex;
       align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
+      gap: 4px;
+      flex-wrap: nowrap;
+      flex-shrink: 0;
     }
 
     .pdf-notebook-scope-tabs {
       display: inline-flex;
-      gap: 2px;
+      gap: 1px;
     }
 
     .pdf-nb-tab {
-      padding: 3px 7px;
+      padding: 2px 6px;
       border-radius: 5px;
       font-size: 11px;
       font-weight: 550;
       color: var(--pdf-nb-muted);
+      white-space: nowrap;
       transition: background 0.12s ease, color 0.12s ease;
     }
 
@@ -4587,35 +5074,13 @@
       font-weight: 620;
     }
 
-    .pdf-nb-paper-pills {
-      display: inline-flex;
-      gap: 2px;
-    }
-
-    .pdf-nb-paper-btn {
-      padding: 2px 6px;
-      border-radius: 5px;
-      font-size: 10.5px;
-      color: var(--pdf-nb-muted);
-    }
-
-    .pdf-nb-paper-btn:hover {
-      color: var(--pdf-nb-ink);
-    }
-
-    .pdf-nb-paper-btn.active {
-      background: rgba(127, 127, 127, 0.16);
-      color: var(--pdf-nb-ink);
-      font-weight: 600;
-    }
-
-    /* Compact Markdown Toolbar for Notebook */
+    /* Compact Toggleable Markdown Toolbar for Notebook */
     .pdf-nb-format-bar {
       display: flex;
       align-items: center;
       gap: 2px;
       flex-wrap: wrap;
-      padding: 4px 12px;
+      padding: 3px 10px;
       border-bottom: 1px solid var(--pdf-nb-border);
       background: rgba(127, 127, 127, 0.025);
       flex-shrink: 0;
@@ -4626,9 +5091,9 @@
     }
 
     .pdf-nb-fmt-btn {
-      padding: 3px 7px;
+      padding: 2px 6px;
       border-radius: 5px;
-      font-size: 11.5px;
+      font-size: 11px;
       color: var(--pdf-nb-muted);
       transition: background 0.12s ease, color 0.12s ease;
     }
@@ -4640,9 +5105,10 @@
 
     .pdf-nb-fmt-sep {
       width: 1px;
-      height: 14px;
+      height: 13px;
       background: var(--pdf-nb-border);
-      margin: 0 4px;
+      margin: 0 3px;
+      flex-shrink: 0;
     }
 
     /* Full-Height Interactive Markdown Workspace (Write / Split / Read) */
@@ -4669,11 +5135,16 @@
       background: transparent;
       color: var(--pdf-nb-ink);
       font-family: var(--font-sans);
-      font-size: 14.5px;
-      line-height: 28px;
-      padding: 16px 24px 32px 44px;
+      font-size: var(--pdf-nb-font-size, 14.5px);
+      line-height: var(--pdf-nb-line-h, 27px);
+      padding: 12px 16px 24px;
       overflow-y: auto;
       tab-size: 2;
+    }
+
+    .pdf-notebook-sheet[data-nb-paper="lined"] .pdf-nb-md-editor,
+    .pdf-notebook-sheet[data-nb-paper="lined"] .pdf-nb-md-preview {
+      padding-left: 42px;
     }
 
     .pdf-nb-md-editor::placeholder {
@@ -4685,10 +5156,10 @@
       flex: 1;
       min-height: 0;
       overflow-y: auto;
-      padding: 16px 26px 36px 44px;
+      padding: 12px 16px 24px;
       color: var(--pdf-nb-ink);
-      font-size: 14.5px;
-      line-height: 1.72;
+      font-size: var(--pdf-nb-font-size, 14.5px);
+      line-height: 1.65;
     }
 
     .pdf-nb-workspace[data-nb-view="split"] .pdf-nb-md-editor {
@@ -6448,11 +6919,13 @@
 
     /* ---------------- Clean Print / PDF Export (@media print) ---------------- */
     @media print {
+      * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
       body, html {
         height: auto !important;
         overflow: visible !important;
-        background: #ffffff !important;
-        color: #111111 !important;
       }
       .app-shell > :not(#readerPane),
       .reader-top-tabs,
@@ -6465,8 +6938,13 @@
       .reader-progress-track,
       .reader-editor-pane,
       .reader-popover,
+      .reader-export-menu,
+      .reader-page-slash-menu,
+      .cmd-palette-backdrop,
       .reader-drop-overlay,
       .reader-paper-grain,
+      .pdf-corner-ribbon,
+      .pdf-leaf-scan-toggle,
       .code-copy-btn {
         display: none !important;
       }
@@ -7223,6 +7701,21 @@
               accept=".pdf,.docx,.xlsx,.pptx,.csv,.tsv,.md,.markdown,.txt,.json,.yaml,.yml,.xml,.html,.css,.js,.ts,.tsx,.py,.sql,.sh,.png,.jpg,.jpeg,.webp,.gif"
             >
             <div id="pendingFilesBar" class="pending-files-bar" hidden></div>
+            <div id="voiceRecordingBar" class="voice-recording-bar" role="status" aria-live="polite" hidden>
+              <div class="voice-rec-left">
+                <span class="voice-rec-dot" aria-hidden="true"></span>
+                <div id="voiceWave" class="voice-wave" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span><span></span>
+                </div>
+                <span id="voiceRecLabel">Listening…</span>
+                <span id="voiceRecTimer" class="voice-rec-timer">0:00</span>
+                <span id="voiceRecMeta" class="voice-rec-meta"></span>
+              </div>
+              <div class="voice-rec-actions">
+                <button id="voiceCancelBtn" class="btn-sm" type="button" title="Discard recording (Esc)">Cancel</button>
+                <button id="voiceDoneBtn" class="btn-sm primary" type="button" title="Stop and transcribe now">Transcribe</button>
+              </div>
+            </div>
             <textarea
               id="promptInput"
               class="composer-input"
@@ -7284,6 +7777,21 @@
                 </button>
               </div>
               <div class="composer-right">
+                <button id="voiceSettingsBtn" class="chip-toggle voice-model-pill" type="button" title="Choose voice transcription model &amp; language (Sunflower ASR 51 / Cohere Transcribe 2.0 Nano / Custom)">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                    <line x1="12" x2="12" y1="19" y2="22"></line>
+                  </svg>
+                  <span id="voiceModelPillText">Sunflower 51</span>
+                </button>
+                <button id="voiceMicBtn" class="voice-mic-btn" type="button" aria-label="Voice transcribe" aria-pressed="false" title="Click to speak &amp; transcribe (Alt+M)">
+                  <svg id="voiceMicIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                    <line x1="12" x2="12" y1="19" y2="22"></line>
+                  </svg>
+                </button>
                 <button id="stopBtn" class="stop-pill" type="button" hidden>
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
                     <rect x="4" y="4" width="16" height="16" rx="3"></rect>
@@ -8176,6 +8684,62 @@
     </div>
   </dialog>
 
+  <!-- Voice Transcribe & Modular ASR Models Modal (real /api/asr/*) -->
+  <dialog id="voiceDialog" class="panel-dialog" closedby="any">
+    <div class="dialog-head">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <h2>Voice Transcribe</h2>
+        <span id="voiceDeviceBadge" class="tag">CPU</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <input id="voiceAudioFileInput" type="file" accept="audio/*,.webm,.ogg,.opus,.wav,.mp3,.m4a,.flac" hidden>
+        <button id="voiceUploadAudioBtn" class="btn-sm" type="button" title="Transcribe an audio file using the active ASR model">+ Audio File</button>
+        <button class="icon-btn" type="button" data-close-dialog="voiceDialog" aria-label="Close">✕</button>
+      </div>
+    </div>
+    <div class="dialog-body">
+      <div class="voice-dialog-controls">
+        <div class="voice-field">
+          <label for="voiceLanguageSelect">Spoken Language</label>
+          <select id="voiceLanguageSelect" class="voice-select"></select>
+        </div>
+        <div id="voiceTranscriptModeWrap" class="voice-field" style="max-width:190px;" hidden>
+          <label for="voiceTranscriptModeSelect">Transcript Style</label>
+          <select id="voiceTranscriptModeSelect" class="voice-select">
+            <option value="clean">Clean (dictation)</option>
+            <option value="verbatim">Verbatim (as spoken)</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="voiceSetupBanner" class="voice-setup-banner" hidden></div>
+      <div id="voicePullStatus" class="pull-status" hidden></div>
+
+      <div id="voiceModelsList" style="display:flex; flex-direction:column; gap:8px;"></div>
+
+      <details id="voiceCustomDetails" class="voice-custom-details">
+        <summary>+ Add Custom ASR Model (HuggingFace or Local Endpoint)</summary>
+        <form id="voiceCustomForm" class="voice-custom-form">
+          <input id="voiceCustomName" class="pull-input" type="text" placeholder="Display name (e.g. Whisper Small)" required maxlength="120">
+          <select id="voiceCustomBackend" class="voice-select" aria-label="ASR backend">
+            <option value="transformers_whisper">HuggingFace Whisper (Transformers)</option>
+            <option value="sunflower_whisper">Sunflower Whisper (African langs)</option>
+            <option value="cohere_transcribe">Cohere Transcribe (Transformers)</option>
+            <option value="faster_whisper">Faster-Whisper (CTranslate2 CPU)</option>
+            <option value="openai_compatible">OpenAI-Compatible Server (vLLM / whisper.cpp)</option>
+          </select>
+          <input id="voiceCustomRepo" class="pull-input full" type="text" placeholder="Model ID / Repo (e.g. openai/whisper-small or CohereLabs/cohere-transcribe-2.0-nano)" required maxlength="256">
+          <input id="voiceCustomUseCase" class="pull-input" type="text" placeholder="Use case badge (e.g. French &amp; English)" maxlength="80">
+          <input id="voiceCustomEndpoint" class="pull-input" type="url" placeholder="Endpoint URL (only for OpenAI-compatible)" maxlength="400">
+          <div class="full" style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <span id="voiceCustomFeedback" style="font-size:11.5px; color:var(--muted);"></span>
+            <button type="submit" class="btn-sm primary">Add Model</button>
+          </div>
+        </form>
+      </details>
+    </div>
+  </dialog>
+
   <script>
     // ---------------- DOM Refs ----------------
     const appShell = document.getElementById("appShell");
@@ -8236,6 +8800,35 @@
     const promptInput = document.getElementById("promptInput");
     const sendBtn = document.getElementById("sendBtn");
     const stopBtn = document.getElementById("stopBtn");
+    const voiceSettingsBtn = document.getElementById("voiceSettingsBtn");
+    const voiceModelPillText = document.getElementById("voiceModelPillText");
+    const voiceMicBtn = document.getElementById("voiceMicBtn");
+    const voiceMicIcon = document.getElementById("voiceMicIcon");
+    const voiceRecordingBar = document.getElementById("voiceRecordingBar");
+    const voiceWave = document.getElementById("voiceWave");
+    const voiceRecLabel = document.getElementById("voiceRecLabel");
+    const voiceRecTimer = document.getElementById("voiceRecTimer");
+    const voiceRecMeta = document.getElementById("voiceRecMeta");
+    const voiceCancelBtn = document.getElementById("voiceCancelBtn");
+    const voiceDoneBtn = document.getElementById("voiceDoneBtn");
+    const voiceDialog = document.getElementById("voiceDialog");
+    const voiceDeviceBadge = document.getElementById("voiceDeviceBadge");
+    const voiceAudioFileInput = document.getElementById("voiceAudioFileInput");
+    const voiceUploadAudioBtn = document.getElementById("voiceUploadAudioBtn");
+    const voiceLanguageSelect = document.getElementById("voiceLanguageSelect");
+    const voiceTranscriptModeWrap = document.getElementById("voiceTranscriptModeWrap");
+    const voiceTranscriptModeSelect = document.getElementById("voiceTranscriptModeSelect");
+    const voiceSetupBanner = document.getElementById("voiceSetupBanner");
+    const voicePullStatus = document.getElementById("voicePullStatus");
+    const voiceModelsList = document.getElementById("voiceModelsList");
+    const voiceCustomDetails = document.getElementById("voiceCustomDetails");
+    const voiceCustomForm = document.getElementById("voiceCustomForm");
+    const voiceCustomName = document.getElementById("voiceCustomName");
+    const voiceCustomBackend = document.getElementById("voiceCustomBackend");
+    const voiceCustomRepo = document.getElementById("voiceCustomRepo");
+    const voiceCustomUseCase = document.getElementById("voiceCustomUseCase");
+    const voiceCustomEndpoint = document.getElementById("voiceCustomEndpoint");
+    const voiceCustomFeedback = document.getElementById("voiceCustomFeedback");
     const slashSearchBtn = document.getElementById("slashSearchBtn");
     const slashResearchBtn = document.getElementById("slashResearchBtn");
     const slashMediaBtn = document.getElementById("slashMediaBtn");
@@ -9265,27 +9858,64 @@
       { fmt: "txt", label: "Plain Text", ext: ".txt", hint: "Clean stripped text" },
     ];
 
-    async function exportMarkdownContent(rawText, fmt, triggerBtn = null) {
+    function getActiveReaderExportOptions() {
+      return {
+        title: (readerCurrentDoc && readerCurrentDoc.title) || "",
+        template_id: readerActiveTemplateId || null,
+        paper_tone: readerPaperTone || null,
+        font_size_px: Number(readerFontSize) || null,
+        line_height: Number(readerLineHeight) || null,
+      };
+    }
+
+    async function exportMarkdownContent(rawText, fmt, triggerBtn = null, options = null) {
       const clean = String(rawText || "").trim();
       if (!clean) return;
-      const firstHeading = (clean.match(/^#{1,3}\s+(.+)$/m) || [])[1] || conversationTitle || "Document";
-      const title = firstHeading.replace(/[*`#]/g, "").trim().slice(0, 90) || "Document";
-      const prevLabel = triggerBtn ? triggerBtn.textContent : "";
+      const opts = options && typeof options === "object" ? options : {};
+      const parsedFm =
+        typeof parseMarkdownFrontmatter === "function" ? parseMarkdownFrontmatter(clean) : { meta: {}, body: clean };
+      const fmTitle = parsedFm && parsedFm.meta && parsedFm.meta.title ? String(parsedFm.meta.title).trim() : "";
+      const bodyForHeading = (parsedFm && parsedFm.body) || clean;
+      const firstHeading =
+        (bodyForHeading.match(/^#{1,3}\s+(.+)$/m) || [])[1] ||
+        opts.title ||
+        conversationTitle ||
+        "Document";
+      const title =
+        (fmTitle || firstHeading).replace(/[*`#]/g, "").trim().slice(0, 90) || "Document";
+
+      const prevHtml = triggerBtn ? triggerBtn.innerHTML : "";
+      const prevTitle = triggerBtn ? triggerBtn.title : "";
+      const isIconBtn = Boolean(triggerBtn && triggerBtn.classList.contains("icon-btn"));
       if (triggerBtn) {
         triggerBtn.disabled = true;
-        triggerBtn.textContent = `Exporting ${fmt.toUpperCase()}…`;
+        triggerBtn.title = `Exporting ${fmt.toUpperCase()}…`;
+        if (isIconBtn) {
+          triggerBtn.innerHTML =
+            '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">' +
+            '<path d="M21 12a9 9 0 1 1-6.219-8.56"><animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="0.8s" repeatCount="indefinite"/></path>' +
+            "</svg>";
+        } else {
+          triggerBtn.textContent = `Exporting ${fmt.toUpperCase()}…`;
+        }
       }
       try {
+        const payload = {
+          title,
+          content: clean,
+          format: fmt,
+          conversation_id: incognitoMode ? null : conversationId,
+          incognito: incognitoMode,
+        };
+        if (opts.template_id) payload.template_id = opts.template_id;
+        if (opts.paper_tone) payload.paper_tone = opts.paper_tone;
+        if (opts.font_size_px) payload.font_size_px = opts.font_size_px;
+        if (opts.line_height) payload.line_height = opts.line_height;
+
         const resp = await fetch("/api/files/export", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            title,
-            content: clean,
-            format: fmt,
-            conversation_id: incognitoMode ? null : conversationId,
-            incognito: incognitoMode,
-          }),
+          body: JSON.stringify(payload),
         });
         if (!resp.ok) {
           const err = await resp.json().catch(() => ({}));
@@ -9301,7 +9931,8 @@
       } finally {
         if (triggerBtn) {
           triggerBtn.disabled = false;
-          triggerBtn.textContent = prevLabel;
+          triggerBtn.innerHTML = prevHtml;
+          triggerBtn.title = prevTitle;
         }
       }
     }
@@ -13052,6 +13683,9 @@
         btn.classList.toggle("active", btn.getAttribute("data-paper-tone") === readerPaperTone);
       });
       syncReaderThemeDarkButtons();
+      if (isPdfReaderActive() && pdfStudio.theme === "notebook" && readerBody.querySelector("#pdfNotebookSheet")) {
+        applyPdfNotebookZoom();
+      }
     }
 
     function positionReaderPopover(popover, anchorBtn) {
@@ -13756,12 +14390,13 @@
       notebookPaper: "lined", // lined | dot | grid | blank
       notebookScope: "page", // page | general | all
       notebookView: "write", // write | split | read
+      notebookFormatOpen: false,
       notebookSplitPct: (() => {
         try {
           const v = Number(localStorage.getItem(PDF_NB_SPLIT_KEY));
-          return v >= 28 && v <= 72 ? v : 48;
+          return v >= 24 && v <= 76 ? v : 50;
         } catch (_) {
-          return 48;
+          return 50;
         }
       })(),
       notebookSaveTimer: null,
@@ -14217,6 +14852,56 @@
       schedulePdfStateSave();
     }
 
+    function fitNotebookPageText(paneEl) {
+      if (!paneEl || !paneEl.isConnected) return;
+      const zoom = Number(pdfStudio.zoom || 1);
+      if (paneEl.classList.contains("is-scan-pane")) {
+        const img = paneEl.querySelector("img");
+        const isZoomed = zoom > 1.02;
+        paneEl.classList.toggle("is-zoomed-scan", isZoomed);
+        if (img) {
+          img.style.width = isZoomed ? `${Math.round(zoom * 100)}%` : "100%";
+          img.style.height = isZoomed ? "auto" : "100%";
+        }
+        return;
+      }
+      const availH = paneEl.clientHeight;
+      if (availH < 60) return;
+      const basePx = Math.max(13, Math.min(20, Number(readerFontSize) || 15.5));
+      // Find the natural single-page fit size so each page fits cleanly at 100% zoom
+      let fitPx = basePx;
+      paneEl.style.setProperty("--pdf-nb-page-font-size", `${fitPx}px`);
+      if (paneEl.scrollHeight > availH + 2) {
+        let lo = 11.2;
+        let hi = basePx;
+        for (let i = 0; i < 7; i++) {
+          const mid = (lo + hi) / 2;
+          paneEl.style.setProperty("--pdf-nb-page-font-size", `${mid.toFixed(2)}px`);
+          if (paneEl.scrollHeight <= availH + 2) {
+            lo = mid;
+          } else {
+            hi = mid;
+          }
+        }
+        fitPx = Math.round(lo * 10) / 10;
+      }
+      const finalPx = Math.max(10.5, Math.min(34, Math.round(fitPx * zoom * 10) / 10));
+      paneEl.style.setProperty("--pdf-nb-page-font-size", `${finalPx}px`);
+    }
+
+    function applyPdfNotebookZoom() {
+      const root = readerBody.querySelector("#pdfStudioRoot");
+      if (root) root.classList.toggle("is-zoomed", (pdfStudio.zoom || 1) > 1.02);
+      const sheet = readerBody.querySelector("#pdfNotebookSheet");
+      const zoom = Number(pdfStudio.zoom || 1);
+      if (sheet) {
+        sheet.style.setProperty("--pdf-nb-font-size", `${Math.round(14.5 * zoom * 10) / 10}px`);
+        sheet.style.setProperty("--pdf-nb-line-h", `${Math.round(27 * zoom * 10) / 10}px`);
+      }
+      const paneEl = readerBody.querySelector("#pdfNbPagePane");
+      if (paneEl) fitNotebookPageText(paneEl);
+    }
+
     function setPdfZoom(nextZoom) {
       const clamped = Math.max(0.6, Math.min(2.0, Math.round(nextZoom * 100) / 100));
       pdfStudio.zoom = clamped;
@@ -14225,6 +14910,8 @@
           "--reader-font-size",
           `${Math.round(readerFontSize * clamped * 10) / 10}px`
         );
+      } else if (pdfStudio.theme === "notebook" && readerBody.querySelector("#pdfNotebookSheet")) {
+        applyPdfNotebookZoom();
       } else {
         renderPdfStage();
       }
@@ -14677,11 +15364,19 @@
         btn.hidden = pdfStudio.notebookScope === "all";
       });
 
-      sheet.querySelectorAll(".pdf-nb-paper-btn[data-nb-paper]").forEach((btn) => {
-        btn.classList.toggle("active", btn.getAttribute("data-nb-paper") === pdfStudio.notebookPaper);
-      });
+      const paperCycleBtn = sheet.querySelector("#pdfNbPaperCycleBtn");
+      if (paperCycleBtn) {
+        const paperNames = { blank: "Blank", lined: "Lined", dot: "Dot", grid: "Grid" };
+        paperCycleBtn.textContent = paperNames[pdfStudio.notebookPaper] || "Blank";
+      }
 
-      // Sticky page tabs along the right edge for every bookmarked or noted page
+      const fmtToggleBtn = sheet.querySelector("#pdfNbFmtToggleBtn");
+      if (fmtToggleBtn) {
+        fmtToggleBtn.classList.toggle("active", Boolean(pdfStudio.notebookFormatOpen));
+        fmtToggleBtn.hidden = pdfStudio.notebookScope === "all" || pdfStudio.notebookView === "read";
+      }
+
+      // Sticky page tabs along the right edge only when bookmarked or noted pages exist
       if (stickyTabsEl) {
         stickyTabsEl.innerHTML = "";
         const tabMap = new Map();
@@ -14692,6 +15387,7 @@
           if (n.page > 0 && !tabMap.has(n.page)) tabMap.set(n.page, n.color || "violet");
         }
         const sortedPages = Array.from(tabMap.keys()).sort((a, b) => a - b).slice(0, 18);
+        stickyTabsEl.hidden = sortedPages.length === 0;
         for (const pg of sortedPages) {
           const tab = document.createElement("button");
           tab.type = "button";
@@ -14755,7 +15451,9 @@
       // PAGE or BOOK SCOPE: Full-canvas Markdown Write / Split / Read
       const md = composeMarkdownForPdfPage(targetPage);
       workspace.dataset.nbView = pdfStudio.notebookView;
-      if (formatBar) formatBar.hidden = pdfStudio.notebookView === "read";
+      if (formatBar) {
+        formatBar.hidden = !pdfStudio.notebookFormatOpen || pdfStudio.notebookView === "read";
+      }
       if (editor) {
         editor.hidden = pdfStudio.notebookView === "read";
         if (document.activeElement !== editor) {
@@ -14960,7 +15658,12 @@
             lastH = h;
             if (resizeRaf) cancelAnimationFrame(resizeRaf);
             resizeRaf = requestAnimationFrame(() => {
-              if (pdfStudio.fileId && isPdfPagedLayout(pdfStudio.theme) && pdfStudio.theme !== "original_pdf") {
+              if (!pdfStudio.fileId || !isPdfPagedLayout(pdfStudio.theme) || pdfStudio.theme === "original_pdf") {
+                return;
+              }
+              if (pdfStudio.theme === "notebook" && readerBody.querySelector("#pdfNotebookSheet")) {
+                applyPdfNotebookZoom();
+              } else {
                 renderPdfStage();
               }
             });
@@ -14973,7 +15676,7 @@
               if (pdfStudio.theme === "original_pdf" || pdfStudio.zoom > 1.02) return;
               if (e.target && e.target.closest("#pdfNotebookSheet")) return;
               // If the user is scrolling inside a tall Markdown leaf that actually overflows, let it scroll naturally
-              const leafScroll = e.target && e.target.closest(".pdf-md-leaf-body");
+              const leafScroll = e.target && e.target.closest(".pdf-md-leaf-body, .pdf-nb-page-pane");
               if (leafScroll && leafScroll.scrollHeight > leafScroll.clientHeight + 4) {
                 const atTop = leafScroll.scrollTop <= 2;
                 const atBottom =
@@ -15108,62 +15811,105 @@
         return;
       }
 
-      // 2. NOTEBOOK THEME: Full-Viewport Resizable Split (Markdown PDF Page | Interactive Markdown Notebook)
+      // 2. NOTEBOOK THEME: Full-Bleed Resizable Split (Auto-Fitted Extracted Page | Zoomable Markdown Notebook)
       if (pdfStudio.theme === "notebook") {
         const p = pdfStudio.currentPage || 1;
-        const fullW = Math.max(400, stage.clientWidth);
-        const fullH = Math.max(260, stage.clientHeight);
-        const leftPct = Math.max(28, Math.min(72, Number(pdfStudio.notebookSplitPct) || 48));
-        const leftPaneW = Math.max(240, fullW * (leftPct / 100) - 22);
-        const leftPaneH = Math.max(220, fullH - 20);
+        const leftPct = Math.max(24, Math.min(76, Number(pdfStudio.notebookSplitPct) || 50));
 
         const desk = document.createElement("div");
         desk.className = "pdf-notebook-desk";
 
+        // Left Pane: 100% full-bleed extracted Markdown page (auto-fits viewport, scales smoothly with zoom & split drag)
         const bookCol = document.createElement("div");
         bookCol.className = "pdf-notebook-book-col";
         bookCol.style.width = `${leftPct}%`;
+        bookCol.append(makePdfPageRibbonBtn(p));
 
-        const pageW = Math.min(leftPaneW, leftPaneH * aspect);
-        const pageH = pageW / aspect;
+        const pgObj = getPdfPageMdObj(p);
+        const showScan =
+          pdfStudio.scanOverrides.has(p) ||
+          ((pgObj.is_image_page || !pgObj.markdown.trim()) && pdfStudio.hasRenderer);
 
-        const leaf = document.createElement("div");
-        leaf.className = "pdf-book-leaf left-leaf";
-        leaf.append(makePdfPageRibbonBtn(p));
-        leaf.append(makePdfMarkdownOrScanLeaf(p, { widthPx: pageW, heightPx: pageH }));
-        attachEdgeTurnZones(leaf, p, { showPrev: true, showNext: true });
-        bookCol.append(leaf);
+        const pagePane = document.createElement("div");
+        pagePane.id = "pdfNbPagePane";
+        if (showScan && pdfStudio.hasRenderer) {
+          pagePane.className = "pdf-nb-page-pane is-scan-pane";
+          const img = document.createElement("img");
+          img.alt = `Page ${p}`;
+          img.src = pdfPageImgUrl(p, 144);
+          pagePane.append(img);
+        } else {
+          pagePane.className = "pdf-nb-page-pane md-content reader-prose";
+          pagePane.innerHTML =
+            renderMarkdown(pgObj.markdown || `*Page ${p}*`, null, { sidenotes: false }) ||
+            `<p><em>Page ${p}</em></p>`;
+        }
+        bookCol.append(pagePane);
 
-        // Draggable Split Resizer Spine
+        // Subtle hover Scan/MD toggle when renderer is available and text exists
+        if (pdfStudio.hasRenderer && !pgObj.is_image_page && pgObj.markdown.trim()) {
+          const toggle = document.createElement("button");
+          toggle.type = "button";
+          toggle.className = `pdf-leaf-scan-toggle${showScan ? " active" : ""}`;
+          toggle.textContent = showScan ? "MD" : "Scan";
+          toggle.title = showScan
+            ? "Switch page back to extracted Markdown"
+            : "Peek at original PDF scan for this page";
+          toggle.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (showScan) pdfStudio.scanOverrides.delete(p);
+            else pdfStudio.scanOverrides.add(p);
+            renderPdfStage();
+          });
+          bookCol.append(toggle);
+        }
+
+        // Tiny non-blocking hover page-turn chevrons (never cover text)
+        const prevBtn = document.createElement("button");
+        prevBtn.type = "button";
+        prevBtn.className = "pdf-nb-nav-btn prev";
+        prevBtn.title = "Previous page (←)";
+        prevBtn.disabled = p <= 1;
+        prevBtn.innerHTML =
+          '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m15 18-6-6 6-6"></path></svg>';
+        prevBtn.addEventListener("click", () => stepPdfPage(-1));
+        bookCol.append(prevBtn);
+
+        const nextBtn = document.createElement("button");
+        nextBtn.type = "button";
+        nextBtn.className = "pdf-nb-nav-btn next";
+        nextBtn.title = "Next page (→)";
+        nextBtn.disabled = p >= total;
+        nextBtn.innerHTML =
+          '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m9 18 6-6-6-6"></path></svg>';
+        nextBtn.addEventListener("click", () => stepPdfPage(1));
+        bookCol.append(nextBtn);
+
+        // Sleek Draggable Split Divider
         const resizer = document.createElement("div");
         resizer.className = "pdf-notebook-resizer";
-        resizer.title = "Drag to resize Book / Notebook split (double-click to reset)";
-        for (let i = 0; i < 7; i++) {
-          const ring = document.createElement("span");
-          ring.className = "pdf-binding-ring";
-          resizer.append(ring);
-        }
+        resizer.title = "Drag to adjust split (double-click to reset 50 / 50)";
         resizer.addEventListener("dblclick", () => {
-          pdfStudio.notebookSplitPct = 48;
-          try { localStorage.setItem(PDF_NB_SPLIT_KEY, "48"); } catch (_) {}
-          renderPdfStage();
+          pdfStudio.notebookSplitPct = 50;
+          bookCol.style.width = "50%";
+          try { localStorage.setItem(PDF_NB_SPLIT_KEY, "50"); } catch (_) {}
+          requestAnimationFrame(() => fitNotebookPageText(pagePane));
         });
         resizer.addEventListener("pointerdown", (e) => {
           e.preventDefault();
           resizer.classList.add("dragging");
           const deskRect = desk.getBoundingClientRect();
+          let fitRaf = 0;
           const onMove = (ev) => {
             const pct = ((ev.clientX - deskRect.left) / Math.max(1, deskRect.width)) * 100;
-            const clamped = Math.max(28, Math.min(72, Math.round(pct * 10) / 10));
+            const clamped = Math.max(24, Math.min(76, Math.round(pct * 10) / 10));
             pdfStudio.notebookSplitPct = clamped;
             bookCol.style.width = `${clamped}%`;
-            const curLeftW = Math.max(220, deskRect.width * (clamped / 100) - 22);
-            const curW = Math.min(curLeftW, leftPaneH * aspect);
-            const curH = curW / aspect;
-            const inner = leaf.querySelector(".pdf-md-leaf-body, .pdf-page-img-wrap");
-            if (inner) {
-              inner.style.width = `${Math.round(curW)}px`;
-              inner.style.height = `${Math.round(curH)}px`;
+            if (!fitRaf) {
+              fitRaf = requestAnimationFrame(() => {
+                fitRaf = 0;
+                fitNotebookPageText(pagePane);
+              });
             }
           };
           const onUp = () => {
@@ -15171,12 +15917,13 @@
             window.removeEventListener("pointermove", onMove);
             window.removeEventListener("pointerup", onUp);
             try { localStorage.setItem(PDF_NB_SPLIT_KEY, String(pdfStudio.notebookSplitPct)); } catch (_) {}
+            requestAnimationFrame(() => fitNotebookPageText(pagePane));
           };
           window.addEventListener("pointermove", onMove);
           window.addEventListener("pointerup", onUp);
         });
 
-        // Right Full-Viewport Interactive Markdown Notebook Sheet + Sticky Page Tabs
+        // Right Pane: Clean, Minimal, Zoomable Interactive Markdown Notebook
         const nbWrap = document.createElement("div");
         nbWrap.className = "pdf-notebook-sheet-wrap";
 
@@ -15187,32 +15934,26 @@
         sheet.innerHTML =
           `<div class="pdf-notebook-head">` +
             `<div class="pdf-notebook-title">` +
-              `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>` +
-              `<span id="pdfNotebookTitle">Page ${p}</span>` +
-              `<span id="pdfNbSaveStatus" class="pdf-nb-save-status">Saved</span>` +
-            `</div>` +
-            `<div class="pdf-notebook-controls">` +
               `<div class="pdf-notebook-scope-tabs" role="tablist" aria-label="Notebook scope">` +
                 `<button type="button" class="pdf-nb-tab" data-nb-scope="page">p. ${p}</button>` +
                 `<button type="button" class="pdf-nb-tab" data-nb-scope="general">Book</button>` +
                 `<button type="button" class="pdf-nb-tab" data-nb-scope="all">All</button>` +
               `</div>` +
-              `<span class="pdf-nb-fmt-sep"></span>` +
+              `<span id="pdfNbSaveStatus" class="pdf-nb-save-status">Saved</span>` +
+            `</div>` +
+            `<div class="pdf-notebook-controls">` +
               `<div class="pdf-notebook-scope-tabs" role="group" aria-label="Markdown mode">` +
-                `<button type="button" class="pdf-nb-tab" data-nb-view="write" title="Direct Markdown editor">Write</button>` +
-                `<button type="button" class="pdf-nb-tab" data-nb-view="split" title="Live Markdown + rendered preview">Split</button>` +
-                `<button type="button" class="pdf-nb-tab" data-nb-view="read" title="Interactive rendered Markdown">Read</button>` +
+                `<button type="button" class="pdf-nb-tab" data-nb-view="write" title="Write Markdown">Write</button>` +
+                `<button type="button" class="pdf-nb-tab" data-nb-view="split" title="Write + Live Preview">Split</button>` +
+                `<button type="button" class="pdf-nb-tab" data-nb-view="read" title="Rendered Markdown">Read</button>` +
               `</div>` +
               `<span class="pdf-nb-fmt-sep"></span>` +
-              `<div class="pdf-nb-paper-pills" role="group" aria-label="Notebook paper">` +
-                `<button type="button" class="pdf-nb-paper-btn" data-nb-paper="lined">Lined</button>` +
-                `<button type="button" class="pdf-nb-paper-btn" data-nb-paper="dot">Dot</button>` +
-                `<button type="button" class="pdf-nb-paper-btn" data-nb-paper="grid">Grid</button>` +
-                `<button type="button" class="pdf-nb-paper-btn" data-nb-paper="blank">Blank</button>` +
-              `</div>` +
+              `<button type="button" class="pdf-nb-tab" id="pdfNbPaperCycleBtn" title="Cycle notebook paper (Blank / Lined / Dot / Grid)">Lined</button>` +
+              `<button type="button" class="pdf-nb-tab" id="pdfNbPullPageBtn" title="Insert quote from Page ${p}">“ Quote</button>` +
+              `<button type="button" class="pdf-nb-tab" id="pdfNbFmtToggleBtn" title="Toggle Markdown formatting bar"><strong>Aa</strong></button>` +
             `</div>` +
           `</div>` +
-          `<div id="pdfNbFormatBar" class="pdf-nb-format-bar" role="toolbar" aria-label="Notebook Markdown tools">` +
+          `<div id="pdfNbFormatBar" class="pdf-nb-format-bar" role="toolbar" aria-label="Notebook Markdown tools" hidden>` +
             `<button type="button" class="pdf-nb-fmt-btn" data-nb-fmt="h2" title="Heading">H2</button>` +
             `<button type="button" class="pdf-nb-fmt-btn" data-nb-fmt="bold" title="Bold (Ctrl+B)"><strong>B</strong></button>` +
             `<button type="button" class="pdf-nb-fmt-btn" data-nb-fmt="italic" title="Italic (Ctrl+I)"><em>I</em></button>` +
@@ -15223,8 +15964,6 @@
             `<button type="button" class="pdf-nb-fmt-btn" data-nb-fmt="callout" title="Callout">[!Note]</button>` +
             `<button type="button" class="pdf-nb-fmt-btn" data-nb-fmt="task" title="Checklist">☑ Task</button>` +
             `<button type="button" class="pdf-nb-fmt-btn" data-nb-fmt="table" title="Table">Table</button>` +
-            `<span class="pdf-nb-fmt-sep"></span>` +
-            `<button type="button" class="pdf-nb-fmt-btn" id="pdfNbPullPageBtn" title="Pull an excerpt from Page ${p} as a Markdown blockquote">“ Pull Page</button>` +
           `</div>` +
           `<div id="pdfNbWorkspace" class="pdf-nb-workspace" data-nb-view="${escapeHtml(pdfStudio.notebookView)}">` +
             `<textarea id="pdfNbMdEditor" class="pdf-nb-md-editor pdf-nb-surface" spellcheck="true"></textarea>` +
@@ -15234,6 +15973,7 @@
         const stickyTabs = document.createElement("div");
         stickyTabs.id = "pdfStickyTabs";
         stickyTabs.className = "pdf-sticky-tabs";
+        stickyTabs.hidden = true;
 
         nbWrap.append(sheet, stickyTabs);
         desk.append(bookCol, resizer, nbWrap);
@@ -15286,12 +16026,16 @@
             renderPdfNotebookPane();
           });
         });
-        sheet.querySelectorAll("[data-nb-paper]").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            pdfStudio.notebookPaper = btn.getAttribute("data-nb-paper") || "lined";
-            renderPdfNotebookPane();
-            schedulePdfStateSave();
-          });
+        const paperOrder = ["blank", "lined", "dot", "grid"];
+        sheet.querySelector("#pdfNbPaperCycleBtn").addEventListener("click", () => {
+          const curIdx = paperOrder.indexOf(pdfStudio.notebookPaper);
+          pdfStudio.notebookPaper = paperOrder[(curIdx + 1) % paperOrder.length];
+          renderPdfNotebookPane();
+          schedulePdfStateSave();
+        });
+        sheet.querySelector("#pdfNbFmtToggleBtn").addEventListener("click", () => {
+          pdfStudio.notebookFormatOpen = !pdfStudio.notebookFormatOpen;
+          renderPdfNotebookPane();
         });
         sheet.querySelectorAll("[data-nb-fmt]").forEach((btn) => {
           btn.addEventListener("click", () => {
@@ -15310,7 +16054,8 @@
           });
         });
         sheet.querySelector("#pdfNbPullPageBtn").addEventListener("click", async () => {
-          const txt = await fetchPdfPageTextCached(pdfStudio.currentPage || 1);
+          const sel = window.getSelection ? String(window.getSelection() || "").trim() : "";
+          const txt = sel || (await fetchPdfPageTextCached(pdfStudio.currentPage || 1));
           const snippet = (txt || "").replace(/\s+/g, " ").trim().slice(0, 320);
           insertNbText(
             snippet ? `> ${snippet}\n\n` : `> (Page ${pdfStudio.currentPage} quote)\n\n`
@@ -15352,6 +16097,7 @@
         });
 
         renderPdfNotebookPane();
+        requestAnimationFrame(() => applyPdfNotebookZoom());
 
         if (pdfStudio.pendingQuoteText) {
           const q = pdfStudio.pendingQuoteText;
@@ -17225,13 +17971,27 @@ Start writing your Markdown document here. Switch templates above to preview it 
           cat: "Export",
           label: "Export as Word Document (.docx)",
           kbd: "",
-          run: () => readerCurrentDoc && exportMarkdownContent(readerCurrentDoc.markdown, "docx", readerExportBtn),
+          run: () =>
+            readerCurrentDoc &&
+            exportMarkdownContent(
+              readerCurrentDoc.markdown,
+              "docx",
+              readerExportBtn,
+              getActiveReaderExportOptions()
+            ),
         },
         {
           cat: "Export",
           label: "Export as PDF Document (.pdf)",
           kbd: "",
-          run: () => readerCurrentDoc && exportMarkdownContent(readerCurrentDoc.markdown, "pdf", readerExportBtn),
+          run: () =>
+            readerCurrentDoc &&
+            exportMarkdownContent(
+              readerCurrentDoc.markdown,
+              "pdf",
+              readerExportBtn,
+              getActiveReaderExportOptions()
+            ),
         },
         {
           cat: "AI",
@@ -18471,7 +19231,12 @@ Start writing your Markdown document here. Switch templates above to preview it 
         window.print();
         return;
       }
-      await exportMarkdownContent(readerCurrentDoc.markdown, fmt, readerExportBtn);
+      await exportMarkdownContent(
+        readerCurrentDoc.markdown,
+        fmt,
+        readerExportBtn,
+        getActiveReaderExportOptions()
+      );
     });
 
     document.addEventListener("click", (e) => {
@@ -18996,7 +19761,15 @@ Start writing your Markdown document here. Switch templates above to preview it 
         e.preventDefault();
         if (skillsDialog.open) skillsDialog.close();
         else openSkillsModal("library");
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        toggleVoiceRecording();
       } else if (e.key === "Escape") {
+        if (voiceState.phase === "recording") {
+          e.preventDefault();
+          stopVoiceRecording({ cancel: true });
+          return;
+        }
         if (!readerCommandPalette.hidden) {
           closeCommandPalette();
           return;
@@ -19019,6 +19792,7 @@ Start writing your Markdown document here. Switch templates above to preview it 
           !modelsDialog.open &&
           !archiveDialog.open &&
           !filesDialog.open &&
+          !voiceDialog.open &&
           !templateCreatorDialog.open
         ) {
           if (!readerTransformPopover.hidden || !readerStylePopover.hidden || !readerExportMenu.hidden) {
@@ -19107,12 +19881,837 @@ Start writing your Markdown document here. Switch templates above to preview it 
 
     // Auto-wipe any active Incognito chat when the tab closes, reloads, or navigates away!
     const wipeIncognitoOnUnload = () => {
+      cleanupVoiceStream();
       if (incognitoConvId) {
         purgeIncognitoChat(incognitoConvId, { useBeacon: true });
       }
     };
     window.addEventListener("pagehide", wipeIncognitoOnUnload);
     window.addEventListener("beforeunload", wipeIncognitoOnUnload);
+
+    // ---------------- Modular Voice Transcribe (ASR) ----------------
+    const VOICE_MIC_SVG =
+      '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>' +
+      '<path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>' +
+      '<line x1="12" x2="12" y1="19" y2="22"></line>';
+    const VOICE_STOP_SVG =
+      '<rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor" stroke="none"></rect>';
+    const VOICE_SPINNER_SVG =
+      '<circle cx="12" cy="12" r="9" stroke-opacity="0.25"></circle>' +
+      '<path d="M21 12a9 9 0 0 0-9-9"></path>';
+
+    const voiceState = {
+      phase: "idle", // "idle" | "recording" | "transcribing"
+      asr: null,
+      mediaStream: null,
+      mediaRecorder: null,
+      chunks: [],
+      mimeType: "",
+      cancelRequested: false,
+      startedAt: 0,
+      timerInterval: null,
+      audioCtx: null,
+      analyser: null,
+      rafId: null,
+      lastError: null,
+      pullingModelId: null,
+      transcribeTimer: null,
+      warmupPollTimer: null,
+    };
+
+    function getActiveAsrModel() {
+      if (!voiceState.asr || !Array.isArray(voiceState.asr.models)) return null;
+      return (
+        voiceState.asr.models.find((m) => m.id === voiceState.asr.active_model_id) ||
+        voiceState.asr.models[0] ||
+        null
+      );
+    }
+
+    function shortAsrModelLabel(model) {
+      if (!model) return "Voice ASR";
+      if (model.id === "cohere-transcribe-2-nano") return "Cohere Nano";
+      if (model.id === "distil-small-en") return "Distil EN";
+      if (model.id === "sunflower-51-fast") return "Sunflower Fast";
+      if (model.id === "sunflower-51") return "Sunflower Full";
+      if (model.id === "whisper-small") return "Whisper Small";
+      return model.name.length > 16 ? model.name.slice(0, 15) + "…" : model.name;
+    }
+
+    function formatVoiceDuration(ms) {
+      const totalSec = Math.max(0, Math.floor(ms / 1000));
+      const m = Math.floor(totalSec / 60);
+      const s = totalSec % 60;
+      return `${m}:${String(s).padStart(2, "0")}`;
+    }
+
+    function getLanguageLabel(model, code) {
+      if (!model || !code) return "Auto";
+      const found = (model.languages || []).find((l) => l.code === code);
+      return found ? found.label : code;
+    }
+
+    function updateVoiceComposerUi() {
+      const active = getActiveAsrModel();
+      const shortName = shortAsrModelLabel(active);
+      const langCode = active ? active.selected_language || active.default_language || "auto" : "auto";
+      const langLabel = getLanguageLabel(active, langCode);
+
+      voiceModelPillText.textContent = shortName;
+      voiceSettingsBtn.classList.toggle("active", Boolean(active && active.loaded));
+      const ramTag = active && active.loaded
+        ? "In RAM (instant)"
+        : (voiceState.asr && voiceState.asr.warming_up ? "Warming into RAM…" : (active && active.cached_locally ? "Downloaded" : "Click to Pull"));
+      voiceSettingsBtn.title = active
+        ? `Voice ASR: ${active.name} · ${ramTag} · Language: ${langLabel}`
+        : "Configure voice transcription model";
+
+      const isRec = voiceState.phase === "recording";
+      const isBusy = voiceState.phase === "transcribing";
+
+      voiceMicBtn.classList.toggle("recording", isRec);
+      voiceMicBtn.classList.toggle("transcribing", isBusy);
+      voiceMicBtn.disabled = isBusy;
+      voiceMicBtn.setAttribute("aria-pressed", isRec ? "true" : "false");
+      voiceMicBtn.setAttribute(
+        "aria-label",
+        isRec ? "Stop recording and transcribe" : isBusy ? "Transcribing speech" : "Voice transcribe"
+      );
+      voiceMicBtn.title = isRec
+        ? "Click to stop and transcribe (Alt+M · Esc to cancel)"
+        : isBusy
+          ? "Transcribing audio…"
+          : `Speak to transcribe with ${active ? active.name : "ASR"} (Alt+M)`;
+
+      voiceMicIcon.innerHTML = isRec
+        ? VOICE_STOP_SVG
+        : isBusy
+          ? VOICE_SPINNER_SVG
+          : VOICE_MIC_SVG;
+
+      voiceRecordingBar.hidden = voiceState.phase === "idle";
+      voiceRecordingBar.classList.toggle("transcribing", isBusy);
+      voiceCancelBtn.hidden = isBusy;
+      voiceDoneBtn.hidden = isBusy;
+
+      if (isRec) {
+        voiceRecLabel.textContent = "Listening…";
+        voiceRecMeta.textContent = active ? `${shortName} · ${langLabel}` : "";
+      } else if (isBusy) {
+        voiceRecLabel.textContent = active
+          ? `Transcribing with ${active.name}…`
+          : "Transcribing…";
+        voiceRecMeta.textContent = langLabel;
+      }
+    }
+
+    function renderVoiceDialog() {
+      const asr = voiceState.asr;
+      if (!asr) return;
+      const active = getActiveAsrModel();
+      const threadsLabel = asr.cpu_threads ? `${asr.cpu_threads}T` : "";
+      if (asr.warming_up) {
+        voiceDeviceBadge.textContent = "Warming RAM…";
+        voiceDeviceBadge.className = "tag warn";
+      } else if (asr.loaded_model_ids && asr.loaded_model_ids.length > 0) {
+        voiceDeviceBadge.textContent = `In RAM · ${String(asr.device || "cpu").toUpperCase()}${threadsLabel ? " " + threadsLabel : ""}`;
+        voiceDeviceBadge.className = "tag ok";
+      } else {
+        voiceDeviceBadge.textContent = `${String(asr.device || "cpu").toUpperCase()}${threadsLabel ? " " + threadsLabel : ""}${asr.ffmpeg_available ? "" : " · no ffmpeg"}`;
+        voiceDeviceBadge.className = "tag";
+      }
+
+      // Language selector for the active model
+      voiceLanguageSelect.innerHTML = "";
+      const langs = (active && active.languages && active.languages.length)
+        ? active.languages
+        : [{ code: "en", label: "English" }];
+      const currentLang = (active && (active.selected_language || active.default_language)) || langs[0].code;
+      for (const opt of langs) {
+        const el = document.createElement("option");
+        el.value = opt.code;
+        el.textContent = opt.label;
+        if (opt.code === currentLang) el.selected = true;
+        voiceLanguageSelect.append(el);
+      }
+
+      // Transcript mode selector (e.g. Cohere Transcribe 2.0 Nano: clean vs verbatim)
+      if (active && active.supports_transcript_mode) {
+        voiceTranscriptModeWrap.hidden = false;
+        voiceTranscriptModeSelect.value =
+          active.selected_transcript_mode || active.default_transcript_mode || "clean";
+      } else {
+        voiceTranscriptModeWrap.hidden = true;
+      }
+
+      // Setup / local download / Hugging Face auth / runtime error banner
+      if (voiceState.lastError) {
+        voiceSetupBanner.hidden = false;
+        voiceSetupBanner.innerHTML =
+          `<strong>${escapeHtml(voiceState.lastError.title || "Voice ASR notice")}:</strong> ` +
+          `<span>${escapeHtml(voiceState.lastError.message)}</span>` +
+          (voiceState.lastError.hint ? `<div><code>${escapeHtml(voiceState.lastError.hint)}</code></div>` : "");
+      } else if (active && !active.runtime_available) {
+        voiceSetupBanner.hidden = false;
+        voiceSetupBanner.innerHTML =
+          `<strong>Runtime setup needed for ${escapeHtml(active.name)}:</strong> ` +
+          `<span>${escapeHtml(active.runtime_error || "Required ASR runtime is not installed.")}</span>` +
+          (active.install_hint ? `<div><code>${escapeHtml(active.install_hint)}</code></div>` : "");
+      } else if (active && active.backend !== "openai_compatible" && !active.cached_locally && !active.pulling) {
+        voiceSetupBanner.hidden = false;
+        voiceSetupBanner.innerHTML =
+          `<strong>${escapeHtml(active.name)} is not downloaded locally yet:</strong> ` +
+          `<span>Click <strong>Pull</strong> below to download it once (like Ollama) so it loads hot into RAM for sub-second transcription.</span>`;
+      } else if (!asr.ffmpeg_available) {
+        voiceSetupBanner.hidden = false;
+        voiceSetupBanner.innerHTML =
+          "<strong>ffmpeg not detected:</strong> Browser microphone recordings (WebM/Opus) require <code>ffmpeg</code> on PATH to convert to 16 kHz WAV.";
+      } else {
+        voiceSetupBanner.hidden = true;
+      }
+
+      // Render modular ASR model cards (Ollama-style: Pull -> Downloaded -> In RAM)
+      voiceModelsList.innerHTML = "";
+      for (const m of asr.models || []) {
+        const card = document.createElement("div");
+        card.className = "voice-model-card" + (m.active ? " active" : "");
+
+        const head = document.createElement("div");
+        head.className = "voice-model-card-head";
+
+        const titleWrap = document.createElement("div");
+        const title = document.createElement("div");
+        title.className = "voice-model-title";
+        const isPulling = m.pulling || voiceState.pullingModelId === m.id;
+        let stateTag = "";
+        if (!m.runtime_available) {
+          stateTag = '<span class="tag warn">Needs setup</span>';
+        } else if (isPulling) {
+          stateTag = '<span class="tag warn">Pulling…</span>';
+        } else if (m.loaded) {
+          stateTag = '<span class="tag ok">In RAM</span>';
+        } else if (m.backend === "openai_compatible") {
+          stateTag = '<span class="tag">Local HTTP</span>';
+        } else if (m.cached_locally) {
+          stateTag = '<span class="tag">Downloaded</span>';
+        } else {
+          stateTag = '<span class="tag">Not pulled</span>';
+        }
+        title.innerHTML =
+          `<span>${escapeHtml(m.name)}</span>` +
+          `<span class="tag">${escapeHtml(m.use_case)}</span>` +
+          (m.active ? '<span class="tag ok">Default</span>' : "") +
+          stateTag;
+        titleWrap.append(title);
+
+        const actions = document.createElement("div");
+        actions.style.display = "flex";
+        actions.style.gap = "6px";
+        actions.style.flexShrink = "0";
+
+        if (!m.active) {
+          const useBtn = document.createElement("button");
+          useBtn.type = "button";
+          useBtn.className = "btn-sm primary";
+          useBtn.textContent = "Use";
+          useBtn.addEventListener("click", () => selectAsrModel(m.id));
+          actions.append(useBtn);
+        }
+
+        if (m.loaded) {
+          const unloadBtn = document.createElement("button");
+          unloadBtn.type = "button";
+          unloadBtn.className = "btn-sm";
+          unloadBtn.textContent = "Unload";
+          unloadBtn.addEventListener("click", () => unloadAsrModel(m.id, unloadBtn));
+          actions.append(unloadBtn);
+        } else if (m.runtime_available && m.backend !== "openai_compatible") {
+          if (m.cached_locally) {
+            const loadBtn = document.createElement("button");
+            loadBtn.type = "button";
+            loadBtn.className = "btn-sm";
+            loadBtn.textContent = "Load";
+            loadBtn.title = "Warm this downloaded model into RAM for instant transcription";
+            loadBtn.addEventListener("click", () => preloadAsrModel(m.id, loadBtn));
+            actions.append(loadBtn);
+          } else {
+            const pullBtn = document.createElement("button");
+            pullBtn.type = "button";
+            pullBtn.className = "btn-sm";
+            pullBtn.textContent = isPulling ? "Pulling…" : "Pull";
+            pullBtn.disabled = isPulling || Boolean(voiceState.pullingModelId);
+            pullBtn.title = "Download model locally (non-blocking, with live progress)";
+            pullBtn.addEventListener("click", () => pullAsrModel(m.id, pullBtn));
+            actions.append(pullBtn);
+          }
+        }
+
+        if (m.custom) {
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "btn-sm danger";
+          delBtn.textContent = "Remove";
+          delBtn.addEventListener("click", () => deleteCustomAsrModel(m.id));
+          actions.append(delBtn);
+        }
+
+        head.append(titleWrap, actions);
+        card.append(head);
+
+        if (m.description) {
+          const desc = document.createElement("div");
+          desc.className = "voice-model-desc";
+          desc.textContent = m.description;
+          card.append(desc);
+        }
+
+        const foot = document.createElement("div");
+        foot.className = "voice-model-foot";
+        const repoPart = m.homepage_url
+          ? `<a href="${escapeHtml(safeUrl(m.homepage_url))}" target="_blank" rel="noopener noreferrer" style="color:var(--blue);">${escapeHtml(m.repo_id)}</a>`
+          : `<code>${escapeHtml(m.repo_id)}</code>`;
+        foot.innerHTML =
+          `<span>${repoPart}</span>` +
+          `<span>${escapeHtml(m.size_label || m.backend)}</span>`;
+        card.append(foot);
+
+        voiceModelsList.append(card);
+      }
+    }
+
+    async function loadAsrState() {
+      try {
+        const resp = await fetch("/api/asr/models", { cache: "no-store" });
+        if (!resp.ok) return;
+        voiceState.asr = await resp.json();
+        updateVoiceComposerUi();
+        if (voiceDialog.open) renderVoiceDialog();
+        if (voiceState.asr && voiceState.asr.warming_up) {
+          clearTimeout(voiceState.warmupPollTimer);
+          voiceState.warmupPollTimer = setTimeout(loadAsrState, 2000);
+        }
+      } catch (_) {}
+    }
+
+    async function pullAsrModel(modelId, btn) {
+      if (voiceState.pullingModelId) return;
+      voiceState.pullingModelId = modelId;
+      voiceState.lastError = null;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Pulling…";
+      }
+      voicePullStatus.hidden = false;
+      voicePullStatus.textContent = `Starting download for ${modelId}…`;
+      renderVoiceDialog();
+
+      try {
+        const resp = await fetch(`/api/asr/models/${encodeURIComponent(modelId)}/pull`, {
+          method: "POST",
+        });
+        if (!resp.ok || !resp.body) {
+          const err = await resp.json().catch(() => ({}));
+          const detail = err.detail;
+          const msg =
+            (detail && typeof detail === "object" ? detail.message : detail) ||
+            `Download failed (HTTP ${resp.status})`;
+          voiceState.lastError = { title: `Pull failed (${modelId})`, message: msg, hint: "" };
+          voicePullStatus.hidden = true;
+          return;
+        }
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let eventName = "message";
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+          for (const rawLine of lines) {
+            const line = rawLine.trimEnd();
+            if (line.startsWith("event:")) {
+              eventName = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              const rawJson = line.slice(5).trim();
+              if (!rawJson) continue;
+              let payload = null;
+              try {
+                payload = JSON.parse(rawJson);
+              } catch (_) {}
+              if (!payload) continue;
+              if (eventName === "pull.progress") {
+                const pct = payload.percent != null ? ` · ${payload.percent}%` : "";
+                const mb =
+                  payload.total && payload.total > 0
+                    ? ` (${(payload.completed / 1048576).toFixed(0)} / ${(payload.total / 1048576).toFixed(0)} MB)`
+                    : "";
+                voicePullStatus.textContent = `${payload.status || "Downloading…"}${pct}${mb}`;
+                statusText.textContent = `Pulling ASR ${modelId}${pct}`;
+              } else if (eventName === "pull.done") {
+                voicePullStatus.textContent = `Downloaded ${modelId} — ready for fast local ASR!`;
+                statusText.textContent = `ASR model downloaded (${modelId})`;
+              } else if (eventName === "error") {
+                voiceState.lastError = {
+                  title: `Pull failed (${modelId})`,
+                  message: payload.message || "Download error",
+                  hint: payload.install_hint || "",
+                };
+                voicePullStatus.hidden = true;
+              }
+            } else if (line === "") {
+              eventName = "message";
+            }
+          }
+        }
+      } catch (err) {
+        voiceState.lastError = {
+          title: `Pull failed (${modelId})`,
+          message: err.message || String(err),
+          hint: "",
+        };
+        voicePullStatus.hidden = true;
+      } finally {
+        voiceState.pullingModelId = null;
+        await loadAsrState();
+        renderVoiceDialog();
+      }
+    }
+
+    async function selectAsrModel(modelId) {
+      voiceState.lastError = null;
+      try {
+        const resp = await fetch("/api/asr/config", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active_model_id: modelId }),
+        });
+        if (!resp.ok) return;
+        voiceState.asr = await resp.json();
+        updateVoiceComposerUi();
+        renderVoiceDialog();
+        const active = getActiveAsrModel();
+        if (active) statusText.textContent = `Voice ASR switched to ${active.name}`;
+      } catch (_) {}
+    }
+
+    async function updateAsrPreferences(patch) {
+      try {
+        const resp = await fetch("/api/asr/config", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        if (!resp.ok) return;
+        voiceState.asr = await resp.json();
+        updateVoiceComposerUi();
+        renderVoiceDialog();
+      } catch (_) {}
+    }
+
+    async function preloadAsrModel(modelId, btn) {
+      const orig = btn.textContent;
+      voiceState.lastError = null;
+      btn.disabled = true;
+      btn.textContent = "Loading…";
+      statusText.textContent = `Loading ASR model (${modelId})…`;
+      try {
+        const resp = await fetch(`/api/asr/models/${encodeURIComponent(modelId)}/load`, {
+          method: "POST",
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          const detail = err.detail;
+          const msg =
+            (detail && typeof detail === "object" ? detail.message : detail) ||
+            `Failed to load ASR model (HTTP ${resp.status})`;
+          const hint = detail && typeof detail === "object" ? detail.install_hint : "";
+          voiceState.lastError = {
+            title: `Could not load ${modelId}`,
+            message: msg,
+            hint: hint || "",
+          };
+          statusText.textContent = hint ? `${msg} · Run: ${hint}` : msg;
+        } else {
+          voiceState.lastError = null;
+          statusText.textContent = `ASR model ready (${modelId})`;
+        }
+        await loadAsrState();
+      } catch (err) {
+        voiceState.lastError = {
+          title: `Could not load ${modelId}`,
+          message: err.message || String(err),
+          hint: "",
+        };
+        statusText.textContent = `ASR load error: ${err.message || err}`;
+        renderVoiceDialog();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+
+    async function unloadAsrModel(modelId, btn) {
+      btn.disabled = true;
+      try {
+        await fetch(`/api/asr/models/${encodeURIComponent(modelId)}/unload`, { method: "POST" });
+        await loadAsrState();
+        statusText.textContent = `Unloaded ASR model (${modelId})`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function deleteCustomAsrModel(modelId) {
+      const resp = await fetch(`/api/asr/models/${encodeURIComponent(modelId)}`, {
+        method: "DELETE",
+      });
+      if (resp.ok) {
+        await loadAsrState();
+      }
+    }
+
+    function cleanupVoiceStream() {
+      if (voiceState.timerInterval) {
+        clearInterval(voiceState.timerInterval);
+        voiceState.timerInterval = null;
+      }
+      if (voiceState.rafId) {
+        cancelAnimationFrame(voiceState.rafId);
+        voiceState.rafId = null;
+      }
+      if (voiceState.audioCtx) {
+        try {
+          voiceState.audioCtx.close();
+        } catch (_) {}
+        voiceState.audioCtx = null;
+        voiceState.analyser = null;
+      }
+      if (voiceState.mediaStream) {
+        for (const track of voiceState.mediaStream.getTracks()) {
+          try {
+            track.stop();
+          } catch (_) {}
+        }
+        voiceState.mediaStream = null;
+      }
+      voiceState.mediaRecorder = null;
+    }
+
+    function startVoiceMeter(stream) {
+      const bars = voiceWave ? Array.from(voiceWave.querySelectorAll("span")) : [];
+      if (!bars.length) return;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      try {
+        const ctx = new AudioCtx();
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 64;
+        analyser.smoothingTimeConstant = 0.72;
+        source.connect(analyser);
+        voiceState.audioCtx = ctx;
+        voiceState.analyser = analyser;
+
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        const tick = () => {
+          if (voiceState.phase !== "recording" || !voiceState.analyser) return;
+          analyser.getByteFrequencyData(data);
+          for (let i = 0; i < bars.length; i++) {
+            const bin = data[Math.min(data.length - 1, i * 2 + 1)] || 0;
+            const h = Math.max(4, Math.min(18, Math.round(4 + (bin / 255) * 16)));
+            bars[i].style.height = `${h}px`;
+          }
+          voiceState.rafId = requestAnimationFrame(tick);
+        };
+        tick();
+      } catch (_) {}
+    }
+
+    function pickSupportedAudioMime() {
+      if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+        return "";
+      }
+      const candidates = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/ogg;codecs=opus",
+        "audio/mp4",
+      ];
+      for (const mime of candidates) {
+        if (MediaRecorder.isTypeSupported(mime)) return mime;
+      }
+      return "";
+    }
+
+    function insertTranscribedText(text) {
+      const clean = (text || "").trim();
+      if (!clean) return;
+      const existing = promptInput.value || "";
+      const needsSpace = existing.length > 0 && !/[\s\n]$/.test(existing);
+      promptInput.value = existing + (needsSpace ? " " : "") + clean;
+      autoSizeComposer();
+      const draftKey = conversationId || "__new__";
+      draftsByConvId.set(draftKey, promptInput.value);
+      promptInput.focus();
+      const endPos = promptInput.value.length;
+      promptInput.setSelectionRange(endPos, endPos);
+    }
+
+    async function transcribeAudioBlob(blob, filename) {
+      const active = getActiveAsrModel();
+      voiceState.phase = "transcribing";
+      const tStart = Date.now();
+      voiceRecTimer.textContent = "0.0s";
+      clearInterval(voiceState.transcribeTimer);
+      voiceState.transcribeTimer = setInterval(() => {
+        voiceRecTimer.textContent = `${((Date.now() - tStart) / 1000).toFixed(1)}s`;
+      }, 100);
+      updateVoiceComposerUi();
+      statusText.textContent = active
+        ? `Transcribing with ${active.name}…`
+        : "Transcribing audio…";
+
+      try {
+        const form = new FormData();
+        form.append("file", blob, filename || "recording.webm");
+        if (active) {
+          form.append("model_id", active.id);
+          const lang = active.selected_language || active.default_language;
+          if (lang) form.append("language", lang);
+          if (active.supports_transcript_mode && active.selected_transcript_mode) {
+            form.append("transcript_mode", active.selected_transcript_mode);
+          }
+        }
+        const resp = await fetch("/api/asr/transcribe", {
+          method: "POST",
+          body: form,
+        });
+        if (!resp.ok) {
+          const payload = await resp.json().catch(() => ({}));
+          const detail = payload.detail;
+          const msg =
+            (detail && typeof detail === "object" ? detail.message : detail) ||
+            `Transcription failed (HTTP ${resp.status})`;
+          const hint = detail && typeof detail === "object" ? detail.install_hint : "";
+          const code = detail && typeof detail === "object" ? detail.code : "";
+          statusText.textContent = hint ? `${msg} · Run: ${hint}` : msg;
+          voiceState.lastError = {
+            title:
+              code === "asr_model_not_downloaded"
+                ? "Download model first"
+                : code === "asr_gated_repo"
+                  ? "Hugging Face access required"
+                  : "Transcription error",
+            message: msg,
+            hint: hint || "",
+          };
+          if (
+            code === "asr_runtime_missing" ||
+            code === "asr_gated_repo" ||
+            code === "asr_model_not_downloaded"
+          ) {
+            await loadAsrState();
+            if (!voiceDialog.open) {
+              renderVoiceDialog();
+              voiceDialog.showModal();
+            }
+          }
+          return;
+        }
+        voiceState.lastError = null;
+        const result = await resp.json();
+        if (result.text && result.text.trim()) {
+          insertTranscribedText(result.text);
+          const dur = result.duration_seconds != null ? `${result.duration_seconds}s` : "";
+          const ms = result.processing_ms != null ? `${Math.round(result.processing_ms)}ms` : "";
+          statusText.textContent = `Transcribed with ${result.model_name}${dur ? ` (${dur} in ${ms})` : ""}`;
+        } else {
+          statusText.textContent = `No speech detected (${result.model_name})`;
+        }
+        loadAsrState();
+      } catch (err) {
+        statusText.textContent = `Voice transcribe error: ${err.message || err}`;
+      } finally {
+        clearInterval(voiceState.transcribeTimer);
+        voiceState.transcribeTimer = null;
+        voiceState.phase = "idle";
+        updateVoiceComposerUi();
+      }
+    }
+
+    async function startVoiceRecording() {
+      if (voiceState.phase !== "idle") return;
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+        const hint = !window.isSecureContext
+          ? "Microphone requires localhost or HTTPS — use Voice → + Audio File instead."
+          : "Microphone recording is unavailable in this browser — use Voice → + Audio File.";
+        statusText.textContent = hint;
+        return;
+      }
+      if (typeof MediaRecorder === "undefined") {
+        statusText.textContent = "MediaRecorder is unsupported in this browser — use Voice → + Audio File.";
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+        const mimeType = pickSupportedAudioMime();
+        const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+
+        voiceState.mediaStream = stream;
+        voiceState.mediaRecorder = recorder;
+        voiceState.mimeType = mimeType || recorder.mimeType || "audio/webm";
+        voiceState.chunks = [];
+        voiceState.cancelRequested = false;
+        voiceState.startedAt = Date.now();
+        voiceState.phase = "recording";
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) voiceState.chunks.push(ev.data);
+        };
+        recorder.onerror = () => {
+          cleanupVoiceStream();
+          voiceState.phase = "idle";
+          updateVoiceComposerUi();
+          statusText.textContent = "Microphone recording error.";
+        };
+        recorder.onstop = () => {
+          const cancelled = voiceState.cancelRequested;
+          const chunks = voiceState.chunks.slice();
+          const mime = voiceState.mimeType || "audio/webm";
+          cleanupVoiceStream();
+          if (cancelled || !chunks.length) {
+            voiceState.phase = "idle";
+            updateVoiceComposerUi();
+            statusText.textContent = cancelled ? "Voice recording cancelled" : "Ready";
+            return;
+          }
+          const ext = mime.includes("ogg") ? "ogg" : mime.includes("mp4") ? "m4a" : "webm";
+          const blob = new Blob(chunks, { type: mime });
+          transcribeAudioBlob(blob, `voice.${ext}`);
+        };
+
+        recorder.start(250);
+        voiceRecTimer.textContent = "0:00";
+        voiceState.timerInterval = setInterval(() => {
+          voiceRecTimer.textContent = formatVoiceDuration(Date.now() - voiceState.startedAt);
+        }, 250);
+        startVoiceMeter(stream);
+        updateVoiceComposerUi();
+        const active = getActiveAsrModel();
+        statusText.textContent = active
+          ? `Listening (${active.name}) — click mic or Transcribe when done`
+          : "Listening — click mic when done";
+      } catch (err) {
+        cleanupVoiceStream();
+        voiceState.phase = "idle";
+        updateVoiceComposerUi();
+        const msg =
+          err && err.name === "NotAllowedError"
+            ? "Microphone permission denied. Allow mic access or upload an audio clip in Voice settings."
+            : `Could not access microphone: ${(err && err.message) || err}`;
+        statusText.textContent = msg;
+      }
+    }
+
+    function stopVoiceRecording({ cancel = false } = {}) {
+      if (voiceState.phase !== "recording") return;
+      voiceState.cancelRequested = Boolean(cancel);
+      if (voiceState.mediaRecorder && voiceState.mediaRecorder.state !== "inactive") {
+        try {
+          voiceState.mediaRecorder.stop();
+        } catch (_) {
+          cleanupVoiceStream();
+          voiceState.phase = "idle";
+          updateVoiceComposerUi();
+        }
+      } else {
+        cleanupVoiceStream();
+        voiceState.phase = "idle";
+        updateVoiceComposerUi();
+      }
+    }
+
+    function toggleVoiceRecording() {
+      if (voiceState.phase === "recording") {
+        stopVoiceRecording({ cancel: false });
+      } else if (voiceState.phase === "idle") {
+        startVoiceRecording();
+      }
+    }
+
+    voiceMicBtn.addEventListener("click", toggleVoiceRecording);
+    voiceCancelBtn.addEventListener("click", () => stopVoiceRecording({ cancel: true }));
+    voiceDoneBtn.addEventListener("click", () => stopVoiceRecording({ cancel: false }));
+
+    voiceSettingsBtn.addEventListener("click", async () => {
+      await loadAsrState();
+      renderVoiceDialog();
+      voiceDialog.showModal();
+    });
+
+    voiceLanguageSelect.addEventListener("change", () => {
+      updateAsrPreferences({ language: voiceLanguageSelect.value });
+    });
+
+    voiceTranscriptModeSelect.addEventListener("change", () => {
+      updateAsrPreferences({ transcript_mode: voiceTranscriptModeSelect.value });
+    });
+
+    voiceUploadAudioBtn.addEventListener("click", () => {
+      voiceAudioFileInput.value = "";
+      voiceAudioFileInput.click();
+    });
+
+    voiceAudioFileInput.addEventListener("change", () => {
+      const file = voiceAudioFileInput.files && voiceAudioFileInput.files[0];
+      if (!file) return;
+      if (voiceDialog.open) voiceDialog.close();
+      transcribeAudioBlob(file, file.name);
+    });
+
+    voiceCustomForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      voiceCustomFeedback.textContent = "Adding model…";
+      const payload = {
+        name: voiceCustomName.value.trim(),
+        repo_id: voiceCustomRepo.value.trim(),
+        backend: voiceCustomBackend.value,
+        use_case: voiceCustomUseCase.value.trim() || "Custom Model",
+      };
+      if (voiceCustomEndpoint.value.trim()) {
+        payload.endpoint_url = voiceCustomEndpoint.value.trim();
+      }
+      try {
+        const resp = await fetch("/api/asr/models", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          const detail = err.detail;
+          voiceCustomFeedback.textContent =
+            (detail && typeof detail === "object" ? detail.message : detail) ||
+            `Failed (HTTP ${resp.status})`;
+          return;
+        }
+        const created = await resp.json();
+        voiceCustomForm.reset();
+        voiceCustomFeedback.textContent = `Added ${created.name}!`;
+        voiceCustomDetails.open = false;
+        await selectAsrModel(created.id);
+      } catch (err) {
+        voiceCustomFeedback.textContent = err.message || String(err);
+      }
+    });
 
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) {
@@ -19123,6 +20722,7 @@ Start writing your Markdown document here. Switch templates above to preview it 
     // ---------------- Bootstrap (Restore Last Active Chat & Re-attach Running Agents) ----------------
     async function bootstrapApp() {
       loadHealthModelsAndTools();
+      loadAsrState();
       loadArchivePages();
       loadMarkdownTemplates();
       loadFilesList();

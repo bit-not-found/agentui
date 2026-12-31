@@ -80,8 +80,15 @@ if [[ "$HOST" == "0.0.0.0" || "$LAN_MODE" -eq 1 ]]; then
 fi
 
 cd "${ROOT_DIR}/core"
+# Use --no-sync when .venv already exists so optional extras (e.g. `uv sync --extra asr`)
+# are preserved across restarts instead of being uninstalled by `uv run`.
+UV_RUN_FLAGS=()
+if [[ -x ".venv/bin/python" ]]; then
+  UV_RUN_FLAGS+=(--no-sync)
+fi
+
 if [[ -n "$RELOAD_FLAG" ]]; then
-  exec uv run uvicorn core.main:app --host "$HOST" --port "$PORT" --reload
+  exec uv run "${UV_RUN_FLAGS[@]}" uvicorn core.main:app --host "$HOST" --port "$PORT" --reload
 else
-  exec uv run uvicorn core.main:app --host "$HOST" --port "$PORT"
+  exec uv run "${UV_RUN_FLAGS[@]}" uvicorn core.main:app --host "$HOST" --port "$PORT"
 fi

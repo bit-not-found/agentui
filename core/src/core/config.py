@@ -339,6 +339,79 @@ class Settings(BaseSettings):
     )
     media_curator_timeout_seconds: float = Field(default=10.0, gt=1.0, le=60.0)
 
+    # Modular Voice Transcription (ASR) settings (Ollama-style local resident worker)
+    asr_default_model: str = Field(
+        default="cohere-transcribe-2-nano",
+        description=(
+            "Default modular ASR model ID (cohere-transcribe-2-nano, distil-small-en, "
+            "whisper-small, sunflower-51-fast, sunflower-51)"
+        ),
+    )
+    asr_device: str = Field(
+        default="auto",
+        description="ASR inference device: auto, cpu, cuda, or mps",
+    )
+    asr_cpu_threads: int = Field(
+        default=0,
+        ge=0,
+        le=128,
+        description="CPU intra-op threads for ASR (0 = auto physical cores for AVX2 speed)",
+    )
+    asr_cpu_int8: bool = Field(
+        default=False,
+        description=(
+            "Optional dynamic INT8 quantization for PyTorch CPU ASR models (cuts warm latency ~2x "
+            "on CPU; CTranslate2 faster-whisper models always use INT8 on CPU)"
+        ),
+    )
+    asr_preload_on_startup: bool = Field(
+        default=True,
+        description="Warm the active locally downloaded ASR model into RAM in background on boot",
+    )
+    asr_keep_alive_seconds: int = Field(
+        default=0,
+        ge=0,
+        le=86400,
+        description="Idle seconds before auto-unloading resident ASR model (0 = stay in RAM)",
+    )
+    asr_max_audio_mb: int = Field(
+        default=25,
+        ge=1,
+        le=200,
+        description="Maximum uploaded audio clip size in MB for voice transcription",
+    )
+    asr_max_duration_seconds: int = Field(
+        default=300,
+        ge=5,
+        le=1800,
+        description="Maximum audio clip duration in seconds for voice transcription",
+    )
+    asr_max_loaded_models: int = Field(
+        default=1,
+        ge=1,
+        le=4,
+        description="Max ASR models kept loaded in RAM/VRAM simultaneously (LRU evicted)",
+    )
+    asr_cache_dir: Path | None = Field(
+        default=None,
+        description="Optional HuggingFace cache directory override for ASR weights",
+    )
+    hf_token: str | None = Field(
+        default=None,
+        description=(
+            "Optional Hugging Face access token for gated ASR models such as Sunbird Sunflower "
+            "(falls back to HF_TOKEN env var or ~/.cache/huggingface/token)"
+        ),
+    )
+    asr_models_path: Path | None = Field(
+        default=None,
+        description="Path to custom ASR models JSON (defaults to <db_path.parent>/asr_models.json)",
+    )
+    asr_state_path: Path | None = Field(
+        default=None,
+        description="Path to ASR active model/language preferences JSON",
+    )
+
     default_system_prompt: str | None = Field(
         default=None,
         description="Optional custom base system prompt prepended before tool/grounding rules",
@@ -382,6 +455,24 @@ class Settings(BaseSettings):
         if self.db_path == Path(":memory:"):
             return REPO_ROOT / "data" / "files"
         return self.db_path.parent / "files"
+
+    @property
+    def resolved_asr_models_path(self) -> Path:
+        """Path storing user-added custom modular ASR model definitions."""
+        if self.asr_models_path is not None:
+            return self.asr_models_path
+        if self.db_path == Path(":memory:"):
+            return REPO_ROOT / "data" / "asr_models.json"
+        return self.db_path.parent / "asr_models.json"
+
+    @property
+    def resolved_asr_state_path(self) -> Path:
+        """Path storing persisted active ASR model and per-model language/mode prefs."""
+        if self.asr_state_path is not None:
+            return self.asr_state_path
+        if self.db_path == Path(":memory:"):
+            return REPO_ROOT / "data" / "asr_state.json"
+        return self.db_path.parent / "asr_state.json"
 
 
 def get_settings() -> Settings:

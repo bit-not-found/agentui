@@ -487,3 +487,163 @@ async def test_chat_with_uploaded_attachment_and_document_generator_tool_e2e(
         assert conv_exp.json()["file_format"] == "docx"
 
     await ollama.aclose()
+
+
+@pytest.mark.asyncio
+async def test_template_styled_exports_and_future_custom_templates(tmp_path: Path) -> None:
+    """Verify every built-in and future custom template styles PDF/DOCX/MD without YAML leakage."""
+    from docx import Document
+
+    templates_dir = tmp_path / "templates" / "markdown"
+    templates_dir.mkdir(parents=True, exist_ok=True)
+    # Drop a brand-new future custom JSON template on disk to verify zero-hardcoding support
+    (templates_dir / "nordic-future.json").write_text(
+        json.dumps(
+            {
+                "id": "nordic-future",
+                "name": "Nordic Future",
+                "tagline": "Custom 2-column monograph",
+                "accent": "#0d9488",
+                "paper_default": "sepia",
+                "layout": {
+                    "header_style": "magazine_hero",
+                    "columns": 2,
+                    "drop_cap": True,
+                    "section_counters": True,
+                    "ornamental_hr": "· · ·",
+                    "pull_quotes": True,
+                    "running_header": True,
+                    "indent_paragraphs": True,
+                },
+                "typography": {
+                    "font_family": '"Georgia", serif',
+                    "heading_font": '"Inter", sans-serif',
+                    "base_size_px": 16.5,
+                    "line_height": 1.8,
+                    "max_width_px": 720,
+                },
+                "custom_css": (
+                    '.reader-article-shell[data-template="nordic-future"] h2 '
+                    "{ text-transform: uppercase; border-bottom: 1px solid #ccc; }"
+                ),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    cfg = Settings(
+        db_path=tmp_path / "tpl_exports.db",
+        files_dir=tmp_path / "files",
+        templates_dir=templates_dir,
+    )
+    app = create_app(settings=cfg)
+
+    sample_md = (
+        "---\n"
+        'title: "Arcade Token Build Plan"\n'
+        'subtitle: "QR Token System Plan"\n'
+        'author: "Panashe"\n'
+        'date: "2026-12-27"\n'
+        'category: "Business"\n'
+        "tags: [markdown, arcade]\n"
+        "---\n\n"
+        "# Arcade Token Build Plan\n\n"
+        "Print out token cards that users redeem by scanning. The tokens are QR codes "
+        "acting as promotional business cards.\n\n"
+        "---\n\n"
+        "## Ownership\n\n"
+        "Users connect to the local arcade kiosk and claim their account via QR.\n\n"
+        "> [!NOTE] Hardware Idea\n"
+        "> Use a local camera module as an instant QR scanner.\n\n"
+        "> Good design makes local software feel like a printed book.\n\n"
+        "- [x] Design card layout\n"
+        "- [ ] Wire local token scanner\n\n"
+        "## Auth\n\n"
+        "Local auth gates web games hosted directly on the machine.\n"
+    )
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        # 1) Penguin Classic PDF: clean frontmatter, drop cap, 0.1 counters, sepia colophon
+        r_pdf = await client.post(
+            "/api/files/export",
+            json={
+                "title": "Arcade Plan",
+                "content": sample_md,
+                "format": "pdf",
+                "template_id": "penguin-classic",
+                "paper_tone": "sepia",
+                "font_size_px": 17,
+                "line_height": 1.82,
+            },
+        )
+        assert r_pdf.status_code == 201, r_pdf.text
+        pdf_meta = r_pdf.json()
+        assert "The Penguin Classic" in pdf_meta["summary"]
+        pdf_bytes = (await client.get(pdf_meta["download_url"])).content
+        pdf_reader = PdfReader(io.BytesIO(pdf_bytes))
+        pdf_text = "\n".join(p.extract_text() or "" for p in pdf_reader.pages)
+        assert "Arcade Token Build Plan" in pdf_text
+        assert "Panashe" in pdf_text
+        assert "0.1" in pdf_text and "Ownership" in pdf_text
+        assert "Typeset in The Penguin Classic" in pdf_text
+        assert 'subtitle: "QR Token System Plan"' not in pdf_text
+        assert "tags: [markdown" not in pdf_text
+
+        # 2) Multi-column & indie templates (Broadsheet, Academic, Zine, custom Nordic Future)
+        for tpl_id in ("broadsheet", "academic-paper", "brutalist-zine", "nordic-future"):
+            r_tpl = await client.post(
+                "/api/files/export",
+                json={
+                    "title": "Arcade Plan",
+                    "content": sample_md,
+                    "format": "pdf",
+                    "template_id": tpl_id,
+                },
+            )
+            assert r_tpl.status_code == 201, f"{tpl_id} failed: {r_tpl.text}"
+            dl = (await client.get(r_tpl.json()["download_url"])).content
+            txt = "\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(dl)).pages)
+            assert "Arcade Token Build Plan" in txt.title() or "ARCADE TOKEN BUILD PLAN" in txt
+            assert "tags: [markdown" not in txt
+
+        # 3) Word DOCX with custom 2-column sepia template: background, columns, counters
+        r_docx = await client.post(
+            "/api/files/export",
+            json={
+                "title": "Arcade Plan",
+                "content": sample_md,
+                "format": "docx",
+                "template_id": "nordic-future",
+                "paper_tone": "sepia",
+            },
+        )
+        assert r_docx.status_code == 201, r_docx.text
+        docx_bytes = (await client.get(r_docx.json()["download_url"])).content
+        parsed_docx = Document(io.BytesIO(docx_bytes))
+        docx_txt = "\n".join(p.text for p in parsed_docx.paragraphs)
+        assert "Arcade Token Build Plan" in docx_txt
+        assert "0.1" in docx_txt and "OWNERSHIP" in docx_txt
+        assert 'subtitle: "QR Token System Plan"' not in docx_txt
+        assert "w:background" in parsed_docx.element.xml
+        assert 'w:num="2"' in parsed_docx.element.xml
+
+        # 4) Markdown export merges existing YAML frontmatter cleanly (no duplicate --- headers)
+        r_md = await client.post(
+            "/api/files/export",
+            json={
+                "title": "Arcade Plan",
+                "content": sample_md,
+                "format": "md",
+                "template_id": "penguin-classic",
+                "paper_tone": "sepia",
+            },
+        )
+        assert r_md.status_code == 201, r_md.text
+        md_out = (await client.get(r_md.json()["download_url"])).content.decode("utf-8")
+        assert md_out.startswith('---\ntitle: "Arcade Token Build Plan"\n')
+        assert 'template: "penguin-classic"' in md_out
+        assert 'author: "Panashe"' in md_out
+        assert md_out.count("\n---\n") == 2  # 1 frontmatter close + 1 body horizontal rule

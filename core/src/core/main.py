@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,6 +17,8 @@ from fastapi.staticfiles import StaticFiles
 from core import __version__
 from core.agent.approvals import ApprovalManager
 from core.agent.loop import RunManager
+from core.api.asr import openai_audio_router
+from core.api.asr import router as asr_router
 from core.api.chat import router as chat_router
 from core.api.files import router as files_router
 from core.api.memory import router as memory_router
@@ -23,6 +26,7 @@ from core.api.models import router as models_router
 from core.api.skills import router as skills_router
 from core.api.templates import router as templates_router
 from core.api.tools import router as tools_router
+from core.asr.service import ASRService
 from core.config import Settings, get_settings
 from core.files.pdf_studio import PdfStudyStore
 from core.files.storage import FileStore
@@ -65,6 +69,7 @@ def create_app(
     search_client: WebSearchClient | None = None,
     crawler: WebCrawler | None = None,
     media_client: MediaCuratorClient | None = None,
+    asr_service: ASRService | None = None,
     register_default_tools: bool = True,
 ) -> FastAPI:
     """Create and wire the FastAPI application.
@@ -168,6 +173,25 @@ def create_app(
                     media_client=media_client,
                 )
         approvals = ApprovalManager()
+        effective_asr_preload = cfg.asr_preload_on_startup and not os.environ.get(
+            "PYTEST_CURRENT_TEST"
+        )
+        active_asr_service = asr_service or ASRService(
+            default_model_id=cfg.asr_default_model,
+            device=cfg.asr_device,
+            cpu_threads=cfg.asr_cpu_threads,
+            cpu_int8=cfg.asr_cpu_int8,
+            preload_on_startup=effective_asr_preload,
+            keep_alive_seconds=cfg.asr_keep_alive_seconds,
+            max_audio_mb=cfg.asr_max_audio_mb,
+            max_duration_seconds=cfg.asr_max_duration_seconds,
+            max_loaded_models=cfg.asr_max_loaded_models,
+            cache_dir=cfg.asr_cache_dir,
+            hf_token=cfg.hf_token,
+            models_path=cfg.resolved_asr_models_path,
+            state_path=cfg.resolved_asr_state_path,
+        )
+        await active_asr_service.start()
         run_manager = RunManager(
             settings=cfg,
             repo=repo,
@@ -195,6 +219,7 @@ def create_app(
         app.state.file_store = file_store
         app.state.pdf_study_store = pdf_study_store
         app.state.media_client = active_media_client
+        app.state.asr_service = active_asr_service
         app.state.approvals = approvals
         app.state.run_manager = run_manager
 
@@ -208,6 +233,8 @@ def create_app(
                 await ollama.aclose()
             if media_client is None and active_media_client is not None:
                 await active_media_client.aclose()
+            if asr_service is None:
+                await active_asr_service.close()
             await council_memory_pool.close_all()
             await db.close()
 
@@ -254,6 +281,8 @@ def create_app(
     app.include_router(skills_router)
     app.include_router(templates_router)
     app.include_router(files_router)
+    app.include_router(asr_router)
+    app.include_router(openai_audio_router)
 
     @app.get("/", include_in_schema=False)
     @app.get("/spike", include_in_schema=False)

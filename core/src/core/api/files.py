@@ -70,6 +70,12 @@ class ExportFileRequest(BaseModel):
     data_json: str | None = Field(default=None, max_length=500_000)
     slides_content: str | None = Field(default=None, max_length=500_000)
     theme: Literal["dark", "light"] = "dark"
+    template_id: str | None = Field(default=None, max_length=64)
+    paper_tone: (
+        Literal["light", "sepia", "dark", "midnight", "original", "warm", "parchment"] | None
+    ) = None
+    font_size_px: float | None = Field(default=None, ge=11.0, le=28.0)
+    line_height: float | None = Field(default=None, ge=1.2, le=2.3)
     conversation_id: str | None = Field(default=None, max_length=100)
     incognito: bool = False
 
@@ -404,6 +410,11 @@ async def export_file(request: Request, body: ExportFileRequest) -> FileInfoResp
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Provide non-empty content, data_json, or slides_content to export.",
         )
+    template_spec = None
+    if body.template_id and body.template_id.strip():
+        registry = getattr(request.app.state, "template_registry", None)
+        if registry is not None:
+            template_spec = registry.get_template(body.template_id.strip())
     try:
         exported = await anyio.to_thread.run_sync(
             lambda: export_document_by_format(
@@ -414,6 +425,10 @@ async def export_file(request: Request, body: ExportFileRequest) -> FileInfoResp
                 data_json=body.data_json,
                 slides_content=body.slides_content,
                 theme=body.theme,
+                template=template_spec,
+                paper_tone=body.paper_tone,
+                font_size_px=body.font_size_px,
+                line_height=body.line_height,
             )
         )
     except ValueError as exc:
