@@ -13,6 +13,7 @@ Features:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -47,6 +48,7 @@ from core.agent.prompts import (
     build_council_chairperson_prompt,
     build_synthesis_system_prompt,
     build_system_prompt,
+    format_turn_memory_context,
 )
 from core.agent.query_rewriter import (
     build_query_rewriter_messages,
@@ -54,6 +56,7 @@ from core.agent.query_rewriter import (
     parse_rewritten_queries,
     rewrite_queries_deterministic,
 )
+from core.agent.resources import ModelRuntimeProfile, build_model_runtime_profile
 from core.agent.router import ProactiveCall, route_user_turn
 from core.agent.task_queue import AgentTask, RunTaskQueue, run_heartbeat_loop
 from core.config import Settings
@@ -299,6 +302,8 @@ class RunManager:
         memory_store: MemoryStore | None = None,
         skill_registry: SkillRegistry | None = None,
         file_store: FileStore | None = None,
+        asr_service: Any | None = None,
+        tts_service: Any | None = None,
     ) -> None:
         self._settings = settings
         self._repo = repo
@@ -309,6 +314,9 @@ class RunManager:
         self._memory_store = memory_store
         self._skill_registry = skill_registry
         self._file_store = file_store
+        self._asr_service = asr_service
+        self._tts_service = tts_service
+        self._last_ollama_model: str | None = None
         self._max_llm_slots = max(1, settings.max_concurrent_llm_requests)
         self._llm_active_runs: set[str] = set()
         self._llm_waiters: list[tuple[ActiveRun, asyncio.Event]] = []
@@ -543,6 +551,58 @@ class RunManager:
             self._llm_active_runs.discard(active.run_id)
         active.queue_position = 0
         self._grant_next_llm_waiters()
+
+    async def _prepare_memory_for_llm(
+        self,
+        *,
+        model: str,
+        profile: ModelRuntimeProfile,
+        emit: Callable[[RunEvent], Any],
+    ) -> None:
+        """Prevent swap thrashing when switching LLMs or running larger models alongside voice.
+
+        1. If the user switched to a different Ollama model, unload the previous Ollama model
+           immediately (`keep_alive: 0`) so two LLMs never coexist in RAM.
+        2. When RAM is tight or running a bigger model (`>=3B`), cooperatively unload idle
+           PyTorch ASR/TTS models (idle >= 30s and not busy) so Ollama gets clean RAM.
+        """
+        prev = self._last_ollama_model
+        if self._settings.auto_unload_previous_model and prev and prev != model:
+            try:
+                await self._ollama.unload(prev)
+                logger.info(
+                    "Unloaded previous Ollama model=%s before loading model=%s", prev, model
+                )
+                await emit(
+                    RunEvent.tool_status(
+                        id="memory:model_switch",
+                        description=f"Freed RAM from {prev} before loading {model}",
+                        done=True,
+                    )
+                )
+            except Exception as exc:
+                logger.debug("Skipped unload of previous model=%s (%s)", prev, type(exc).__name__)
+        self._last_ollama_model = model
+
+        if profile.should_shed_voice_ram:
+            freed_voice: list[str] = []
+            if self._asr_service is not None:
+                with contextlib.suppress(Exception):
+                    freed_voice.extend(
+                        await self._asr_service.unload_if_idle(min_idle_seconds=30.0)
+                    )
+            if self._tts_service is not None:
+                with contextlib.suppress(Exception):
+                    freed_voice.extend(
+                        await self._tts_service.unload_if_idle(min_idle_seconds=30.0)
+                    )
+            if freed_voice:
+                logger.info(
+                    "Cooperatively shed idle voice models=%s before LLM model=%s (avail_ram=%sMB)",
+                    freed_voice,
+                    model,
+                    profile.available_ram_mb,
+                )
 
     def _merge_options(
         self,
@@ -1102,15 +1162,43 @@ class RunManager:
                 self._model_manager.get_capabilities(model),
                 self._repo.load_thread(conversation_id, user_message.id),
             )
+            runtime_profile = build_model_runtime_profile(model, caps, self._settings)
+            await self._prepare_memory_for_llm(
+                model=model,
+                profile=runtime_profile,
+                emit=emit,
+            )
+
+            # Apply model-size-aware defaults ONLY when user didn't explicitly override them
+            explicit_num_ctx = (
+                options_override.num_ctx
+                if (options_override is not None and options_override.num_ctx is not None)
+                else None
+            )
+            opt_updates: dict[str, Any] = {}
+            if explicit_num_ctx is None and (
+                merged_options.num_ctx is None
+                or merged_options.num_ctx == self._settings.default_num_ctx
+            ):
+                opt_updates["num_ctx"] = runtime_profile.recommended_num_ctx
+            if (
+                merged_options.num_predict is None
+                and runtime_profile.default_num_predict is not None
+            ):
+                opt_updates["num_predict"] = runtime_profile.default_num_predict
+            if merged_options.num_thread is None and self._settings.default_num_thread is not None:
+                opt_updates["num_thread"] = self._settings.default_num_thread
+            if opt_updates:
+                merged_options = merged_options.model_copy(update=opt_updates)
+
             user_plain_text = user_message.plain_text()
             user_file_parts = [p for p in user_message.parts if isinstance(p, FilePart)]
             attached_files_context = ""
             attached_images_b64: list[str] = []
             if user_file_parts and self._file_store is not None:
                 att_blocks: list[str] = []
-                is_big = caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0
-                per_file_cap = 2200 if is_big else 4200
-                total_att_cap = 4800 if is_big else 8500
+                per_file_cap = runtime_profile.per_file_max_chars
+                total_att_cap = runtime_profile.total_files_max_chars
                 used_att = 0
                 loaded_names: list[str] = []
                 for fp in user_file_parts[:6]:
@@ -1160,7 +1248,7 @@ class RunManager:
                             done=True,
                         )
                     )
-            effective_num_ctx = merged_options.num_ctx or self._settings.default_num_ctx
+            effective_num_ctx = merged_options.num_ctx or runtime_profile.recommended_num_ctx
             active.model = model
             active.num_ctx = effective_num_ctx
             active.think_override = think_override
@@ -1170,21 +1258,9 @@ class RunManager:
             if effective_think is None and caps.supports_thinking:
                 effective_think = True
 
-            is_large_cpu_model = caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0
+            is_large_cpu_model = runtime_profile.is_large_cpu
 
-            # Rolling conversation history compaction (keeps recent turns verbatim,
-            # strips bulky old tool payloads, and tightens budgets for >=3B CPU models
-            # so prompt prefill stays fast instead of stalling 70-120s on old context!)
-            eff_window_msgs = (
-                min(self._settings.history_window_messages, 4)
-                if is_large_cpu_model
-                else min(self._settings.history_window_messages, 6)
-            )
-            eff_history_chars = (
-                min(self._settings.history_max_chars, 1600)
-                if is_large_cpu_model
-                else min(self._settings.history_max_chars, 2800)
-            )
+            # Rolling conversation history compaction sized to the active model tier
             prepared_history = await prepare_conversation_history(
                 conversation_id=conversation_id,
                 history=full_history,
@@ -1193,11 +1269,11 @@ class RunManager:
                     if (self._settings.memory_enabled and not active.incognito)
                     else None
                 ),
-                window_messages=eff_window_msgs,
-                max_chars=eff_history_chars,
-                summary_max_chars=450 if is_large_cpu_model else 750,
+                window_messages=runtime_profile.history_window_messages,
+                max_chars=runtime_profile.history_max_chars,
+                summary_max_chars=runtime_profile.history_summary_max_chars,
                 strip_prior_tools=True,
-                max_prior_assistant_chars=550 if is_large_cpu_model else 900,
+                max_prior_assistant_chars=runtime_profile.max_prior_assistant_chars,
             )
             history = list(prepared_history.recent_messages)
             rolling_history_summary = "" if active.incognito else prepared_history.rolling_summary
@@ -1207,11 +1283,7 @@ class RunManager:
             memorilla_readout: MemorillaReadout | None = None
             recalled_archive_hits: list[Any] = []
             has_strong_archive_context = False
-            slot_token_budget = (
-                min(self._settings.memory_token_budget, 180)
-                if is_large_cpu_model
-                else self._settings.memory_token_budget
-            )
+            slot_token_budget = runtime_profile.memory_token_budget
             if (
                 not active.incognito
                 and self._memory_store is not None
@@ -1219,11 +1291,9 @@ class RunManager:
             ):
                 is_overview = is_memory_overview_query(user_plain_text)
                 mem_budget = (
-                    min(self._settings.memory_recall_max_chars, 800 if is_overview else 580)
-                    if is_large_cpu_model
-                    else (
-                        1100 if is_overview else max(self._settings.memory_recall_max_chars, 1100)
-                    )
+                    min(runtime_profile.memory_recall_max_chars + 240, 800)
+                    if (is_overview and is_large_cpu_model)
+                    else (1100 if is_overview else runtime_profile.memory_recall_max_chars)
                 )
                 try:
                     mem_sections: list[str] = []
@@ -1533,11 +1603,7 @@ class RunManager:
                         active_skill_name, include_disabled=False
                     )
                     if active_skill is not None and active_skill.body:
-                        skill_cap = (
-                            1050
-                            if (caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0)
-                            else 1400
-                        )
+                        skill_cap = runtime_profile.skill_excerpt_max_chars
                         skill_excerpt = active_skill.body[:skill_cap].strip()
                         if active_skill.resources:
                             res_str = ", ".join(active_skill.resources[:4])
@@ -1974,10 +2040,18 @@ class RunManager:
                 except Exception:
                     pass
 
+            # Keep `role="system"` 100% static across turns so Ollama's KV prefix cache hits!
+            # Dynamic per-turn MEMORILLA slots & rolling summary attach right before the newest
+            # user message instead of busting the system prompt KV cache every turn.
             system_prompt = build_system_prompt(
                 base_system_prompt,
                 enabled_tools=enabled_tools,
                 timezone_name=self._settings.timezone,
+                history_summary=None,
+                memory_context=None,
+                incognito=active.incognito,
+            )
+            turn_memory_block = format_turn_memory_context(
                 history_summary=rolling_history_summary or None,
                 memory_context=memory_context or None,
                 incognito=active.incognito,
@@ -2002,11 +2076,7 @@ class RunManager:
                 )
                 await task_queue.start(step_task, detail="Sending context to model")
 
-                latest_tool_budget = (
-                    min(self._settings.history_tool_result_max_chars, 2400)
-                    if (caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0)
-                    else self._settings.history_tool_result_max_chars
-                )
+                latest_tool_budget = runtime_profile.latest_tool_max_chars
                 compact_history = self._compact_history_for_loop(
                     history,
                     latest_tool_max_chars=latest_tool_budget,
@@ -2017,6 +2087,12 @@ class RunManager:
                     system_prompt=system_prompt,
                     include_thinking=False if enabled_tools else include_thinking,
                 )
+                if turn_memory_block:
+                    for om in reversed(ollama_messages):
+                        if om.get("role") == "user":
+                            orig_user_content = str(om.get("content") or "")
+                            om["content"] = f"{turn_memory_block}\n\n{orig_user_content}"
+                            break
                 if attached_images_b64:
                     for om in reversed(ollama_messages):
                         if om.get("role") == "user":
@@ -2027,7 +2103,7 @@ class RunManager:
                     messages=ollama_messages,
                     tools=tool_schemas,
                     options=merged_options,
-                    default_num_ctx=self._settings.default_num_ctx,
+                    default_num_ctx=effective_num_ctx,
                     default_keep_alive=self._settings.default_keep_alive,
                     think=effective_think,
                     caps=caps,
@@ -2043,6 +2119,8 @@ class RunManager:
                         task_queue=task_queue,
                         current_task=step_task,
                         heartbeat_label="Model reading context on CPU",
+                        first_token_timeout=runtime_profile.first_token_timeout_seconds,
+                        chunk_timeout=runtime_profile.chunk_timeout_seconds,
                         text_sink=text_chunks,
                         thinking_sink=thinking_chunks,
                         buffer_pre_tool=buffer_step,
@@ -2050,10 +2128,11 @@ class RunManager:
                 except _StepStallTimeout as stall:
                     await task_queue.finish(step_task, status="timed_out", detail=str(stall))
                     logger.warning(
-                        "Loop 1 step timed out run_id=%s step=%d phase=%s; moving to Loop 2",
+                        "Loop 1 step timed out run_id=%s step=%d phase=%s tier=%s",
                         run_id,
                         step_idx + 1,
                         stall.phase,
+                        runtime_profile.tier,
                     )
                     if thinking_chunks:
                         research_notes.append("".join(thinking_chunks).strip())
@@ -2062,7 +2141,84 @@ class RunManager:
                         text_chunks = []
                         thinking_chunks = []
                         break
-                    raise OllamaError(str(stall), status_code=504, code="llm_timeout") from stall
+                    # Auto-compact retry on Step 1 prompt prefill stall: shed tools, memory,
+                    # and older turns so big CPU models answer cleanly instead of 504ing!
+                    can_retry_slim = (
+                        step_idx == 0
+                        and stall.phase == "prompt prefill"
+                        and runtime_profile.first_token_timeout_seconds >= 30.0
+                        and (
+                            bool(tool_schemas)
+                            or bool(turn_memory_block)
+                            or len(compact_history) > 2
+                            or effective_num_ctx > 2048
+                        )
+                    )
+                    if not can_retry_slim:
+                        raise OllamaError(
+                            str(stall), status_code=504, code="llm_timeout"
+                        ) from stall
+
+                    slim_task = task_queue.enqueue(
+                        kind="compact_retry",
+                        title="Retry with lean CPU context",
+                    )
+                    await task_queue.start(
+                        slim_task,
+                        detail="Trimming context & tool schemas for fast CPU response",
+                    )
+                    slim_system = build_system_prompt(
+                        base_system_prompt,
+                        enabled_tools=(),
+                        timezone_name=self._settings.timezone,
+                        history_summary=None,
+                        memory_context=None,
+                        incognito=active.incognito,
+                    )
+                    slim_history = compact_history[-2:]
+                    slim_messages = messages_to_ollama(
+                        slim_history,
+                        system_prompt=slim_system,
+                        include_thinking=False,
+                    )
+                    slim_options = merged_options.model_copy(
+                        update={"num_ctx": min(effective_num_ctx, 2048)}
+                    )
+                    slim_payload = build_chat_payload(
+                        model=model,
+                        messages=slim_messages,
+                        tools=None,
+                        options=slim_options,
+                        default_num_ctx=min(effective_num_ctx, 2048),
+                        default_keep_alive=self._settings.default_keep_alive,
+                        think=effective_think,
+                        caps=caps,
+                        stream=True,
+                    )
+                    text_chunks = []
+                    thinking_chunks = []
+                    try:
+                        step_res = await self._stream_llm_step(
+                            active=active,
+                            payload=slim_payload,
+                            emit=emit,
+                            task_queue=task_queue,
+                            current_task=slim_task,
+                            heartbeat_label="Retrying with lean context on CPU",
+                            first_token_timeout=runtime_profile.first_token_timeout_seconds,
+                            chunk_timeout=runtime_profile.chunk_timeout_seconds,
+                            text_sink=text_chunks,
+                            thinking_sink=thinking_chunks,
+                            buffer_pre_tool=False,
+                        )
+                        await task_queue.finish(slim_task, status="done", detail="Recovered")
+                    except _StepStallTimeout as slim_stall:
+                        await task_queue.finish(
+                            slim_task, status="timed_out", detail=str(slim_stall)
+                        )
+                        raise OllamaError(
+                            str(slim_stall), status_code=504, code="llm_timeout"
+                        ) from slim_stall
 
                 if active.cancel_event.is_set():
                     raise asyncio.CancelledError()
@@ -2462,17 +2618,9 @@ class RunManager:
                     1200
                     if active_skill_name == "media-curator"
                     else (
-                        (
-                            4400
-                            if (caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0)
-                            else 5800
-                        )
+                        runtime_profile.council_dossier_max_chars
                         if (used_council or used_deep_research)
-                        else (
-                            3400
-                            if (caps.parameter_size_b is not None and caps.parameter_size_b >= 3.0)
-                            else min(self._settings.synthesis_max_dossier_chars, 4000)
-                        )
+                        else runtime_profile.dossier_max_chars
                     )
                 )
                 dossier_budget = (
@@ -3189,7 +3337,7 @@ class RunManager:
                     messages=synth_messages,
                     tools=None,
                     options=synth_options,
-                    default_num_ctx=self._settings.default_num_ctx,
+                    default_num_ctx=effective_num_ctx,
                     default_keep_alive=self._settings.default_keep_alive,
                     think=synth_think,
                     caps=caps,
@@ -3208,6 +3356,8 @@ class RunManager:
                         task_queue=task_queue,
                         current_task=draft_task,
                         heartbeat_label="Drafting answer on CPU",
+                        first_token_timeout=runtime_profile.first_token_timeout_seconds,
+                        chunk_timeout=runtime_profile.chunk_timeout_seconds,
                         text_sink=text_chunks,
                         thinking_sink=thinking_chunks,
                     )
@@ -3294,6 +3444,8 @@ class RunManager:
                             task_queue=task_queue,
                             current_task=retry_task,
                             heartbeat_label="Drafting compact answer on CPU",
+                            first_token_timeout=runtime_profile.first_token_timeout_seconds,
+                            chunk_timeout=runtime_profile.chunk_timeout_seconds,
                             text_sink=text_chunks,
                             thinking_sink=thinking_chunks,
                         )

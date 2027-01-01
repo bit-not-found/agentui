@@ -43,6 +43,7 @@ from core.agent.harvard import (
     format_accessed_date,
     rank_sources_by_corroboration,
 )
+from core.agent.resources import build_model_runtime_profile
 from core.config import Settings
 from core.llm.adapter import (
     ModelCapabilities,
@@ -1019,10 +1020,32 @@ class DeepCouncilRunner:
             ]
 
             member_tools = _council_member_tool_schemas()
-            max_steps = min(self._settings.council_member_max_steps, 4 if is_large_cpu_model else 5)
+            member_profile = build_model_runtime_profile(spec.model, caps, self._settings)
+            max_steps = min(
+                self._settings.council_member_max_steps,
+                3
+                if member_profile.tier in ("large", "xlarge")
+                else (4 if is_large_cpu_model else 5),
+            )
             member_deadline = t0 + self._settings.council_member_timeout_seconds
-            step_first_token_s = min(self._settings.council_timeout_seconds, 150.0)
-            tool_msg_cap = 800 if is_large_cpu_model else 1150
+            step_first_token_s = (
+                max(
+                    min(self._settings.council_timeout_seconds, 150.0),
+                    member_profile.first_token_timeout_seconds,
+                )
+                if self._settings.council_timeout_seconds >= 30.0
+                else self._settings.council_timeout_seconds
+            )
+            step_chunk_s = (
+                member_profile.chunk_timeout_seconds
+                if self._settings.council_timeout_seconds >= 30.0
+                else 45.0
+            )
+            tool_msg_cap = (
+                650
+                if member_profile.tier in ("large", "xlarge")
+                else (800 if is_large_cpu_model else 1150)
+            )
             vetted_once = False
             report_text = ""
 
@@ -1169,6 +1192,7 @@ class DeepCouncilRunner:
                         max_tokens=560,
                         temperature=0.2,
                         first_token_timeout_s=step_first_token_s,
+                        chunk_timeout_s=step_chunk_s,
                         emit=emit,
                         status_id=f"{stage_key}:step{step}",
                         heartbeat_label=(
@@ -1366,6 +1390,7 @@ class DeepCouncilRunner:
                     max_tokens=680 if is_large_cpu_model else 900,
                     temperature=0.2,
                     first_token_timeout_s=step_first_token_s,
+                    chunk_timeout_s=step_chunk_s,
                     emit=emit,
                     status_id=f"{stage_key}:findings",
                     heartbeat_label=(
@@ -1412,6 +1437,7 @@ class DeepCouncilRunner:
                         max_tokens=500,
                         temperature=0.2,
                         first_token_timeout_s=step_first_token_s,
+                        chunk_timeout_s=step_chunk_s,
                         emit=emit,
                         status_id=f"{stage_key}:findings_retry",
                         heartbeat_label=(
@@ -1513,7 +1539,16 @@ class DeepCouncilRunner:
 
         # --- Stage 1: Sequential Independent Model-First Research ---
         outcomes: list[CouncilMemberOutcome] = []
+        prev_member_model: str | None = None
         for member in members:
+            if (
+                self._settings.auto_unload_previous_model
+                and prev_member_model
+                and prev_member_model != member.model
+            ):
+                with contextlib.suppress(Exception):
+                    await self._ollama.unload(prev_member_model)
+            prev_member_model = member.model
             await emit(
                 RunEvent.tool_status(
                     id=call_id,

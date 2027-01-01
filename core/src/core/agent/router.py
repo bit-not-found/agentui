@@ -682,26 +682,16 @@ def route_user_turn(
     ):
         return RouteDecision(mode="direct", reason="direct_chat_no_tools_needed")
 
-    # 3. Normal Model-Driven Tool Loop (no Research Agent overhead):
-    # Equip the model with its compact native toolkit (`web_search`, `fetch_url`,
-    # `memory_search`, `current_time`, plus custom tools) so its own reasoning decides
-    # whether any tool is needed and crafts exact search queries via native tool calling.
-    if (
-        urls
-        or needs_web
-        or may_benefit_from_search
-        or mentions_time
-        or custom_tools
-        or "web_search" in by_name
-    ):
+    # 3. Model-Driven Tool Loop (ONLY when query actually benefits from external lookup):
+    # Avoid attaching ~600-800 tokens of tool schemas to pure conceptual, coding, writing,
+    # or general conversation turns so 4B-14B CPU models skip 60-140s of wasted prefill!
+    if urls or needs_web or may_benefit_from_search or mentions_time or custom_tools:
         selected_tools: list[Tool] = list(custom_tools)
-        if "web_search" in by_name and (
-            needs_web or may_benefit_from_search or (not urls and not mentions_time)
-        ):
+        if "web_search" in by_name and (needs_web or may_benefit_from_search):
             selected_tools.append(by_name["web_search"])
         if "fetch_url" in by_name and (urls or any(t.name == "web_search" for t in selected_tools)):
             selected_tools.append(by_name["fetch_url"])
-        if "memory_search" in by_name and not urls and not custom_tools:
+        if "memory_search" in by_name and mentions_memory and not urls and not custom_tools:
             selected_tools.append(by_name["memory_search"])
         if mentions_time and "current_time" in by_name:
             selected_tools.append(by_name["current_time"])

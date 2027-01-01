@@ -682,6 +682,81 @@ class SunflowerWhisperBackend(ASRBackend):
             raise _wrap_asr_exception(exc, spec, phase="transcription") from exc
 
 
+_COHERE_SUPPORTED_LANGS = frozenset(
+    {"ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"}
+)
+_COHERE_LANG_ALIASES: dict[str, str] = {
+    "eng": "en",
+    "english": "en",
+    "fra": "fr",
+    "fre": "fr",
+    "french": "fr",
+    "deu": "de",
+    "ger": "de",
+    "german": "de",
+    "spa": "es",
+    "spanish": "es",
+    "por": "pt",
+    "portuguese": "pt",
+    "ita": "it",
+    "italian": "it",
+    "nld": "nl",
+    "dut": "nl",
+    "dutch": "nl",
+    "pol": "pl",
+    "polish": "pl",
+    "ara": "ar",
+    "arabic": "ar",
+    "ell": "el",
+    "gre": "el",
+    "greek": "el",
+    "jpn": "ja",
+    "japanese": "ja",
+    "kor": "ko",
+    "korean": "ko",
+    "vie": "vi",
+    "vietnamese": "vi",
+    "zho": "zh",
+    "chi": "zh",
+    "chinese": "zh",
+}
+
+
+def _normalize_cohere_language(language: str | None) -> str | None:
+    """Normalize language codes to Cohere's supported 2-letter set (or None for auto-detect)."""
+    if not language:
+        return None
+    cleaned = language.strip().lower()
+    if not cleaned or cleaned == "auto":
+        return None
+    if cleaned in _COHERE_SUPPORTED_LANGS:
+        return cleaned
+    mapped = _COHERE_LANG_ALIASES.get(cleaned)
+    if mapped:
+        return mapped
+    # Handle BCP-47 tags like "en-US", "fr-FR"
+    base = cleaned.split("-", 1)[0].split("_", 1)[0]
+    if base in _COHERE_SUPPORTED_LANGS:
+        return base
+    return _COHERE_LANG_ALIASES.get(base)
+
+
+def _condition_audio_for_asr(audio_np: Any) -> tuple[Any, float]:
+    """Remove DC offset and gently normalize quiet laptop mic audio for accurate ASR."""
+    import numpy as np
+
+    arr = np.asarray(audio_np, dtype=np.float32)
+    if arr.size == 0:
+        return arr, 0.0
+    arr = arr - float(np.mean(arr))
+    peak = float(np.max(np.abs(arr)))
+    # Gently lift quiet laptop mic recordings without blowing up pure background hiss
+    if 0.001 <= peak < 0.18:
+        gain = min(12.0, 0.55 / peak)
+        arr = np.clip(arr * gain, -1.0, 1.0).astype(np.float32)
+    return arr, peak
+
+
 class CohereTranscribeBackend(ASRBackend):
     """HuggingFace Transformers backend for CohereLabs/cohere-transcribe-2.0-nano."""
 
@@ -693,7 +768,7 @@ class CohereTranscribeBackend(ASRBackend):
             return (
                 False,
                 f"Missing Python packages: {', '.join(missing)} (requires transformers>=5.27.0)",
-                "cd core && uv sync --extra asr",
+                "cd core && uv sync --extra voice",
             )
         return True, None, None
 
@@ -775,7 +850,7 @@ class CohereTranscribeBackend(ASRBackend):
                     f"requires transformers>=5.27.0: {exc}",
                     code="asr_model_load_failed",
                     status_code=503,
-                    install_hint="cd core && uv sync --extra asr",
+                    install_hint="cd core && uv sync --extra voice",
                 ) from exc
             raise wrapped from exc
 
@@ -798,9 +873,11 @@ class CohereTranscribeBackend(ASRBackend):
             if not callable(apply_fn):
                 return
             silence = np.zeros(TARGET_SAMPLE_RATE // 4, dtype=np.float32)
-            lang = spec.default_language if spec.default_language != "auto" else "en"
+            lang = _normalize_cohere_language(spec.default_language) or "en"
             mode = spec.default_transcript_mode or "clean"
             inputs = apply_fn(silence, language=lang, transcript_mode=mode)
+            if hasattr(inputs, "pop"):
+                inputs.pop("audio_chunk_index", None)
             if hasattr(inputs, "to"):
                 inputs = inputs.to(handle.device, dtype=handle.dtype)
             with torch.inference_mode():
@@ -811,6 +888,71 @@ class CohereTranscribeBackend(ASRBackend):
     def unload(self, handle: Any) -> None:
         _release_torch_memory(handle)
 
+    def _run_cohere_once(
+        self,
+        handle: _TransformersHandle,
+        apply_fn: Callable[..., Any],
+        audio_input: Any,
+        *,
+        language: str | None,
+        transcript_mode: str,
+    ) -> str:
+        import torch
+
+        req_kwargs: dict[str, Any] = {}
+        try:
+            sig = inspect.signature(apply_fn)
+            params = sig.parameters
+            accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+            if language is not None and ("language" in params or accepts_var_kw):
+                req_kwargs["language"] = language
+            elif "language" in params:
+                req_kwargs["language"] = None
+            if "transcript_mode" in params or accepts_var_kw:
+                req_kwargs["transcript_mode"] = transcript_mode
+        except (TypeError, ValueError):
+            req_kwargs["language"] = language
+            req_kwargs["transcript_mode"] = transcript_mode
+
+        inputs = apply_fn(audio_input, **req_kwargs)
+        chunk_idx = (
+            inputs.pop("audio_chunk_index", None)
+            if hasattr(inputs, "pop")
+            else (inputs.get("audio_chunk_index") if hasattr(inputs, "get") else None)
+        )
+
+        if hasattr(inputs, "to"):
+            inputs = inputs.to(handle.device, dtype=handle.dtype)
+        elif isinstance(inputs, dict):
+            inputs = {
+                k: v.to(handle.device, dtype=handle.dtype) if hasattr(v, "to") else v
+                for k, v in inputs.items()
+                if k != "audio_chunk_index"
+            }
+
+        with torch.inference_mode():
+            outputs = handle.model.generate(**inputs)
+
+        decode_fn = getattr(handle.processor, "decode", None)
+        if callable(decode_fn):
+            decode_kwargs: dict[str, Any] = {"skip_special_tokens": True}
+            if chunk_idx is not None:
+                try:
+                    if "audio_chunk_index" in inspect.signature(decode_fn).parameters:
+                        decode_kwargs["audio_chunk_index"] = chunk_idx
+                except (TypeError, ValueError):
+                    pass
+            try:
+                decoded = decode_fn(outputs, **decode_kwargs)
+            except (TypeError, ValueError):
+                decoded = handle.processor.batch_decode(outputs, skip_special_tokens=True)
+        else:
+            decoded = handle.processor.batch_decode(outputs, skip_special_tokens=True)
+
+        if isinstance(decoded, list):
+            return " ".join(str(item).strip() for item in decoded if str(item).strip())
+        return str(decoded).strip()
+
     def transcribe(
         self,
         handle: _TransformersHandle,
@@ -820,8 +962,6 @@ class CohereTranscribeBackend(ASRBackend):
         language: str | None = None,
         transcript_mode: str | None = None,
     ) -> tuple[str, str | None]:
-        import torch
-
         apply_fn = getattr(handle.processor, "apply_transcription_request", None)
         if not callable(apply_fn):
             raise ASRError(
@@ -829,71 +969,57 @@ class CohereTranscribeBackend(ASRBackend):
                 "Upgrade transformers to >=5.27.0 for Cohere Transcribe 2.0 Nano.",
                 code="asr_runtime_outdated",
                 status_code=503,
-                install_hint="cd core && uv sync --extra asr",
+                install_hint="cd core && uv sync --extra voice",
             )
 
-        effective_lang = None if not language or language == "auto" else language
+        effective_lang = _normalize_cohere_language(language)
         effective_mode = transcript_mode or spec.default_transcript_mode or "clean"
-
-        req_kwargs: dict[str, Any] = {}
-        try:
-            sig = inspect.signature(apply_fn)
-            params = sig.parameters
-            accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
-            if effective_lang is not None and ("language" in params or accepts_var_kw):
-                req_kwargs["language"] = effective_lang
-            elif "language" in params:
-                req_kwargs["language"] = None
-            if "transcript_mode" in params or accepts_var_kw:
-                req_kwargs["transcript_mode"] = effective_mode
-        except (TypeError, ValueError):
-            req_kwargs["language"] = effective_lang
-            req_kwargs["transcript_mode"] = effective_mode
+        if effective_mode not in {"clean", "verbatim"}:
+            effective_mode = "clean"
 
         try:
-            # Prefer passing 16kHz float32 numpy waveform directly so librosa/soundfile
-            # /torchcodec are never required at inference time.
+            audio_input: Any
+            peak = 1.0
             try:
-                audio_np, _sr = _load_numpy_audio(wav_path)
-                inputs = apply_fn(audio_np, **req_kwargs)
+                raw_np, _sr = _load_numpy_audio(wav_path)
+                audio_input, peak = _condition_audio_for_asr(raw_np)
             except Exception:
-                inputs = apply_fn(str(wav_path), **req_kwargs)
+                audio_input = str(wav_path)
 
-            chunk_idx = inputs.get("audio_chunk_index") if hasattr(inputs, "get") else None
+            text = self._run_cohere_once(
+                handle,
+                apply_fn,
+                audio_input,
+                language=effective_lang,
+                transcript_mode=effective_mode,
+            )
 
-            if hasattr(inputs, "to"):
-                inputs = inputs.to(handle.device, dtype=handle.dtype)
-            elif isinstance(inputs, dict):
-                inputs = {
-                    k: v.to(handle.device, dtype=handle.dtype) if hasattr(v, "to") else v
-                    for k, v in inputs.items()
-                }
-
-            with torch.inference_mode():
-                outputs = handle.model.generate(**inputs)
-
-            decode_fn = getattr(handle.processor, "decode", None)
-            if callable(decode_fn):
-                decode_kwargs: dict[str, Any] = {"skip_special_tokens": True}
-                if chunk_idx is not None:
-                    try:
-                        if "audio_chunk_index" in inspect.signature(decode_fn).parameters:
-                            decode_kwargs["audio_chunk_index"] = chunk_idx
-                    except (TypeError, ValueError):
-                        pass
-                try:
-                    decoded = decode_fn(outputs, **decode_kwargs)
-                except (TypeError, ValueError):
-                    decoded = handle.processor.batch_decode(outputs, skip_special_tokens=True)
-            else:
-                decoded = handle.processor.batch_decode(outputs, skip_special_tokens=True)
-
-            if isinstance(decoded, list):
-                text = " ".join(str(item).strip() for item in decoded if str(item).strip())
-            else:
-                text = str(decoded).strip()
+            # Recovery: if audible audio returned empty in `clean` mode (which aggressively
+            # strips short/filler/hesitant phrases), retry once in `verbatim` mode; if a fixed
+            # language still returned empty, retry once with auto language detection.
+            if not text and peak >= 0.002:
+                if effective_mode == "clean":
+                    text = self._run_cohere_once(
+                        handle,
+                        apply_fn,
+                        audio_input,
+                        language=effective_lang,
+                        transcript_mode="verbatim",
+                    )
+                if not text and effective_lang is not None:
+                    text = self._run_cohere_once(
+                        handle,
+                        apply_fn,
+                        audio_input,
+                        language=None,
+                        transcript_mode="verbatim",
+                    )
+                    if text:
+                        effective_lang = None
 
             return text, effective_lang
+        except ASRError:
+            raise
         except Exception as exc:
             raise _wrap_asr_exception(exc, spec, phase="transcription") from exc
 

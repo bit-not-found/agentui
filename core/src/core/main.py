@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from core import __version__
 from core.agent.approvals import ApprovalManager
 from core.agent.loop import RunManager
+from core.agent.resources import read_available_memory_mb
 from core.api.asr import openai_audio_router
 from core.api.asr import router as asr_router
 from core.api.chat import router as chat_router
@@ -26,6 +27,8 @@ from core.api.models import router as models_router
 from core.api.skills import router as skills_router
 from core.api.templates import router as templates_router
 from core.api.tools import router as tools_router
+from core.api.tts import openai_tts_router
+from core.api.tts import router as tts_router
 from core.asr.service import ASRService
 from core.config import Settings, get_settings
 from core.files.pdf_studio import PdfStudyStore
@@ -49,6 +52,7 @@ from core.tools.native import register_native_tools
 from core.tools.registry import ToolRegistry
 from core.tools.research import register_research_tool
 from core.tools.todo import register_todo_tools
+from core.tts.service import TTSService
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -70,6 +74,7 @@ def create_app(
     crawler: WebCrawler | None = None,
     media_client: MediaCuratorClient | None = None,
     asr_service: ASRService | None = None,
+    tts_service: TTSService | None = None,
     register_default_tools: bool = True,
 ) -> FastAPI:
     """Create and wire the FastAPI application.
@@ -173,8 +178,20 @@ def create_app(
                     media_client=media_client,
                 )
         approvals = ApprovalManager()
-        effective_asr_preload = cfg.asr_preload_on_startup and not os.environ.get(
-            "PYTEST_CURRENT_TEST"
+        avail_ram_mb = read_available_memory_mb()
+        ram_ok_for_preload = (
+            not cfg.cooperative_ram_shedding or avail_ram_mb is None or avail_ram_mb >= 5500
+        )
+        if not ram_ok_for_preload and not os.environ.get("PYTEST_CURRENT_TEST"):
+            logging.getLogger(__name__).info(
+                "Skipping heavy startup ASR/TTS preload (MemAvailable=%sMB < 5500MB); "
+                "models will load cleanly on demand",
+                avail_ram_mb,
+            )
+        effective_asr_preload = (
+            cfg.asr_preload_on_startup
+            and ram_ok_for_preload
+            and not os.environ.get("PYTEST_CURRENT_TEST")
         )
         active_asr_service = asr_service or ASRService(
             default_model_id=cfg.asr_default_model,
@@ -192,6 +209,26 @@ def create_app(
             state_path=cfg.resolved_asr_state_path,
         )
         await active_asr_service.start()
+        effective_tts_preload = (
+            cfg.tts_preload_on_startup
+            and ram_ok_for_preload
+            and not os.environ.get("PYTEST_CURRENT_TEST")
+        )
+        active_tts_service = tts_service or TTSService(
+            default_model_id=cfg.tts_default_model,
+            device=cfg.tts_device,
+            cpu_threads=cfg.tts_cpu_threads,
+            quantize=cfg.tts_quantize,
+            preload_on_startup=effective_tts_preload,
+            keep_alive_seconds=cfg.tts_keep_alive_seconds,
+            max_loaded_models=cfg.tts_max_loaded_models,
+            cache_dir=cfg.tts_cache_dir,
+            hf_token=cfg.hf_token,
+            models_path=cfg.resolved_tts_models_path,
+            state_path=cfg.resolved_tts_state_path,
+            voices_dir=cfg.resolved_tts_voices_dir,
+        )
+        await active_tts_service.start()
         run_manager = RunManager(
             settings=cfg,
             repo=repo,
@@ -202,6 +239,8 @@ def create_app(
             memory_store=memory_store,
             skill_registry=skill_registry,
             file_store=file_store,
+            asr_service=active_asr_service,
+            tts_service=active_tts_service,
         )
 
         app.state.settings = cfg
@@ -220,6 +259,7 @@ def create_app(
         app.state.pdf_study_store = pdf_study_store
         app.state.media_client = active_media_client
         app.state.asr_service = active_asr_service
+        app.state.tts_service = active_tts_service
         app.state.approvals = approvals
         app.state.run_manager = run_manager
 
@@ -235,6 +275,8 @@ def create_app(
                 await active_media_client.aclose()
             if asr_service is None:
                 await active_asr_service.close()
+            if tts_service is None:
+                await active_tts_service.close()
             await council_memory_pool.close_all()
             await db.close()
 
@@ -283,6 +325,8 @@ def create_app(
     app.include_router(files_router)
     app.include_router(asr_router)
     app.include_router(openai_audio_router)
+    app.include_router(tts_router)
+    app.include_router(openai_tts_router)
 
     @app.get("/", include_in_schema=False)
     @app.get("/spike", include_in_schema=False)

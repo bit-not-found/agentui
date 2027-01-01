@@ -7291,6 +7291,90 @@
       color: #dfd0ff;
     }
 
+    .topbar-pill.tts-autoread {
+      border-color: rgba(122, 179, 255, 0.45);
+      background: rgba(122, 179, 255, 0.1);
+      color: #cfe4ff;
+    }
+
+    .topbar-pill.tts-speaking {
+      border-color: rgba(52, 211, 153, 0.55);
+      background: rgba(16, 185, 129, 0.14);
+      color: #a7f3d0;
+    }
+
+    .topbar-pill.tts-stop-pill {
+      border-color: rgba(239, 68, 68, 0.5);
+      background: rgba(239, 68, 68, 0.15);
+      color: #fecaca;
+      padding: 4px 9px;
+    }
+
+    .topbar-pill.tts-stop-pill:hover {
+      background: rgba(239, 68, 68, 0.28);
+      color: #fff;
+    }
+
+    .topbar-pill.tts-stop-pill[hidden] {
+      display: none;
+    }
+
+    .ghost-action.tts-active {
+      color: var(--blue);
+      border-color: rgba(122, 179, 255, 0.45);
+      background: var(--blue-soft);
+    }
+
+    .tts-now-playing {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: var(--radius-md);
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      font-size: 12.5px;
+    }
+
+    .tts-now-playing[hidden] {
+      display: none;
+    }
+
+    .tts-toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: var(--radius-md);
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+    }
+
+    .tts-toggle-row label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .tts-quick-form {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .tts-voice-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
     .todo-drawer {
       background: rgba(18, 22, 30, 0.94);
       border-bottom: 1px solid var(--border);
@@ -7630,6 +7714,21 @@
         </div>
 
         <div class="topbar-right">
+          <button id="topbarTtsBtn" class="topbar-pill" type="button" title="Text-to-Speech (AfriSpeech / Africa TTS) — live Auto-Read, voice cloning &amp; models (Alt+V)">
+            <span id="topbarTtsDot" class="dot"></span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+            <span id="topbarTtsLabel">Speak</span>
+          </button>
+          <button id="topbarTtsStopBtn" class="topbar-pill tts-stop-pill" type="button" title="Stop speaking (Esc)" hidden>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="4" y="4" width="16" height="16" rx="3"></rect>
+            </svg>
+            <span>Stop</span>
+          </button>
           <button id="topbarTodosBtn" class="topbar-pill" type="button" title="Toggle conversation todo checklist">
             <span id="topbarTodosDot" class="dot"></span>
             <span id="topbarTodosLabel">Todos</span>
@@ -7899,6 +7998,9 @@
           </button>
           <button id="readerRefreshBtn" class="icon-btn" type="button" title="Re-fetch live webpage">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path><path d="M21 3v5h-5"></path></svg>
+          </button>
+          <button id="readerSpeakBtn" class="icon-btn" type="button" title="Listen to this document aloud (Africa TTS)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
           </button>
           <button id="readerCopyBtn" class="icon-btn" type="button" title="Copy Markdown">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
@@ -8740,6 +8842,94 @@
     </div>
   </dialog>
 
+  <!-- Text-to-Speech (AfriSpeech / Africa TTS) Studio Modal (real /api/tts/*) -->
+  <dialog id="ttsDialog" class="panel-dialog" closedby="any">
+    <div class="dialog-head">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <h2>Speech (TTS)</h2>
+        <span id="ttsDeviceBadge" class="tag">CPU</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <input id="ttsVoiceUploadInput" type="file" accept="audio/*,.wav,.mp3,.webm,.ogg,.m4a,.flac" hidden>
+        <button id="ttsCloneVoiceBtn" class="btn-sm" type="button" title="Upload a 3–10s audio clip to clone a voice across 92 African languages + English">+ Clone Voice</button>
+        <button class="icon-btn" type="button" data-close-dialog="ttsDialog" aria-label="Close">✕</button>
+      </div>
+    </div>
+    <div class="dialog-body">
+      <div id="ttsNowPlayingBar" class="tts-now-playing" hidden>
+        <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+          <span class="dot ok" aria-hidden="true"></span>
+          <span id="ttsNowPlayingText" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Speaking…</span>
+        </div>
+        <div style="display:flex; gap:6px; flex-shrink:0;">
+          <button id="ttsPauseBtn" class="btn-sm" type="button">Pause</button>
+          <button id="ttsDialogStopBtn" class="btn-sm danger" type="button">Stop</button>
+        </div>
+      </div>
+
+      <div class="tts-toggle-row">
+        <label for="ttsAutoReadCheckbox">
+          <input id="ttsAutoReadCheckbox" type="checkbox">
+          <span>Auto-Read AI replies in real time</span>
+        </label>
+        <span style="font-size:11.5px; color:var(--muted);">Streams each sentence as it arrives</span>
+      </div>
+
+      <div class="voice-dialog-controls">
+        <div class="voice-field">
+          <label for="ttsLanguageSelect">Speech Language (92 African + EN)</label>
+          <select id="ttsLanguageSelect" class="voice-select"></select>
+        </div>
+        <div class="voice-field" style="max-width:130px;">
+          <label for="ttsSpeedSelect">Speed</label>
+          <select id="ttsSpeedSelect" class="voice-select">
+            <option value="0.8">0.8×</option>
+            <option value="0.9">0.9×</option>
+            <option value="1">1.0×</option>
+            <option value="1.15">1.15×</option>
+            <option value="1.25">1.25×</option>
+            <option value="1.5">1.5×</option>
+          </select>
+        </div>
+        <div class="voice-field">
+          <label for="ttsVoiceSelect">Voice</label>
+          <select id="ttsVoiceSelect" class="voice-select">
+            <option value="default">Default native voice</option>
+          </select>
+        </div>
+      </div>
+
+      <form id="ttsQuickSpeakForm" class="tts-quick-form">
+        <input id="ttsQuickSpeakInput" class="pull-input" style="flex:1;" type="text" placeholder="Test speech (e.g. Akwaaba! or Hello from local Africa TTS…)" maxlength="2000">
+        <button id="ttsQuickSpeakBtn" class="btn-sm primary" type="submit">Speak</button>
+      </form>
+
+      <div id="ttsSetupBanner" class="voice-setup-banner" hidden></div>
+      <div id="ttsPullStatus" class="pull-status" hidden></div>
+
+      <div id="ttsModelsList" style="display:flex; flex-direction:column; gap:8px;"></div>
+
+      <details id="ttsCustomDetails" class="voice-custom-details">
+        <summary>+ Add Custom TTS Model (Africa TTS Variant or OpenAI-Compatible Endpoint)</summary>
+        <form id="ttsCustomForm" class="voice-custom-form">
+          <input id="ttsCustomName" class="pull-input" type="text" placeholder="Display name (e.g. Local Kokoro TTS)" required maxlength="120">
+          <select id="ttsCustomBackend" class="voice-select" aria-label="TTS backend">
+            <option value="openai_compatible">OpenAI-Compatible (/v1/audio/speech)</option>
+            <option value="africa_tts">AfriSpeech / Africa TTS variant</option>
+            <option value="pocket_tts">Kyutai Pocket TTS (fast CPU)</option>
+          </select>
+          <input id="ttsCustomRepo" class="pull-input full" type="text" placeholder="Model ID / Repo (e.g. AfriSpeech/africa-tts or kokoro)" required maxlength="256">
+          <input id="ttsCustomUseCase" class="pull-input" type="text" placeholder="Use case badge (e.g. Ultra-fast English)" maxlength="80">
+          <input id="ttsCustomEndpoint" class="pull-input" type="url" placeholder="Endpoint URL (for OpenAI-compatible)" maxlength="400">
+          <div class="full" style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <span id="ttsCustomFeedback" style="font-size:11.5px; color:var(--muted);"></span>
+            <button type="submit" class="btn-sm primary">Add Model</button>
+          </div>
+        </form>
+      </details>
+    </div>
+  </dialog>
+
   <script>
     // ---------------- DOM Refs ----------------
     const appShell = document.getElementById("appShell");
@@ -8751,6 +8941,37 @@
     const topbarTodosBtn = document.getElementById("topbarTodosBtn");
     const topbarTodosDot = document.getElementById("topbarTodosDot");
     const topbarTodosLabel = document.getElementById("topbarTodosLabel");
+    const topbarTtsBtn = document.getElementById("topbarTtsBtn");
+    const topbarTtsDot = document.getElementById("topbarTtsDot");
+    const topbarTtsLabel = document.getElementById("topbarTtsLabel");
+    const topbarTtsStopBtn = document.getElementById("topbarTtsStopBtn");
+    const readerSpeakBtn = document.getElementById("readerSpeakBtn");
+    const ttsDialog = document.getElementById("ttsDialog");
+    const ttsDeviceBadge = document.getElementById("ttsDeviceBadge");
+    const ttsVoiceUploadInput = document.getElementById("ttsVoiceUploadInput");
+    const ttsCloneVoiceBtn = document.getElementById("ttsCloneVoiceBtn");
+    const ttsNowPlayingBar = document.getElementById("ttsNowPlayingBar");
+    const ttsNowPlayingText = document.getElementById("ttsNowPlayingText");
+    const ttsPauseBtn = document.getElementById("ttsPauseBtn");
+    const ttsDialogStopBtn = document.getElementById("ttsDialogStopBtn");
+    const ttsAutoReadCheckbox = document.getElementById("ttsAutoReadCheckbox");
+    const ttsLanguageSelect = document.getElementById("ttsLanguageSelect");
+    const ttsSpeedSelect = document.getElementById("ttsSpeedSelect");
+    const ttsVoiceSelect = document.getElementById("ttsVoiceSelect");
+    const ttsQuickSpeakForm = document.getElementById("ttsQuickSpeakForm");
+    const ttsQuickSpeakInput = document.getElementById("ttsQuickSpeakInput");
+    const ttsQuickSpeakBtn = document.getElementById("ttsQuickSpeakBtn");
+    const ttsSetupBanner = document.getElementById("ttsSetupBanner");
+    const ttsPullStatus = document.getElementById("ttsPullStatus");
+    const ttsModelsList = document.getElementById("ttsModelsList");
+    const ttsCustomDetails = document.getElementById("ttsCustomDetails");
+    const ttsCustomForm = document.getElementById("ttsCustomForm");
+    const ttsCustomName = document.getElementById("ttsCustomName");
+    const ttsCustomBackend = document.getElementById("ttsCustomBackend");
+    const ttsCustomRepo = document.getElementById("ttsCustomRepo");
+    const ttsCustomUseCase = document.getElementById("ttsCustomUseCase");
+    const ttsCustomEndpoint = document.getElementById("ttsCustomEndpoint");
+    const ttsCustomFeedback = document.getElementById("ttsCustomFeedback");
     const todoDrawer = document.getElementById("todoDrawer");
     const todoDrawerSummary = document.getElementById("todoDrawerSummary");
     const todoListItems = document.getElementById("todoListItems");
@@ -10095,6 +10316,12 @@
       copyBtn.className = "ghost-action";
       copyBtn.textContent = "Copy";
 
+      const listenBtn = document.createElement("button");
+      listenBtn.type = "button";
+      listenBtn.className = "ghost-action";
+      listenBtn.textContent = "Listen";
+      listenBtn.title = "Read this message aloud using local Africa TTS";
+
       const exportWrap = document.createElement("div");
       exportWrap.className = "export-menu-wrap";
       const exportBtn = document.createElement("button");
@@ -10126,7 +10353,7 @@
       });
       exportWrap.append(exportBtn, exportPopover);
 
-      footerActions.append(copyBtn, exportWrap);
+      footerActions.append(copyBtn, listenBtn, exportWrap);
       const metaSpan = document.createElement("span");
       footer.append(footerActions, metaSpan);
 
@@ -10183,6 +10410,18 @@
           copyBtn.textContent = "Copied";
           setTimeout(() => { copyBtn.textContent = "Copy"; }, 1400);
         } catch (_) {}
+      });
+
+      listenBtn.addEventListener("click", () => {
+        if (!window.AgentTTS) return;
+        if (window.AgentTTS.isOwnerActive(listenBtn)) {
+          window.AgentTTS.stop();
+          return;
+        }
+        window.AgentTTS.speak(state.rawText, {
+          ownerEl: listenBtn,
+          sourceLabel: "Assistant reply",
+        });
       });
 
       return state;
@@ -12182,6 +12421,9 @@
           ui.rawText = session.rawText;
           scheduleMarkdownRender(ui, false);
           statusText.textContent = session.statusText;
+          if (window.AgentTTS && window.AgentTTS.isAutoReadEnabled()) {
+            window.AgentTTS.feedStreamDelta(session.convId || conversationId, data.text);
+          }
         }
       } else if (eventName === "usage") {
         session.usage = data;
@@ -12213,6 +12455,9 @@
           ui.statusPills.clear();
           scheduleMarkdownRender(ui, true);
           statusText.textContent = session.statusText;
+          if (window.AgentTTS && window.AgentTTS.isAutoReadEnabled() && data.status === "done") {
+            window.AgentTTS.flushStream(session.convId || conversationId);
+          }
         }
       }
     }
@@ -19268,6 +19513,27 @@ Start writing your Markdown document here. Switch templates above to preview it 
     readerFullModeBtn.addEventListener("click", toggleReaderRawMode);
     readerCopyBtn.addEventListener("click", copyReaderMarkdown);
     readerFullCopyBtn.addEventListener("click", copyReaderMarkdown);
+    if (readerSpeakBtn) {
+      readerSpeakBtn.addEventListener("click", () => {
+        if (!window.AgentTTS) return;
+        if (window.AgentTTS.isOwnerActive(readerSpeakBtn)) {
+          window.AgentTTS.stop();
+          return;
+        }
+        const mdText =
+          (readerCurrentDoc && (readerCurrentDoc.markdown || readerCurrentDoc.content || readerCurrentDoc.text)) ||
+          (readerEditor && readerEditor.value) ||
+          "";
+        if (!mdText.trim()) {
+          statusText.textContent = "No readable text in the open document.";
+          return;
+        }
+        window.AgentTTS.speak(mdText, {
+          ownerEl: readerSpeakBtn,
+          sourceLabel: (readerCurrentDoc && readerCurrentDoc.title) || "Document",
+        });
+      });
+    }
     readerAskBtn.addEventListener("click", askChatAboutReaderDoc);
     readerFullAskBtn.addEventListener("click", askChatAboutReaderDoc);
     readerRefreshBtn.addEventListener("click", refreshReaderDocLive);
@@ -19764,10 +20030,29 @@ Start writing your Markdown document here. Switch templates above to preview it 
       } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "m") {
         e.preventDefault();
         toggleVoiceRecording();
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "v") {
+        e.preventDefault();
+        if (ttsDialog.open) ttsDialog.close();
+        else openTtsDialog();
       } else if (e.key === "Escape") {
         if (voiceState.phase === "recording") {
           e.preventDefault();
           stopVoiceRecording({ cancel: true });
+          return;
+        }
+        if (
+          window.AgentTTS &&
+          window.AgentTTS.isActive() &&
+          !ttsDialog.open &&
+          !voiceDialog.open &&
+          !toolsDialog.open &&
+          !skillsDialog.open &&
+          !modelsDialog.open &&
+          !archiveDialog.open &&
+          !filesDialog.open
+        ) {
+          e.preventDefault();
+          window.AgentTTS.stop();
           return;
         }
         if (!readerCommandPalette.hidden) {
@@ -19793,6 +20078,7 @@ Start writing your Markdown document here. Switch templates above to preview it 
           !archiveDialog.open &&
           !filesDialog.open &&
           !voiceDialog.open &&
+          !ttsDialog.open &&
           !templateCreatorDialog.open
         ) {
           if (!readerTransformPopover.hidden || !readerStylePopover.hidden || !readerExportMenu.hidden) {
@@ -19882,6 +20168,7 @@ Start writing your Markdown document here. Switch templates above to preview it 
     // Auto-wipe any active Incognito chat when the tab closes, reloads, or navigates away!
     const wipeIncognitoOnUnload = () => {
       cleanupVoiceStream();
+      if (window.AgentTTS) window.AgentTTS.stop();
       if (incognitoConvId) {
         purgeIncognitoChat(incognitoConvId, { useBeacon: true });
       }
@@ -20415,11 +20702,13 @@ Start writing your Markdown document here. Switch templates above to preview it 
         voiceState.analyser = analyser;
 
         const data = new Uint8Array(analyser.frequencyBinCount);
+        voiceState.maxMeterLevel = 0;
         const tick = () => {
           if (voiceState.phase !== "recording" || !voiceState.analyser) return;
           analyser.getByteFrequencyData(data);
           for (let i = 0; i < bars.length; i++) {
             const bin = data[Math.min(data.length - 1, i * 2 + 1)] || 0;
+            if (bin > voiceState.maxMeterLevel) voiceState.maxMeterLevel = bin;
             const h = Math.max(4, Math.min(18, Math.round(4 + (bin / 255) * 16)));
             bars[i].style.height = `${h}px`;
           }
@@ -20555,9 +20844,15 @@ Start writing your Markdown document here. Switch templates above to preview it 
         return;
       }
       try {
+        // Release any active TTS AudioContext before opening the mic so Linux PipeWire/WebRTC
+        // does not duck or mute microphone capture.
+        if (typeof stopAllTts === "function") stopAllTts();
+        if (typeof pcmPlayer !== "undefined" && pcmPlayer.ctx && pcmPlayer.ctx.state === "running") {
+          await pcmPlayer.ctx.suspend().catch(() => {});
+        }
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: {
-            echoCancellation: true,
+            echoCancellation: false,
             noiseSuppression: true,
             autoGainControl: true,
           },
@@ -20713,6 +21008,1024 @@ Start writing your Markdown document here. Switch templates above to preview it 
       }
     });
 
+    // ---------------- Global Modular Text-to-Speech (AfriSpeech / Africa TTS) ----------------
+    const ttsState = {
+      data: null,
+      playing: false,
+      paused: false,
+      streaming: false,
+      sourceLabel: "",
+      ownerEl: null,
+      chunkIndex: 0,
+      chunkTotal: 0,
+      audioEl: null,
+      audioUrl: null,
+      playQueue: [], // Array<{ blobUrl, index, total }>
+      abortCtrl: null,
+      lastError: null,
+      pullingModelId: null,
+      warmupPollTimer: null,
+      // Live LLM sentence-peeler state for real-time Auto-Read
+      streamConvId: null,
+      streamBuffer: "",
+      streamInCodeFence: false,
+      sentenceFetchQueue: [],
+      sentenceFetchRunning: false,
+      sentenceAbortCtrl: null,
+    };
+
+    function getActiveTtsModel() {
+      if (!ttsState.data || !Array.isArray(ttsState.data.models)) return null;
+      return (
+        ttsState.data.models.find((m) => m.id === ttsState.data.active_model_id) ||
+        ttsState.data.models[0] ||
+        null
+      );
+    }
+
+    function setTtsOwnerButtonState(el, active) {
+      if (!el) return;
+      el.classList.toggle("tts-active", active);
+      if (el.classList.contains("ghost-action")) {
+        el.textContent = active ? "Stop" : "Listen";
+      }
+    }
+
+    function updateTtsTopbarUi() {
+      const active = getActiveTtsModel();
+      const isBusy = ttsState.playing || ttsState.streaming || ttsState.sentenceFetchRunning;
+      const autoRead = Boolean(ttsState.data && ttsState.data.auto_read);
+      const isLoaded = Boolean(active && active.loaded);
+
+      topbarTtsBtn.classList.toggle("tts-speaking", isBusy);
+      topbarTtsBtn.classList.toggle("tts-autoread", !isBusy && autoRead);
+      topbarTtsDot.className = isBusy
+        ? "dot ok"
+        : isLoaded
+          ? "dot ok"
+          : (ttsState.data && ttsState.data.warming_up ? "dot warn" : "dot");
+
+      if (isBusy) {
+        topbarTtsLabel.textContent = ttsState.paused ? "Paused" : "Speaking";
+      } else if (autoRead) {
+        topbarTtsLabel.textContent = "Auto-Read";
+      } else {
+        topbarTtsLabel.textContent = "Speak";
+      }
+
+      topbarTtsStopBtn.hidden = !isBusy;
+      ttsNowPlayingBar.hidden = !isBusy;
+      if (isBusy) {
+        const chunkMeta = ttsState.chunkTotal > 1
+          ? ` (${Math.min(ttsState.chunkIndex + 1, ttsState.chunkTotal)}/${ttsState.chunkTotal})`
+          : "";
+        ttsNowPlayingText.textContent = `${ttsState.paused ? "Paused" : "Speaking"}: ${ttsState.sourceLabel || "Audio"}${chunkMeta}`;
+        ttsPauseBtn.textContent = ttsState.paused ? "Resume" : "Pause";
+      }
+    }
+
+    function renderTtsDialog() {
+      const data = ttsState.data;
+      if (!data) return;
+      const active = getActiveTtsModel();
+      const threads = data.cpu_threads ? `${data.cpu_threads}T` : "";
+      if (data.warming_up) {
+        ttsDeviceBadge.textContent = "Warming RAM…";
+        ttsDeviceBadge.className = "tag warn";
+      } else if (data.loaded_model_ids && data.loaded_model_ids.length > 0) {
+        ttsDeviceBadge.textContent = `In RAM · ${String(data.device || "cpu").toUpperCase()}${threads ? " " + threads : ""}`;
+        ttsDeviceBadge.className = "tag ok";
+      } else {
+        ttsDeviceBadge.textContent = `${String(data.device || "cpu").toUpperCase()}${threads ? " " + threads : ""}`;
+        ttsDeviceBadge.className = "tag";
+      }
+
+      ttsAutoReadCheckbox.checked = Boolean(data.auto_read);
+      ttsSpeedSelect.value = String(data.speed || 1);
+
+      // Languages for active model
+      ttsLanguageSelect.innerHTML = "";
+      const langs = (active && active.languages && active.languages.length)
+        ? active.languages
+        : [{ code: "en", label: "English" }];
+      const curLang = (active && (active.selected_language || active.default_language)) || "en";
+      let matched = false;
+      for (const opt of langs) {
+        const el = document.createElement("option");
+        el.value = opt.code;
+        el.textContent = opt.region ? `${opt.label} (${opt.code})` : opt.label;
+        if (opt.code === curLang) {
+          el.selected = true;
+          matched = true;
+        }
+        ttsLanguageSelect.append(el);
+      }
+      if (!matched && curLang) {
+        const customEl = document.createElement("option");
+        customEl.value = curLang;
+        customEl.textContent = `${curLang} (custom)`;
+        customEl.selected = true;
+        ttsLanguageSelect.append(customEl);
+      }
+
+      // Cloned voice selector
+      ttsVoiceSelect.innerHTML = '<option value="default">Default native voice</option>';
+      const curVoice = (active && active.selected_voice_id) || "default";
+      for (const v of data.voices || []) {
+        const el = document.createElement("option");
+        el.value = v.id;
+        el.textContent = `${v.name}${v.duration_seconds ? ` (${v.duration_seconds}s)` : ""}`;
+        if (v.id === curVoice) el.selected = true;
+        ttsVoiceSelect.append(el);
+      }
+
+      // Setup / espeak-ng / error banner
+      if (ttsState.lastError) {
+        ttsSetupBanner.hidden = false;
+        ttsSetupBanner.innerHTML =
+          `<strong>${escapeHtml(ttsState.lastError.title || "Speech (TTS) notice")}:</strong> ` +
+          `<span>${escapeHtml(ttsState.lastError.message)}</span>` +
+          (ttsState.lastError.hint ? `<div><code>${escapeHtml(ttsState.lastError.hint)}</code></div>` : "");
+      } else if (active && !active.runtime_available) {
+        ttsSetupBanner.hidden = false;
+        ttsSetupBanner.innerHTML =
+          `<strong>Runtime setup needed for ${escapeHtml(active.name)}:</strong> ` +
+          `<span>${escapeHtml(active.runtime_error || "africa-tts package is not installed yet.")}</span>` +
+          `<div><code>${escapeHtml(active.install_hint || "cd core && uv sync --extra voice")}</code></div>`;
+      } else if (active && active.backend === "africa_tts" && curLang === "en" && !data.espeak_available) {
+        ttsSetupBanner.hidden = false;
+        ttsSetupBanner.innerHTML =
+          "<strong>English phonemizer needed:</strong> <span>Africa TTS uses <code>espeak-ng</code> for English. Install it once (or switch language to Swahili, Twi, Yoruba, Zulu, Luganda, etc. which work immediately via africa-g2p):</span>" +
+          "<div><code>sudo pacman -S espeak-ng</code></div>";
+      } else if (active && active.backend !== "openai_compatible" && !active.cached_locally && !active.pulling) {
+        ttsSetupBanner.hidden = false;
+        ttsSetupBanner.innerHTML =
+          `<strong>${escapeHtml(active.name)} is not downloaded locally yet:</strong> ` +
+          "<span>Click <strong>Pull</strong> below to download it once so it stays hot in RAM for instant real-time playback.</span>";
+      } else {
+        ttsSetupBanner.hidden = true;
+      }
+
+      // Render TTS model cards
+      ttsModelsList.innerHTML = "";
+      for (const m of data.models || []) {
+        const card = document.createElement("div");
+        card.className = "voice-model-card" + (m.active ? " active" : "");
+
+        const head = document.createElement("div");
+        head.className = "voice-model-card-head";
+
+        const titleWrap = document.createElement("div");
+        const title = document.createElement("div");
+        title.className = "voice-model-title";
+        const isPulling = m.pulling || ttsState.pullingModelId === m.id;
+        let stateTag = "";
+        if (!m.runtime_available) stateTag = '<span class="tag warn">Needs setup</span>';
+        else if (isPulling) stateTag = '<span class="tag warn">Pulling…</span>';
+        else if (m.backend === "espeak_instant") stateTag = '<span class="tag ok">Instant · Ready</span>';
+        else if (m.loaded) stateTag = '<span class="tag ok">In RAM</span>';
+        else if (m.backend === "openai_compatible") stateTag = '<span class="tag">Local HTTP</span>';
+        else if (m.cached_locally) stateTag = '<span class="tag">Downloaded</span>';
+        else stateTag = '<span class="tag">Not pulled</span>';
+
+        title.innerHTML =
+          `<span>${escapeHtml(m.name)}</span>` +
+          `<span class="tag">${escapeHtml(m.use_case)}</span>` +
+          (m.active ? '<span class="tag ok">Default</span>' : "") +
+          stateTag;
+        titleWrap.append(title);
+
+        const actions = document.createElement("div");
+        actions.style.display = "flex";
+        actions.style.gap = "6px";
+        actions.style.flexShrink = "0";
+
+        if (!m.active) {
+          const useBtn = document.createElement("button");
+          useBtn.type = "button";
+          useBtn.className = "btn-sm primary";
+          useBtn.textContent = "Use";
+          useBtn.addEventListener("click", () => updateTtsConfig({ active_model_id: m.id }));
+          actions.append(useBtn);
+        }
+
+        if (m.loaded && m.backend !== "espeak_instant") {
+          const unloadBtn = document.createElement("button");
+          unloadBtn.type = "button";
+          unloadBtn.className = "btn-sm";
+          unloadBtn.textContent = "Unload";
+          unloadBtn.addEventListener("click", () => unloadTtsModel(m.id, unloadBtn));
+          actions.append(unloadBtn);
+        } else if (m.runtime_available && m.backend !== "openai_compatible" && m.backend !== "espeak_instant") {
+          if (m.cached_locally) {
+            const loadBtn = document.createElement("button");
+            loadBtn.type = "button";
+            loadBtn.className = "btn-sm";
+            loadBtn.textContent = "Load";
+            loadBtn.addEventListener("click", () => loadTtsModel(m.id, loadBtn));
+            actions.append(loadBtn);
+          } else {
+            const pullBtn = document.createElement("button");
+            pullBtn.type = "button";
+            pullBtn.className = "btn-sm";
+            pullBtn.textContent = isPulling ? "Pulling…" : "Pull";
+            pullBtn.disabled = isPulling || Boolean(ttsState.pullingModelId);
+            pullBtn.addEventListener("click", () => pullTtsModel(m.id, pullBtn));
+            actions.append(pullBtn);
+          }
+        }
+
+        if (m.custom) {
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "btn-sm danger";
+          delBtn.textContent = "Remove";
+          delBtn.addEventListener("click", () => deleteCustomTtsModel(m.id));
+          actions.append(delBtn);
+        }
+
+        head.append(titleWrap, actions);
+        card.append(head);
+
+        if (m.description) {
+          const desc = document.createElement("div");
+          desc.className = "voice-model-desc";
+          desc.textContent = m.description;
+          card.append(desc);
+        }
+
+        const foot = document.createElement("div");
+        foot.className = "voice-model-foot";
+        const repoPart = m.homepage_url
+          ? `<a href="${escapeHtml(safeUrl(m.homepage_url))}" target="_blank" rel="noopener noreferrer" style="color:var(--blue);">${escapeHtml(m.repo_id)}</a>`
+          : `<code>${escapeHtml(m.repo_id)}</code>`;
+        foot.innerHTML =
+          `<span>${repoPart}</span>` +
+          `<span>${escapeHtml(m.size_label || m.backend)}</span>`;
+        card.append(foot);
+
+        ttsModelsList.append(card);
+      }
+
+      updateTtsTopbarUi();
+    }
+
+    async function loadTtsState() {
+      try {
+        const resp = await fetch("/api/tts/models", { cache: "no-store" });
+        if (!resp.ok) return;
+        ttsState.data = await resp.json();
+        updateTtsTopbarUi();
+        if (ttsDialog.open) renderTtsDialog();
+        if (ttsState.data && ttsState.data.warming_up) {
+          clearTimeout(ttsState.warmupPollTimer);
+          ttsState.warmupPollTimer = setTimeout(loadTtsState, 2000);
+        }
+      } catch (_) {}
+    }
+
+    async function updateTtsConfig(patch) {
+      ttsState.lastError = null;
+      try {
+        const resp = await fetch("/api/tts/config", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        if (!resp.ok) return;
+        ttsState.data = await resp.json();
+        if (ttsState.audioEl && patch.speed != null) {
+          ttsState.audioEl.playbackRate = Number(ttsState.data.speed || 1);
+        }
+        updateTtsTopbarUi();
+        if (ttsDialog.open) renderTtsDialog();
+      } catch (_) {}
+    }
+
+    async function loadTtsModel(modelId, btn) {
+      const orig = btn.textContent;
+      ttsState.lastError = null;
+      btn.disabled = true;
+      btn.textContent = "Loading…";
+      try {
+        const resp = await fetch(`/api/tts/models/${encodeURIComponent(modelId)}/load`, {
+          method: "POST",
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          const detail = err.detail;
+          ttsState.lastError = {
+            title: `Could not load ${modelId}`,
+            message: (detail && typeof detail === "object" ? detail.message : detail) || `HTTP ${resp.status}`,
+            hint: (detail && typeof detail === "object" ? detail.install_hint : "") || "",
+          };
+        }
+        await loadTtsState();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+
+    async function unloadTtsModel(modelId, btn) {
+      btn.disabled = true;
+      try {
+        await fetch(`/api/tts/models/${encodeURIComponent(modelId)}/unload`, { method: "POST" });
+        await loadTtsState();
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function deleteCustomTtsModel(modelId) {
+      const resp = await fetch(`/api/tts/models/${encodeURIComponent(modelId)}`, { method: "DELETE" });
+      if (resp.ok) await loadTtsState();
+    }
+
+    async function pullTtsModel(modelId, btn) {
+      if (ttsState.pullingModelId) return;
+      ttsState.pullingModelId = modelId;
+      ttsState.lastError = null;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Pulling…";
+      }
+      ttsPullStatus.hidden = false;
+      ttsPullStatus.textContent = `Starting download for ${modelId}…`;
+      renderTtsDialog();
+
+      try {
+        const resp = await fetch(`/api/tts/models/${encodeURIComponent(modelId)}/pull`, {
+          method: "POST",
+        });
+        if (!resp.ok || !resp.body) {
+          const err = await resp.json().catch(() => ({}));
+          const detail = err.detail;
+          ttsState.lastError = {
+            title: `Pull failed (${modelId})`,
+            message: (detail && typeof detail === "object" ? detail.message : detail) || `HTTP ${resp.status}`,
+            hint: (detail && typeof detail === "object" ? detail.install_hint : "") || "",
+          };
+          ttsPullStatus.hidden = true;
+          return;
+        }
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let eventName = "message";
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+          for (const rawLine of lines) {
+            const line = rawLine.trimEnd();
+            if (line.startsWith("event:")) {
+              eventName = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              const rawJson = line.slice(5).trim();
+              if (!rawJson) continue;
+              let payload = null;
+              try { payload = JSON.parse(rawJson); } catch (_) {}
+              if (!payload) continue;
+              if (eventName === "pull.progress") {
+                const pct = payload.percent != null ? ` · ${payload.percent}%` : "";
+                const mb =
+                  payload.total && payload.total > 0
+                    ? ` (${(payload.completed / 1048576).toFixed(0)} / ${(payload.total / 1048576).toFixed(0)} MB)`
+                    : "";
+                ttsPullStatus.textContent = `${payload.status || "Downloading…"}${pct}${mb}`;
+                statusText.textContent = `Pulling TTS ${modelId}${pct}`;
+              } else if (eventName === "pull.done") {
+                ttsPullStatus.textContent = `Downloaded ${modelId} — ready for fast local speech!`;
+                statusText.textContent = `TTS model downloaded (${modelId})`;
+              } else if (eventName === "error") {
+                ttsState.lastError = {
+                  title: `Pull failed (${modelId})`,
+                  message: payload.message || "Download error",
+                  hint: payload.install_hint || "",
+                };
+                ttsPullStatus.hidden = true;
+              }
+            } else if (line === "") {
+              eventName = "message";
+            }
+          }
+        }
+      } catch (err) {
+        ttsState.lastError = {
+          title: `Pull failed (${modelId})`,
+          message: err.message || String(err),
+          hint: "",
+        };
+        ttsPullStatus.hidden = true;
+      } finally {
+        ttsState.pullingModelId = null;
+        await loadTtsState();
+        renderTtsDialog();
+      }
+    }
+
+    function base64ToBlobUrl(b64, mime = "audio/wav") {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return URL.createObjectURL(new Blob([bytes], { type: mime }));
+    }
+
+    function drainTtsAudioQueue() {
+      if (ttsState.audioEl || ttsState.paused) return;
+      const next = ttsState.playQueue.shift();
+      if (!next) {
+        if (!ttsState.streaming && !ttsState.sentenceFetchRunning) {
+          if (ttsState.ownerEl) setTtsOwnerButtonState(ttsState.ownerEl, false);
+          ttsState.ownerEl = null;
+          ttsState.playing = false;
+          ttsState.chunkIndex = 0;
+          ttsState.chunkTotal = 0;
+          updateTtsTopbarUi();
+        }
+        return;
+      }
+
+      ttsState.playing = true;
+      ttsState.chunkIndex = next.index || 0;
+      ttsState.chunkTotal = next.total || Math.max(ttsState.chunkTotal, ttsState.chunkIndex + 1);
+      const audio = new Audio(next.blobUrl);
+      audio.playbackRate = Number((ttsState.data && ttsState.data.speed) || 1.0);
+      ttsState.audioEl = audio;
+      ttsState.audioUrl = next.blobUrl;
+      updateTtsTopbarUi();
+
+      const finishCurrent = () => {
+        if (ttsState.audioUrl) {
+          URL.revokeObjectURL(ttsState.audioUrl);
+          ttsState.audioUrl = null;
+        }
+        ttsState.audioEl = null;
+        drainTtsAudioQueue();
+      };
+      audio.onended = finishCurrent;
+      audio.onerror = finishCurrent;
+      audio.play().catch(finishCurrent);
+    }
+
+    // Gapless Web Audio API Real-Time PCM16 Stream Scheduler (~150-220ms TTFA)
+    const pcmPlayer = {
+      ctx: null,
+      nextTime: 0,
+      activeSources: new Set(),
+      onIdleCallback: null,
+      ensureContext() {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        if (!this.ctx || this.ctx.state === "closed") {
+          this.ctx = new AudioCtx();
+          this.nextTime = 0;
+        }
+        if (this.ctx.state === "suspended" && !ttsState.paused) {
+          this.ctx.resume().catch(() => {});
+        }
+        return this.ctx;
+      },
+      scheduleInt16(int16Arr, sampleRate, speed = 1.0) {
+        const ctx = this.ensureContext();
+        if (!ctx || !int16Arr.length) return false;
+        const buffer = ctx.createBuffer(1, int16Arr.length, sampleRate);
+        const channel = buffer.getChannelData(0);
+        for (let i = 0; i < int16Arr.length; i++) {
+          channel[i] = int16Arr[i] / 32768.0;
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        const rate = Math.max(0.5, Math.min(2.0, Number(speed) || 1.0));
+        src.playbackRate.value = rate;
+        src.connect(ctx.destination);
+
+        const now = ctx.currentTime;
+        const startAt = Math.max(now + 0.015, this.nextTime);
+        this.nextTime = startAt + buffer.duration / rate;
+        this.activeSources.add(src);
+        src.onended = () => {
+          this.activeSources.delete(src);
+          if (this.activeSources.size === 0 && typeof this.onIdleCallback === "function") {
+            this.onIdleCallback();
+          }
+        };
+        src.start(startAt);
+        return true;
+      },
+      stop() {
+        for (const src of Array.from(this.activeSources)) {
+          try {
+            src.onended = null;
+            src.stop();
+          } catch (_) {}
+        }
+        this.activeSources.clear();
+        this.nextTime = 0;
+        if (this.ctx && this.ctx.state === "running") {
+          this.ctx.suspend().catch(() => {});
+        }
+      },
+      pause() {
+        if (this.ctx && this.ctx.state === "running") {
+          this.ctx.suspend().catch(() => {});
+        }
+      },
+      resume() {
+        if (this.ctx && this.ctx.state === "suspended") {
+          this.ctx.resume().catch(() => {});
+        }
+      },
+      isPlaying() {
+        return this.activeSources.size > 0;
+      },
+    };
+
+    pcmPlayer.onIdleCallback = () => {
+      if (!ttsState.streaming && !ttsState.sentenceFetchRunning && !ttsState.audioEl && !ttsState.playQueue.length) {
+        if (ttsState.ownerEl) setTtsOwnerButtonState(ttsState.ownerEl, false);
+        ttsState.ownerEl = null;
+        ttsState.playing = false;
+        ttsState.chunkIndex = 0;
+        ttsState.chunkTotal = 0;
+        if (pcmPlayer.ctx && pcmPlayer.ctx.state === "running") {
+          pcmPlayer.ctx.suspend().catch(() => {});
+        }
+        updateTtsTopbarUi();
+      }
+    };
+
+    async function streamRawPcmIntoPlayer(body, signal, { onFirstAudio = null } = {}) {
+      const resp = await fetch("/api/tts/stream-pcm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal,
+      });
+      if (!resp.ok || !resp.body) {
+        const payload = await resp.json().catch(() => ({}));
+        return { ok: false, status: resp.status, detail: payload.detail };
+      }
+
+      const sampleRate = Number(resp.headers.get("X-TTS-Sample-Rate") || "24000") || 24000;
+      const modelId = resp.headers.get("X-TTS-Model") || "";
+      const speed = Number((ttsState.data && ttsState.data.speed) || 1.0);
+      const reader = resp.body.getReader();
+      let leftoverByte = null;
+      let sawFirst = false;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (!value || !value.length) continue;
+
+        let bytes = value;
+        if (leftoverByte !== null) {
+          const merged = new Uint8Array(bytes.length + 1);
+          merged[0] = leftoverByte;
+          merged.set(bytes, 1);
+          bytes = merged;
+          leftoverByte = null;
+        }
+        if (bytes.length % 2 === 1) {
+          leftoverByte = bytes[bytes.length - 1];
+          bytes = bytes.subarray(0, bytes.length - 1);
+        }
+        if (bytes.length < 2) continue;
+
+        // Copy into an aligned ArrayBuffer for Int16Array safety
+        const aligned = bytes.byteOffset % 2 === 0 ? bytes : bytes.slice();
+        const int16 = new Int16Array(aligned.buffer, aligned.byteOffset, aligned.byteLength / 2);
+        if (pcmPlayer.scheduleInt16(int16, sampleRate, speed)) {
+          ttsState.playing = true;
+          if (!sawFirst) {
+            sawFirst = true;
+            if (typeof onFirstAudio === "function") onFirstAudio(modelId);
+            updateTtsTopbarUi();
+          }
+        }
+      }
+      return { ok: true, modelId };
+    }
+
+    function stopAllTts() {
+      if (ttsState.abortCtrl) {
+        try { ttsState.abortCtrl.abort(); } catch (_) {}
+        ttsState.abortCtrl = null;
+      }
+      if (ttsState.sentenceAbortCtrl) {
+        try { ttsState.sentenceAbortCtrl.abort(); } catch (_) {}
+        ttsState.sentenceAbortCtrl = null;
+      }
+      pcmPlayer.stop();
+      if (ttsState.audioEl) {
+        try {
+          ttsState.audioEl.pause();
+          ttsState.audioEl.onended = null;
+          ttsState.audioEl.onerror = null;
+        } catch (_) {}
+        ttsState.audioEl = null;
+      }
+      if (ttsState.audioUrl) {
+        URL.revokeObjectURL(ttsState.audioUrl);
+        ttsState.audioUrl = null;
+      }
+      for (const item of ttsState.playQueue) {
+        URL.revokeObjectURL(item.blobUrl);
+      }
+      ttsState.playQueue = [];
+      ttsState.sentenceFetchQueue = [];
+      ttsState.sentenceFetchRunning = false;
+      ttsState.streamBuffer = "";
+      ttsState.streamInCodeFence = false;
+      ttsState.streaming = false;
+      ttsState.playing = false;
+      ttsState.paused = false;
+      ttsState.chunkIndex = 0;
+      ttsState.chunkTotal = 0;
+      if (ttsState.ownerEl) {
+        setTtsOwnerButtonState(ttsState.ownerEl, false);
+        ttsState.ownerEl = null;
+      }
+      updateTtsTopbarUi();
+    }
+
+    function handleTtsErrorPayload(detail, fallbackStatus) {
+      const msg =
+        (detail && typeof detail === "object" ? detail.message : detail) ||
+        `TTS failed (HTTP ${fallbackStatus || 500})`;
+      const hint = detail && typeof detail === "object" ? detail.install_hint : "";
+      const code = detail && typeof detail === "object" ? detail.code : "";
+      statusText.textContent = hint ? `${msg} · ${hint}` : msg;
+      ttsState.lastError = {
+        title:
+          code === "tts_model_not_downloaded"
+            ? "Download TTS model first"
+            : code === "tts_espeak_missing"
+              ? "espeak-ng required for English"
+              : "Speech (TTS) error",
+        message: msg,
+        hint: hint || "",
+      };
+      if (
+        code === "tts_runtime_missing" ||
+        code === "tts_model_not_downloaded" ||
+        code === "tts_espeak_missing" ||
+        code === "tts_gated_repo"
+      ) {
+        openTtsDialog();
+      }
+    }
+
+    async function speakTextStreaming(text, { ownerEl = null, sourceLabel = "Speech", language = null } = {}) {
+      const clean = String(text || "").trim();
+      if (!clean) return;
+      stopAllTts();
+
+      const active = getActiveTtsModel();
+      const ctrl = new AbortController();
+      const tStart = performance.now();
+      ttsState.abortCtrl = ctrl;
+      ttsState.streaming = true;
+      ttsState.sourceLabel = sourceLabel;
+      ttsState.ownerEl = ownerEl;
+      ttsState.lastError = null;
+      if (ownerEl) setTtsOwnerButtonState(ownerEl, true);
+      updateTtsTopbarUi();
+
+      try {
+        const body = {
+          text: clean,
+          clean_markdown: true,
+        };
+        if (active) {
+          body.model_id = active.id;
+          body.language = language || active.selected_language || active.default_language || "en";
+          if (active.selected_voice_id) body.voice_id = active.selected_voice_id;
+        }
+        if (ttsState.data && ttsState.data.speed) body.speed = ttsState.data.speed;
+
+        // Primary ultra-low-latency path: Web Audio API raw PCM16 frame streaming (~150-220ms TTFA)
+        if (pcmPlayer.ensureContext()) {
+          const res = await streamRawPcmIntoPlayer(body, ctrl.signal, {
+            onFirstAudio: () => {
+              const ttfa = Math.round(performance.now() - tStart);
+              statusText.textContent = `Speaking (${active ? active.name : "TTS"} · ${ttfa}ms TTFA)`;
+            },
+          });
+          if (!res.ok) {
+            stopAllTts();
+            handleTtsErrorPayload(res.detail, res.status);
+            return;
+          }
+          return;
+        }
+
+        // Fallback for browsers without Web Audio API: SSE sentence WAV chunks
+        const resp = await fetch("/api/tts/stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          signal: ctrl.signal,
+        });
+        if (!resp.ok || !resp.body) {
+          const payload = await resp.json().catch(() => ({}));
+          stopAllTts();
+          handleTtsErrorPayload(payload.detail, resp.status);
+          return;
+        }
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let eventName = "message";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+          for (const rawLine of lines) {
+            const line = rawLine.trimEnd();
+            if (line.startsWith("event:")) {
+              eventName = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              const rawJson = line.slice(5).trim();
+              if (!rawJson) continue;
+              let payload = null;
+              try { payload = JSON.parse(rawJson); } catch (_) {}
+              if (!payload) continue;
+              if (eventName === "tts.start") {
+                ttsState.chunkTotal = Number(payload.total_chunks || 0);
+                updateTtsTopbarUi();
+              } else if (eventName === "tts.chunk" && payload.audio_b64) {
+                const blobUrl = base64ToBlobUrl(payload.audio_b64, payload.mime || "audio/wav");
+                ttsState.playQueue.push({
+                  blobUrl,
+                  index: Number(payload.index || 0),
+                  total: Number(payload.total || ttsState.chunkTotal || 1),
+                });
+                drainTtsAudioQueue();
+              } else if (eventName === "error") {
+                stopAllTts();
+                handleTtsErrorPayload(payload, 500);
+                return;
+              }
+            } else if (line === "") {
+              eventName = "message";
+            }
+          }
+        }
+      } catch (err) {
+        if (!err || err.name !== "AbortError") {
+          statusText.textContent = `TTS error: ${(err && err.message) || err}`;
+        }
+      } finally {
+        ttsState.streaming = false;
+        if (ttsState.abortCtrl === ctrl) ttsState.abortCtrl = null;
+        if (!pcmPlayer.isPlaying() && !ttsState.audioEl && !ttsState.playQueue.length) {
+          if (ttsState.ownerEl) setTtsOwnerButtonState(ttsState.ownerEl, false);
+          ttsState.ownerEl = null;
+          ttsState.playing = false;
+        }
+        updateTtsTopbarUi();
+        loadTtsState();
+      }
+    }
+
+    async function processLiveSentenceQueue() {
+      if (ttsState.sentenceFetchRunning) return;
+      ttsState.sentenceFetchRunning = true;
+      const ctrl = new AbortController();
+      ttsState.sentenceAbortCtrl = ctrl;
+      ttsState.sourceLabel = "Live AI reply";
+      updateTtsTopbarUi();
+
+      try {
+        while (ttsState.sentenceFetchQueue.length > 0 && !ctrl.signal.aborted) {
+          const sentence = ttsState.sentenceFetchQueue.shift();
+          if (!sentence || !sentence.trim()) continue;
+          const active = getActiveTtsModel();
+          const body = { text: sentence, clean_markdown: true };
+          if (active) {
+            body.model_id = active.id;
+            body.language = active.selected_language || active.default_language || "en";
+            if (active.selected_voice_id) body.voice_id = active.selected_voice_id;
+          }
+          if (ttsState.data && ttsState.data.speed) body.speed = ttsState.data.speed;
+
+          if (pcmPlayer.ensureContext()) {
+            const res = await streamRawPcmIntoPlayer(body, ctrl.signal);
+            if (!res.ok) {
+              stopAllTts();
+              handleTtsErrorPayload(res.detail, res.status);
+              return;
+            }
+          } else {
+            const resp = await fetch("/api/tts/synthesize", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+              signal: ctrl.signal,
+            });
+            if (!resp.ok) {
+              const payload = await resp.json().catch(() => ({}));
+              stopAllTts();
+              handleTtsErrorPayload(payload.detail, resp.status);
+              return;
+            }
+            const blob = await resp.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            ttsState.playQueue.push({
+              blobUrl,
+              index: ttsState.chunkIndex,
+              total: 0,
+            });
+            drainTtsAudioQueue();
+          }
+        }
+      } catch (err) {
+        if (!err || err.name !== "AbortError") {
+          statusText.textContent = `Live TTS error: ${(err && err.message) || err}`;
+        }
+      } finally {
+        ttsState.sentenceFetchRunning = false;
+        if (ttsState.sentenceAbortCtrl === ctrl) ttsState.sentenceAbortCtrl = null;
+        if (!pcmPlayer.isPlaying() && !ttsState.audioEl && !ttsState.playQueue.length) {
+          ttsState.playing = false;
+        }
+        updateTtsTopbarUi();
+      }
+    }
+
+    function feedLiveTtsDelta(convId, deltaText) {
+      if (!deltaText) return;
+      if (ttsState.streamConvId !== convId) {
+        ttsState.streamConvId = convId;
+        ttsState.streamBuffer = "";
+        ttsState.streamInCodeFence = false;
+      }
+      ttsState.streamBuffer += deltaText;
+      // Track fenced code blocks so we never read raw code aloud
+      const fenceMatches = ttsState.streamBuffer.match(/```/g);
+      if (fenceMatches && fenceMatches.length >= 2) {
+        ttsState.streamBuffer = ttsState.streamBuffer.replace(/```[\s\S]*?```/g, " ");
+      }
+      if ((ttsState.streamBuffer.match(/```/g) || []).length % 2 === 1) {
+        return;
+      }
+      const match = ttsState.streamBuffer.match(/^([\s\S]*?[.!?।؟…])(?:\s+|\n|$)/);
+      if (match && match[1].trim().length >= 12) {
+        const ready = match[1].trim();
+        ttsState.streamBuffer = ttsState.streamBuffer.slice(match[0].length);
+        ttsState.sentenceFetchQueue.push(ready);
+        processLiveSentenceQueue();
+      }
+    }
+
+    function flushLiveTtsStream(convId) {
+      if (ttsState.streamConvId !== convId) return;
+      const tail = ttsState.streamBuffer.replace(/```[\s\S]*/g, "").trim();
+      ttsState.streamBuffer = "";
+      if (tail.length >= 2) {
+        ttsState.sentenceFetchQueue.push(tail);
+        processLiveSentenceQueue();
+      }
+    }
+
+    async function openTtsDialog() {
+      await loadTtsState();
+      renderTtsDialog();
+      if (!ttsDialog.open) ttsDialog.showModal();
+    }
+
+    // Global App-Wide TTS Hook (available to chat turns, reader, skills, plugins, console)
+    window.AgentTTS = {
+      speak: speakTextStreaming,
+      stop: stopAllTts,
+      openDialog: openTtsDialog,
+      isActive: () => ttsState.playing || ttsState.streaming || ttsState.sentenceFetchRunning,
+      isOwnerActive: (el) => Boolean(el && ttsState.ownerEl === el && (ttsState.playing || ttsState.streaming)),
+      isAutoReadEnabled: () => Boolean(ttsState.data && ttsState.data.auto_read),
+      feedStreamDelta: feedLiveTtsDelta,
+      flushStream: flushLiveTtsStream,
+      togglePause: () => {
+        if (pcmPlayer.isPlaying()) {
+          if (ttsState.paused) {
+            ttsState.paused = false;
+            pcmPlayer.resume();
+          } else {
+            ttsState.paused = true;
+            pcmPlayer.pause();
+          }
+          updateTtsTopbarUi();
+          return;
+        }
+        if (!ttsState.audioEl) return;
+        if (ttsState.paused) {
+          ttsState.paused = false;
+          ttsState.audioEl.play().catch(() => {});
+        } else {
+          ttsState.paused = true;
+          ttsState.audioEl.pause();
+        }
+        updateTtsTopbarUi();
+      },
+    };
+
+    topbarTtsBtn.addEventListener("click", openTtsDialog);
+    topbarTtsStopBtn.addEventListener("click", stopAllTts);
+    ttsDialogStopBtn.addEventListener("click", stopAllTts);
+    ttsPauseBtn.addEventListener("click", () => window.AgentTTS.togglePause());
+
+    ttsAutoReadCheckbox.addEventListener("change", () => {
+      updateTtsConfig({ auto_read: ttsAutoReadCheckbox.checked });
+    });
+    ttsLanguageSelect.addEventListener("change", () => {
+      updateTtsConfig({ language: ttsLanguageSelect.value });
+    });
+    ttsSpeedSelect.addEventListener("change", () => {
+      updateTtsConfig({ speed: Number(ttsSpeedSelect.value) });
+    });
+    ttsVoiceSelect.addEventListener("change", () => {
+      updateTtsConfig({ voice_id: ttsVoiceSelect.value });
+    });
+
+    ttsQuickSpeakForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = ttsQuickSpeakInput.value.trim();
+      if (!text) return;
+      speakTextStreaming(text, { sourceLabel: "Quick test" });
+    });
+
+    ttsCloneVoiceBtn.addEventListener("click", () => {
+      ttsVoiceUploadInput.value = "";
+      ttsVoiceUploadInput.click();
+    });
+
+    ttsVoiceUploadInput.addEventListener("change", async () => {
+      const file = ttsVoiceUploadInput.files && ttsVoiceUploadInput.files[0];
+      if (!file) return;
+      const label = file.name.replace(/\.[^.]+$/, "").slice(0, 48) || "Cloned Voice";
+      const form = new FormData();
+      form.append("file", file, file.name);
+      form.append("name", label);
+      try {
+        const resp = await fetch("/api/tts/voices", { method: "POST", body: form });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          handleTtsErrorPayload(err.detail, resp.status);
+          return;
+        }
+        const created = await resp.json();
+        await loadTtsState();
+        await updateTtsConfig({ voice_id: created.id });
+        statusText.textContent = `Cloned reference voice added: ${created.name}`;
+      } catch (err) {
+        statusText.textContent = `Voice upload error: ${err.message || err}`;
+      }
+    });
+
+    ttsCustomForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      ttsCustomFeedback.textContent = "Adding TTS model…";
+      const payload = {
+        name: ttsCustomName.value.trim(),
+        repo_id: ttsCustomRepo.value.trim(),
+        backend: ttsCustomBackend.value,
+        use_case: ttsCustomUseCase.value.trim() || "Custom TTS",
+      };
+      if (ttsCustomEndpoint.value.trim()) {
+        payload.endpoint_url = ttsCustomEndpoint.value.trim();
+      }
+      try {
+        const resp = await fetch("/api/tts/models", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          const detail = err.detail;
+          ttsCustomFeedback.textContent =
+            (detail && typeof detail === "object" ? detail.message : detail) ||
+            `Failed (HTTP ${resp.status})`;
+          return;
+        }
+        const created = await resp.json();
+        ttsCustomForm.reset();
+        ttsCustomFeedback.textContent = `Added ${created.name}!`;
+        ttsCustomDetails.open = false;
+        await updateTtsConfig({ active_model_id: created.id });
+      } catch (err) {
+        ttsCustomFeedback.textContent = err.message || String(err);
+      }
+    });
+
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) {
         syncActiveRunsFromServer({ notifyCompletions: true });
@@ -20723,6 +22036,7 @@ Start writing your Markdown document here. Switch templates above to preview it 
     async function bootstrapApp() {
       loadHealthModelsAndTools();
       loadAsrState();
+      loadTtsState();
       loadArchivePages();
       loadMarkdownTemplates();
       loadFilesList();

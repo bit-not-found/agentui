@@ -36,11 +36,18 @@ ALLOWED_AUDIO_EXTENSIONS = frozenset(
 
 @dataclass(slots=True)
 class NormalizedAudio:
-    """Path to a temporary 16kHz mono PCM WAV file and its measured duration."""
+    """Path to a temporary 16kHz mono PCM WAV file and its measured duration & signal level."""
 
     wav_path: Path
     duration_seconds: float
     temp_dir: Path
+    peak_amplitude: float = 0.0
+    rms_amplitude: float = 0.0
+
+    @property
+    def is_silent(self) -> bool:
+        """True when the decoded audio contains essentially pure digital silence."""
+        return self.peak_amplitude < 0.0005 and self.rms_amplitude < 0.00015
 
     def cleanup(self) -> None:
         shutil.rmtree(self.temp_dir, ignore_errors=True)
@@ -116,6 +123,34 @@ def read_wav_float32(wav_path: Path) -> tuple[list[float], int]:
             mono.append(sum(frame) / (len(frame) * 32768.0))
         return mono, sample_rate
     return [sample / 32768.0 for sample in ints], sample_rate
+
+
+def _measure_wav_levels(wav_path: Path) -> tuple[float, float]:
+    """Return `(peak_amplitude, rms_amplitude)` in [0.0, 1.0] for a 16-bit PCM WAV."""
+    try:
+        with wave.open(str(wav_path), "rb") as wf:
+            if wf.getsampwidth() != 2:
+                return 0.0, 0.0
+            raw = wf.readframes(wf.getnframes())
+        if not raw:
+            return 0.0, 0.0
+        n = len(raw) // 2
+        ints = struct.unpack(f"<{n}h", raw)
+        if not ints:
+            return 0.0, 0.0
+        mean = sum(ints) / float(n)
+        peak = 0.0
+        sq_sum = 0.0
+        for s in ints:
+            val = (s - mean) / 32768.0
+            av = abs(val)
+            if av > peak:
+                peak = av
+            sq_sum += val * val
+        rms = (sq_sum / float(n)) ** 0.5
+        return peak, rms
+    except Exception:
+        return 0.0, 0.0
 
 
 def normalize_audio_to_wav(
@@ -219,7 +254,14 @@ def normalize_audio_to_wav(
                 status_code=413,
             )
 
-        return NormalizedAudio(wav_path=out_wav, duration_seconds=duration, temp_dir=temp_dir)
+        peak_amp, rms_amp = _measure_wav_levels(out_wav)
+        return NormalizedAudio(
+            wav_path=out_wav,
+            duration_seconds=duration,
+            temp_dir=temp_dir,
+            peak_amplitude=peak_amp,
+            rms_amplitude=rms_amp,
+        )
     except Exception:
         shutil.rmtree(temp_dir, ignore_errors=True)
         raise

@@ -197,6 +197,21 @@ class ASRService:
             and not is_repo_cached_locally(spec.repo_id, cache_dir=self._cache_dir)
         )
 
+    async def unload_if_idle(self, *, min_idle_seconds: float = 30.0) -> list[str]:
+        """Cooperatively free resident ASR RAM if idle and no transcription jobs are queued."""
+        if not self._loaded or self._queue_depth() > 0 or self._active_downloads:
+            return []
+        now = time.time()
+        idle_ids = [
+            mid
+            for mid, entry in list(self._loaded.items())
+            if (now - entry.last_used_at) >= min_idle_seconds
+        ]
+        freed: list[str] = []
+        for mid in idle_ids:
+            freed.extend(await self.unload_model(mid))
+        return freed
+
     def schedule_warmup(self, model_id: str) -> None:
         """Schedule a non-blocking background warmup of `model_id` into RAM."""
         spec = self._models.get(model_id)
@@ -890,15 +905,23 @@ class ASRService:
         # Never log transcript text at INFO level (AGENTS.md rule #3).
         logger.info(
             "Transcribed audio model=%s backend=%s warm=%s duration_s=%.2f "
-            "queue_ms=%.1f processing_ms=%.1f chars=%d",
+            "peak=%.4f queue_ms=%.1f processing_ms=%.1f chars=%d",
             spec.id,
             spec.backend,
             was_warm,
             normalized.duration_seconds,
+            normalized.peak_amplitude,
             queue_wait_ms,
             exec_ms,
             len(text),
         )
+        if not text.strip() and normalized.is_silent:
+            raise ASRError(
+                "Microphone captured silence (0% audio level). Check that your mic is unmuted "
+                "and selected as the default system input device, or upload an audio clip.",
+                code="asr_silent_audio",
+                status_code=422,
+            )
         return TranscribeResult(
             text=text,
             model_id=spec.id,

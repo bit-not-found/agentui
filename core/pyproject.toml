@@ -34,6 +34,24 @@ asr-fast = [
     "faster-whisper>=1.1.0",
     "huggingface-hub>=0.30.0",
 ]
+tts = [
+    "africa-tts>=0.1.0",
+    "huggingface-hub>=0.30.0",
+    "numpy>=2.0.0",
+    "soundfile>=0.12.0",
+    "tokenizers<1.0",
+    "torch>=2.5.0",
+]
+voice = [
+    "africa-tts>=0.1.0",
+    "faster-whisper>=1.1.0",
+    "huggingface-hub>=0.30.0",
+    "numpy>=2.0.0",
+    "soundfile>=0.12.0",
+    "tokenizers<1.0",
+    "torch>=2.5.0",
+    "transformers>=5.27.0",
+]
 
 [dependency-groups]
 dev = [

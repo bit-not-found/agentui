@@ -26,7 +26,36 @@ class Settings(BaseSettings):
     ollama_url: str = Field(default="http://127.0.0.1:11434")
     default_model: str = Field(default="suns3t:latest")
     default_num_ctx: int = Field(default=4096, ge=256, le=262144)
-    default_keep_alive: str = Field(default="10m")
+    default_num_predict: int = Field(
+        default=1536,
+        ge=0,
+        le=32768,
+        description=(
+            "Default max completion tokens per generation step (0 = unlimited). "
+            "Prevents runaway 3,000+ token CPU thinking loops on 4B-14B models."
+        ),
+    )
+    default_num_thread: int | None = Field(
+        default=None,
+        ge=1,
+        le=256,
+        description="Optional explicit Ollama CPU thread count override (None = Ollama default)",
+    )
+    default_keep_alive: str = Field(default="5m")
+    auto_unload_previous_model: bool = Field(
+        default=True,
+        description=(
+            "Automatically unload any other loaded Ollama model before switching models "
+            "so two large LLMs never compete for RAM/swap simultaneously"
+        ),
+    )
+    cooperative_ram_shedding: bool = Field(
+        default=True,
+        description=(
+            "Unload idle local PyTorch ASR/TTS models when RAM is tight before running "
+            "larger Ollama LLMs, and skip heavy startup voice preloading under low free RAM"
+        ),
+    )
     default_max_steps: int = Field(default=4, ge=1, le=50)
     max_concurrent_llm_requests: int = Field(
         default=1,
@@ -369,7 +398,7 @@ class Settings(BaseSettings):
         description="Warm the active locally downloaded ASR model into RAM in background on boot",
     )
     asr_keep_alive_seconds: int = Field(
-        default=0,
+        default=300,
         ge=0,
         le=86400,
         description="Idle seconds before auto-unloading resident ASR model (0 = stay in RAM)",
@@ -410,6 +439,58 @@ class Settings(BaseSettings):
     asr_state_path: Path | None = Field(
         default=None,
         description="Path to ASR active model/language preferences JSON",
+    )
+
+    # Modular Text-to-Speech (TTS) settings (AfriSpeech/africa-tts + Pocket TTS + eSpeak)
+    tts_default_model: str = Field(
+        default="africa-tts",
+        description="Default modular TTS model ID (africa-tts, pocket-tts-18m, espeak-instant)",
+    )
+    tts_device: str = Field(
+        default="auto",
+        description="TTS inference device: auto, cpu, cuda, or mps",
+    )
+    tts_cpu_threads: int = Field(
+        default=0,
+        ge=0,
+        le=128,
+        description="CPU intra-op threads for TTS (0 = auto physical cores)",
+    )
+    tts_quantize: bool = Field(
+        default=False,
+        description="Optional dynamic INT8 quantization for Pocket/Africa TTS (~130ms TTFA)",
+    )
+    tts_preload_on_startup: bool = Field(
+        default=True,
+        description="Warm the active locally downloaded TTS model into RAM in background on boot",
+    )
+    tts_keep_alive_seconds: int = Field(
+        default=300,
+        ge=0,
+        le=86400,
+        description="Idle seconds before auto-unloading resident TTS model (0 = stay in RAM)",
+    )
+    tts_max_loaded_models: int = Field(
+        default=1,
+        ge=1,
+        le=4,
+        description="Max TTS models kept loaded in RAM/VRAM simultaneously (LRU evicted)",
+    )
+    tts_cache_dir: Path | None = Field(
+        default=None,
+        description="Optional HuggingFace cache directory override for TTS weights",
+    )
+    tts_models_path: Path | None = Field(
+        default=None,
+        description="Path to custom TTS models JSON (defaults to <db_path.parent>/tts_models.json)",
+    )
+    tts_state_path: Path | None = Field(
+        default=None,
+        description="Path to TTS preferences JSON (defaults to <db_path.parent>/tts_state.json)",
+    )
+    tts_voices_dir: Path | None = Field(
+        default=None,
+        description="Directory storing uploaded voice-cloning reference WAV clips",
     )
 
     default_system_prompt: str | None = Field(
@@ -473,6 +554,30 @@ class Settings(BaseSettings):
         if self.db_path == Path(":memory:"):
             return REPO_ROOT / "data" / "asr_state.json"
         return self.db_path.parent / "asr_state.json"
+
+    @property
+    def resolved_tts_models_path(self) -> Path:
+        if self.tts_models_path is not None:
+            return self.tts_models_path
+        if self.db_path == Path(":memory:"):
+            return REPO_ROOT / "data" / "tts_models.json"
+        return self.db_path.parent / "tts_models.json"
+
+    @property
+    def resolved_tts_state_path(self) -> Path:
+        if self.tts_state_path is not None:
+            return self.tts_state_path
+        if self.db_path == Path(":memory:"):
+            return REPO_ROOT / "data" / "tts_state.json"
+        return self.db_path.parent / "tts_state.json"
+
+    @property
+    def resolved_tts_voices_dir(self) -> Path:
+        if self.tts_voices_dir is not None:
+            return self.tts_voices_dir
+        if self.db_path == Path(":memory:"):
+            return REPO_ROOT / "data" / "tts_voices"
+        return self.db_path.parent / "tts_voices"
 
 
 def get_settings() -> Settings:
