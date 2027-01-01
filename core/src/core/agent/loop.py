@@ -28,6 +28,12 @@ from urllib.parse import urlparse
 import httpx
 
 from core.agent.approvals import ApprovalManager
+from core.agent.completion import (
+    build_continue_partial_messages,
+    build_draft_from_thinking_messages,
+    compute_continuation_delta,
+    detect_incomplete_answer,
+)
 from core.agent.council_pipeline import (
     Stage1ResearchResult,
     build_council_pass_payload,
@@ -62,6 +68,7 @@ from core.agent.task_queue import AgentTask, RunTaskQueue, run_heartbeat_loop
 from core.config import Settings
 from core.files.storage import FileStore, format_size_bytes
 from core.llm.adapter import (
+    ModelCapabilities,
     ParsedToolCall,
     build_chat_payload,
     messages_to_ollama,
@@ -121,6 +128,7 @@ class _StreamedStepResult:
     tool_calls: list[ParsedToolCall]
     usage: UsageInfo | None
     streamed_visible: bool = False
+    done_reason: str | None = None
 
 
 _UNFULFILLED_SEARCH_TEXT_RE = re.compile(
@@ -141,6 +149,35 @@ _UNFULFILLED_SEARCH_THINK_RE = re.compile(
     r"|use\s+(?:the\s+)?`?web_search`?\s+tool"
     r"|i'?ll\s+search\s+for"
     r")\b",
+    re.IGNORECASE,
+)
+
+
+_PERSONAL_OR_MEMORY_REF_RE = re.compile(
+    r"(?:^/(?:archive|memory|mem)\b|"
+    r"\b(?:my\s+(?:laptop|setup|pc|computer|machine|project|app|code|harness|system|agent|"
+    r"workflow|notes|archive|memory|history|name|environment|goal|hardware|stack|config)|"
+    r"about\s+me|who\s+am\s+i|am\s+i\s+(?:running|using|living|working)|"
+    r"do\s+i\s+(?:live|use|run|have|own|work)|did\s+i\b|do\s+you\s+remember|"
+    r"what\s+did\s+we|we\s+discussed|archived|offline\s+archive|saved\s+pages?|"
+    r"memory_search|past\s+chats?|"
+    r"based\s+on\s+(?:my|our)\s+(?:previous|past|earlier|memory|archive))\b)",
+    re.IGNORECASE,
+)
+
+_STANDALONE_CREATIVE_OR_GUIDE_RE = re.compile(
+    r"^\s*(?:"
+    r"(?:write|draft|compose|create|generate|craft)\s+(?:a|an|me\s+a|me\s+an|\d+)?"
+    r"[\s\w-]{0,36}\b(?:product\s+description|description|tagline|slogan|copy|ad\s+copy|"
+    r"poem|haiku|story|short\s+story|email|letter|cover\s+letter|joke|riddle|essay|"
+    r"blog\s+post|article|script|speech|pitch|bio|caption|dialogue|lyrics|"
+    r"python|javascript|typescript|rust|go|bash|sql|html|css|regex|function|class|code)\b"
+    r"|(?:rewrite|rephrase|proofread|paraphrase|shorten|polish|format|translate|"
+    r"refactor|debug|convert|brainstorm)\b"
+    r"|where\s+should\s+i\s+start\b"
+    r"|how\s+(?:do|can|should)\s+i\s+(?:get\s+started|start\s+learning|learn|begin)\b"
+    r"|explain\s+(?:how|what|why|the\s+difference)\b"
+    r")",
     re.IGNORECASE,
 )
 
@@ -628,6 +665,8 @@ class RunManager:
         text_sink: list[str],
         thinking_sink: list[str],
         buffer_pre_tool: bool = False,
+        max_thinking_chars: int = 0,
+        existing_text_for_seam: str | None = None,
     ) -> _StreamedStepResult:
         """Stream one Ollama chat step with FIFO queueing, prefill heartbeat, and watchdogs."""
         ft_timeout = first_token_timeout or self._settings.llm_first_token_timeout_seconds
@@ -653,15 +692,34 @@ class RunManager:
 
         collected_calls: list[ParsedToolCall] = []
         final_usage: UsageInfo | None = None
+        final_done_reason: str | None = None
         received_any = False
         tag_splitter = _ThinkTagSplitter()
         pending_vis: list[str] = []
         streamed_visible = False
+        thinking_chars_count = 0
+        seam_buf: list[str] = []
+        seam_resolved = existing_text_for_seam is None
 
         async def _emit_visible_delta(chunk_text: str) -> None:
-            nonlocal streamed_visible
+            nonlocal streamed_visible, seam_resolved
             if not chunk_text:
                 return
+            if not seam_resolved:
+                seam_buf.append(chunk_text)
+                if sum(len(s) for s in seam_buf) >= 90:
+                    cleaned = compute_continuation_delta(
+                        existing_text_for_seam or "",
+                        "".join(seam_buf),
+                    )
+                    seam_buf.clear()
+                    seam_resolved = True
+                    if cleaned:
+                        text_sink.append(cleaned)
+                        streamed_visible = True
+                        await emit(RunEvent.message_delta(cleaned))
+                return
+            text_sink.append(chunk_text)
             if not buffer_pre_tool or streamed_visible:
                 streamed_visible = True
                 await emit(RunEvent.message_delta(chunk_text))
@@ -675,6 +733,23 @@ class RunManager:
                     pending_vis.clear()
                     streamed_visible = True
                     await emit(RunEvent.message_delta(buffered))
+
+        async def _flush_seam_if_needed() -> None:
+            nonlocal streamed_visible, seam_resolved
+            if seam_resolved:
+                return
+            seam_resolved = True
+            if not seam_buf:
+                return
+            cleaned = compute_continuation_delta(
+                existing_text_for_seam or "",
+                "".join(seam_buf),
+            )
+            seam_buf.clear()
+            if cleaned:
+                text_sink.append(cleaned)
+                streamed_visible = True
+                await emit(RunEvent.message_delta(cleaned))
 
         def _on_response_open(resp: httpx.Response) -> None:
             active.upstream_response = resp
@@ -711,15 +786,16 @@ class RunManager:
 
                 if parsed.thinking_delta:
                     thinking_sink.append(parsed.thinking_delta)
+                    thinking_chars_count += len(parsed.thinking_delta)
                     await emit(RunEvent.thinking_delta(parsed.thinking_delta))
 
                 if parsed.text_delta:
                     vis_delta, inline_think = tag_splitter.feed(parsed.text_delta)
                     if inline_think:
                         thinking_sink.append(inline_think)
+                        thinking_chars_count += len(inline_think)
                         await emit(RunEvent.thinking_delta(inline_think))
                     if vis_delta:
-                        text_sink.append(vis_delta)
                         await _emit_visible_delta(vis_delta)
 
                 if parsed.tool_calls:
@@ -733,14 +809,30 @@ class RunManager:
                             )
                         )
 
+                # Thinking-budget guardrail: stop runaway hidden monologue before it eats
+                # the entire token budget so the continuation pass can draft the full answer!
+                if (
+                    max_thinking_chars > 0
+                    and thinking_chars_count >= max_thinking_chars
+                    and not text_sink
+                    and not seam_buf
+                    and not collected_calls
+                    and not parsed.done
+                ):
+                    final_done_reason = "thinking_budget"
+                    await active.close_upstream()
+                    break
+
                 if parsed.done:
+                    if parsed.done_reason is not None:
+                        final_done_reason = parsed.done_reason
                     tail_vis, tail_think = tag_splitter.flush()
                     if tail_think:
                         thinking_sink.append(tail_think)
                         await emit(RunEvent.thinking_delta(tail_think))
                     if tail_vis:
-                        text_sink.append(tail_vis)
                         await _emit_visible_delta(tail_vis)
+                    await _flush_seam_if_needed()
                     if parsed.usage is not None:
                         final_usage = parsed.usage
                         await emit(RunEvent.usage(final_usage))
@@ -750,8 +842,8 @@ class RunManager:
                 thinking_sink.append(tail_think)
                 await emit(RunEvent.thinking_delta(tail_think))
             if tail_vis:
-                text_sink.append(tail_vis)
                 await _emit_visible_delta(tail_vis)
+            await _flush_seam_if_needed()
         finally:
             first_chunk_event.set()
             heartbeat_task.cancel()
@@ -766,7 +858,188 @@ class RunManager:
             tool_calls=collected_calls,
             usage=final_usage,
             streamed_visible=streamed_visible,
+            done_reason=final_done_reason,
         )
+
+    async def _complete_if_truncated(
+        self,
+        *,
+        active: ActiveRun,
+        model: str,
+        caps: ModelCapabilities,
+        base_messages: list[dict[str, Any]],
+        initial_text: str,
+        initial_thinking: str,
+        initial_done_reason: str | None,
+        initial_usage: UsageInfo | None,
+        already_streamed_visible: bool,
+        options: RunOptions,
+        effective_num_ctx: int,
+        runtime_profile: ModelRuntimeProfile,
+        emit: Callable[[RunEvent], Any],
+        task_queue: RunTaskQueue,
+    ) -> tuple[str, str, UsageInfo | None, bool]:
+        """Seamlessly finish truncated or thinking-exhausted answers into the same message."""
+        max_cont = self._settings.max_auto_continuations
+        text = initial_text
+        thinking = initial_thinking
+        done_reason = initial_done_reason
+        latest_usage = initial_usage
+        streamed_visible = already_streamed_visible
+
+        if max_cont <= 0 or active.cancel_event.is_set():
+            return text, thinking, latest_usage, streamed_visible
+
+        initial_check = detect_incomplete_answer(
+            text,
+            thinking=thinking,
+            done_reason=done_reason,
+        )
+        if not initial_check.incomplete:
+            return text, thinking, latest_usage, streamed_visible
+
+        # Flush any buffered partial visible text before streaming the continuation seam
+        if text.strip() and not streamed_visible:
+            await emit(RunEvent.message_delta(text))
+            streamed_visible = True
+
+        cont_think: bool | None = (
+            False if (caps.supports_thinking and False in caps.thinking_values) else None
+        )
+        cont_num_predict = (
+            min(options.num_predict, 2048) if options.num_predict is not None else 2048
+        )
+        cont_options = options.model_copy(update={"num_predict": cont_num_predict})
+
+        for attempt in range(1, max_cont + 1):
+            if active.cancel_event.is_set():
+                break
+            check = detect_incomplete_answer(
+                text,
+                thinking=thinking,
+                done_reason=done_reason,
+            )
+            if not check.incomplete:
+                break
+
+            logger.info(
+                "Auto-continuing incomplete answer run_id=%s attempt=%d/%d reason=%s mode=%s "
+                "existing_chars=%d",
+                active.run_id,
+                attempt,
+                max_cont,
+                check.reason,
+                check.mode,
+                len(text),
+            )
+            cont_task = task_queue.enqueue(
+                kind="continue_answer",
+                title=(
+                    "Draft final answer from plan"
+                    if check.mode == "draft_from_thinking"
+                    else f"Continue incomplete answer ({attempt}/{max_cont})"
+                ),
+            )
+            status_desc = (
+                "Plan complete — writing full answer…"
+                if check.mode == "draft_from_thinking"
+                else f"Continuing answer to finish remaining sections ({attempt}/{max_cont})…"
+            )
+            await task_queue.start(cont_task, detail=status_desc)
+            await emit(
+                RunEvent.tool_status(
+                    id="completion:continue",
+                    description=status_desc,
+                    done=False,
+                )
+            )
+
+            if check.mode == "draft_from_thinking":
+                cont_messages = build_draft_from_thinking_messages(
+                    base_messages=base_messages,
+                    thinking_plan=thinking,
+                    planned_sections=check.planned_sections,
+                )
+                seam_existing: str | None = None
+            else:
+                cont_messages = build_continue_partial_messages(
+                    base_messages=base_messages,
+                    partial_text=text,
+                    planned_sections=check.planned_sections,
+                )
+                seam_existing = text
+
+            cont_payload = build_chat_payload(
+                model=model,
+                messages=cont_messages,
+                tools=None,
+                options=cont_options,
+                default_num_ctx=effective_num_ctx,
+                default_keep_alive=self._settings.default_keep_alive,
+                think=cont_think,
+                caps=caps,
+                stream=True,
+            )
+            cont_text_sink: list[str] = []
+            cont_think_sink: list[str] = []
+            try:
+                cont_res = await self._stream_llm_step(
+                    active=active,
+                    payload=cont_payload,
+                    emit=emit,
+                    task_queue=task_queue,
+                    current_task=cont_task,
+                    heartbeat_label="Continuing answer on CPU",
+                    first_token_timeout=runtime_profile.first_token_timeout_seconds,
+                    chunk_timeout=runtime_profile.chunk_timeout_seconds,
+                    text_sink=cont_text_sink,
+                    thinking_sink=cont_think_sink,
+                    buffer_pre_tool=False,
+                    max_thinking_chars=(
+                        0 if cont_think is False else self._settings.max_thinking_chars
+                    ),
+                    existing_text_for_seam=seam_existing,
+                )
+            except (_StepStallTimeout, OllamaError) as exc:
+                await task_queue.finish(cont_task, status="failed", detail=str(exc))
+                logger.warning(
+                    "Auto-continuation stopped run_id=%s attempt=%d (%s)",
+                    active.run_id,
+                    attempt,
+                    exc,
+                )
+                break
+
+            if cont_res.usage is not None:
+                latest_usage = cont_res.usage
+            if cont_res.thinking:
+                thinking = (
+                    f"{thinking}\n{cont_res.thinking}".strip() if thinking else cont_res.thinking
+                )
+            if cont_res.streamed_visible:
+                streamed_visible = True
+
+            new_delta = cont_res.text
+            done_reason = cont_res.done_reason
+            if not new_delta.strip():
+                await task_queue.finish(cont_task, status="done", detail="No additional text")
+                break
+
+            text = f"{text}{new_delta}"
+            await task_queue.finish(
+                cont_task,
+                status="done",
+                detail=f"Added {len(new_delta)} chars",
+            )
+
+        await emit(
+            RunEvent.tool_status(
+                id="completion:continue",
+                description="Completed full answer.",
+                done=True,
+            )
+        )
+        return text, thinking, latest_usage, streamed_visible
 
     async def _run_orchestrator_pass(
         self,
@@ -1278,18 +1551,33 @@ class RunManager:
             history = list(prepared_history.recent_messages)
             rolling_history_summary = "" if active.incognito else prepared_history.rolling_summary
 
-            # Collection-wide MEMORILLA Learned Memory Slot readout (skipped in Incognito)
+            # Collection-wide MEMORILLA Learned Memory Slot readout (skipped in Incognito
+            # and skipped on standalone creative/writing/getting-started prompts so unrelated
+            # cross-session facts NEVER hijack small or non-thinking models!).
             memory_context = ""
             memorilla_readout: MemorillaReadout | None = None
             recalled_archive_hits: list[Any] = []
             has_strong_archive_context = False
+            is_small_model = (
+                runtime_profile.parameter_size_b is not None
+                and runtime_profile.parameter_size_b < 2.5
+            )
+            is_overview = is_memory_overview_query(user_plain_text)
+            wants_personal_or_memory = bool(_PERSONAL_OR_MEMORY_REF_RE.search(user_plain_text))
+            is_standalone_task = (
+                bool(_STANDALONE_CREATIVE_OR_GUIDE_RE.search(user_plain_text))
+                and not wants_personal_or_memory
+                and not is_overview
+                and "http://" not in user_plain_text.lower()
+                and "https://" not in user_plain_text.lower()
+            )
             slot_token_budget = runtime_profile.memory_token_budget
             if (
                 not active.incognito
+                and not is_standalone_task
                 and self._memory_store is not None
                 and self._settings.memory_enabled
             ):
-                is_overview = is_memory_overview_query(user_plain_text)
                 mem_budget = (
                     min(runtime_profile.memory_recall_max_chars + 240, 800)
                     if (is_overview and is_large_cpu_model)
@@ -1343,7 +1631,9 @@ class RunManager:
                                 has_strong_archive_context,
                             )
                         has_fact_hit = any(s.kind == "fact" for s in memorilla_readout.slots)
-                        if not has_fact_hit:
+                        # Only append generic durable user facts when the user actually
+                        # referenced themselves/their setup/memory (never pollute unrelated tasks!)
+                        if not has_fact_hit and wants_personal_or_memory:
                             facts_brief = await self._memory_store.format_durable_facts_brief(
                                 limit=3, max_chars=220
                             )
@@ -2043,18 +2333,44 @@ class RunManager:
             # Keep `role="system"` 100% static across turns so Ollama's KV prefix cache hits!
             # Dynamic per-turn MEMORILLA slots & rolling summary attach right before the newest
             # user message instead of busting the system prompt KV cache every turn.
+            # On small non-thinking models (e.g. llama3.2:1b) during direct chat, keep context
+            # razor-clean: only inject cross-session memory if explicitly requested or backed
+            # by a strong archive match.
+            effective_loop1_memory = memory_context or None
+            if (
+                not enabled_tools
+                and is_small_model
+                and not caps.supports_thinking
+                and not wants_personal_or_memory
+                and not is_overview
+                and not has_strong_archive_context
+            ):
+                effective_loop1_memory = None
+
+            # KV-cache-friendly memory placement:
+            # - On Turn 1 (no prior conversation KV prefix yet), place relevant memory cleanly in
+            #   `role="system"` so small models keep background facts separate from the user prompt.
+            # - On Turn 2+, keep `role="system"` 100% static so Ollama's KV prefix cache hits across
+            #   all prior turns, attaching dynamic per-turn memory right before the newest user msg!
+            is_first_turn = len(history) <= 1
             system_prompt = build_system_prompt(
                 base_system_prompt,
                 enabled_tools=enabled_tools,
                 timezone_name=self._settings.timezone,
-                history_summary=None,
-                memory_context=None,
+                history_summary=rolling_history_summary if is_first_turn else None,
+                memory_context=effective_loop1_memory if is_first_turn else None,
                 incognito=active.incognito,
+                supports_thinking=caps.supports_thinking,
+                is_small_model=is_small_model,
             )
-            turn_memory_block = format_turn_memory_context(
-                history_summary=rolling_history_summary or None,
-                memory_context=memory_context or None,
-                incognito=active.incognito,
+            turn_memory_block = (
+                ""
+                if is_first_turn
+                else format_turn_memory_context(
+                    history_summary=rolling_history_summary or None,
+                    memory_context=effective_loop1_memory,
+                    incognito=active.incognito,
+                )
             )
 
             stub_nudge_used = False
@@ -2111,6 +2427,7 @@ class RunManager:
                 )
 
                 buffer_step = bool(enabled_tools)
+                step_base_messages = ollama_messages
                 try:
                     step_res = await self._stream_llm_step(
                         active=active,
@@ -2124,6 +2441,11 @@ class RunManager:
                         text_sink=text_chunks,
                         thinking_sink=thinking_chunks,
                         buffer_pre_tool=buffer_step,
+                        max_thinking_chars=(
+                            0
+                            if (enabled_tools or not caps.supports_thinking)
+                            else self._settings.max_thinking_chars
+                        ),
                     )
                 except _StepStallTimeout as stall:
                     await task_queue.finish(step_task, status="timed_out", detail=str(stall))
@@ -2198,6 +2520,7 @@ class RunManager:
                     text_chunks = []
                     thinking_chunks = []
                     try:
+                        step_base_messages = slim_messages
                         step_res = await self._stream_llm_step(
                             active=active,
                             payload=slim_payload,
@@ -2210,6 +2533,7 @@ class RunManager:
                             text_sink=text_chunks,
                             thinking_sink=thinking_chunks,
                             buffer_pre_tool=False,
+                            max_thinking_chars=self._settings.max_thinking_chars,
                         )
                         await task_queue.finish(slim_task, status="done", detail="Recovered")
                     except _StepStallTimeout as slim_stall:
@@ -2342,10 +2666,36 @@ class RunManager:
                     ),
                 )
 
+                step_thinking_full = step_res.thinking
+                step_usage_final = step_res.usage
+                step_streamed_visible = step_res.streamed_visible
+                if not collected_calls:
+                    (
+                        assistant_text,
+                        step_thinking_full,
+                        step_usage_final,
+                        step_streamed_visible,
+                    ) = await self._complete_if_truncated(
+                        active=active,
+                        model=model,
+                        caps=caps,
+                        base_messages=step_base_messages,
+                        initial_text=assistant_text,
+                        initial_thinking=step_thinking_full,
+                        initial_done_reason=step_res.done_reason,
+                        initial_usage=step_usage_final,
+                        already_streamed_visible=step_streamed_visible,
+                        options=merged_options,
+                        effective_num_ctx=effective_num_ctx,
+                        runtime_profile=runtime_profile,
+                        emit=emit,
+                        task_queue=task_queue,
+                    )
+
                 parts: list[MessagePart] = []
-                thinking_text = step_res.thinking.strip()
+                thinking_text = step_thinking_full.strip()
                 if thinking_text:
-                    parts.append(ThinkingPart(text=step_res.thinking))
+                    parts.append(ThinkingPart(text=step_thinking_full))
                     research_notes.append(thinking_text)
 
                 tool_call_parts_by_id: dict[str, ToolCallPart] = {}
@@ -2362,7 +2712,7 @@ class RunManager:
                 has_real_final_answer = (not collected_calls) and bool(assistant_text.strip())
                 if collected_calls:
                     # Keep any short pre-tool preamble out of visible TextPart
-                    if assistant_text.strip() and not step_res.streamed_visible:
+                    if assistant_text.strip() and not step_streamed_visible:
                         stage1_notes.append(assistant_text.strip())
                         research_notes.append(assistant_text.strip())
                         parts.append(
@@ -2391,7 +2741,7 @@ class RunManager:
                                 done=True,
                             )
                         )
-                    if assistant_text.strip() and not step_res.streamed_visible:
+                    if assistant_text.strip() and not step_streamed_visible:
                         await emit(RunEvent.message_delta(assistant_text))
                     if assistant_text or not parts:
                         parts.append(TextPart(text=assistant_text))
@@ -2450,7 +2800,7 @@ class RunManager:
                     role="assistant",
                     parts=parts,
                     model=model,
-                    usage=step_res.usage,
+                    usage=step_usage_final,
                 )
                 last_parent_id = assistant_msg.id
                 history.append(assistant_msg)
@@ -3348,6 +3698,9 @@ class RunManager:
 
                 draft_failed_reason: str | None = None
                 stalled_on_attempt1 = False
+                synth_done_reason: str | None = None
+                synth_streamed_visible = False
+                synth_base_messages = synth_messages
                 try:
                     synth_res = await self._stream_llm_step(
                         active=active,
@@ -3360,11 +3713,14 @@ class RunManager:
                         chunk_timeout=runtime_profile.chunk_timeout_seconds,
                         text_sink=text_chunks,
                         thinking_sink=thinking_chunks,
+                        max_thinking_chars=self._settings.max_thinking_chars,
                     )
                     synth_text = synth_res.text
                     synth_thinking = synth_res.thinking
                     synth_usage = synth_res.usage
-                    if synth_text.strip():
+                    synth_done_reason = synth_res.done_reason
+                    synth_streamed_visible = synth_res.streamed_visible
+                    if synth_text.strip() or synth_done_reason == "thinking_budget":
                         await task_queue.finish(draft_task, status="done", detail="Complete")
                     else:
                         draft_failed_reason = "Model produced empty answer after research"
@@ -3437,6 +3793,7 @@ class RunManager:
                     text_chunks = []
                     thinking_chunks = []
                     try:
+                        synth_base_messages = compact_messages
                         retry_res = await self._stream_llm_step(
                             active=active,
                             payload=retry_payload,
@@ -3448,11 +3805,14 @@ class RunManager:
                             chunk_timeout=runtime_profile.chunk_timeout_seconds,
                             text_sink=text_chunks,
                             thinking_sink=thinking_chunks,
+                            max_thinking_chars=self._settings.max_thinking_chars,
                         )
                         synth_text = retry_res.text
                         synth_thinking = retry_res.thinking
                         synth_usage = retry_res.usage
-                        if synth_text.strip():
+                        synth_done_reason = retry_res.done_reason
+                        synth_streamed_visible = retry_res.streamed_visible
+                        if synth_text.strip() or synth_done_reason == "thinking_budget":
                             await task_queue.finish(retry_task, status="done", detail="Complete")
                         else:
                             draft_failed_reason = "Compact retry produced empty answer"
@@ -3472,6 +3832,33 @@ class RunManager:
 
                 if active.cancel_event.is_set():
                     raise asyncio.CancelledError()
+
+                # Seamless auto-continuation for Loop 2 synthesis if truncated mid-answer
+                # or if thinking exhausted its budget before writing visible output!
+                if synth_text.strip() or (
+                    synth_thinking.strip() and synth_done_reason in {"length", "thinking_budget"}
+                ):
+                    (
+                        synth_text,
+                        synth_thinking,
+                        synth_usage,
+                        synth_streamed_visible,
+                    ) = await self._complete_if_truncated(
+                        active=active,
+                        model=model,
+                        caps=caps,
+                        base_messages=synth_base_messages,
+                        initial_text=synth_text,
+                        initial_thinking=synth_thinking,
+                        initial_done_reason=synth_done_reason,
+                        initial_usage=synth_usage,
+                        already_streamed_visible=synth_streamed_visible,
+                        options=synth_options,
+                        effective_num_ctx=effective_num_ctx,
+                        runtime_profile=runtime_profile,
+                        emit=emit,
+                        task_queue=task_queue,
+                    )
 
                 # Rescue Fallback Task: last-resort safety net only if model could not answer
                 if not synth_text.strip():

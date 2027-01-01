@@ -18,10 +18,17 @@ _DEFAULT_PERSONA = (
     "Verify uncertain or recent facts via tools instead of guessing."
 )
 
+_CLEAN_DIRECT_PERSONA = (
+    "You are a helpful, clear, and accurate AI assistant. Answer the user's request directly, "
+    "thoughtfully, and completely in clean Markdown, following all requested tone, style, "
+    "and length instructions."
+)
+
 _DIRECT_RULES = (
-    "No tools are attached on this turn. Keep internal reasoning brief and answer directly in "
-    "crisp Markdown using verified knowledge or provided context. Never promise unexecutable tool "
-    "calls or fabricate unverified names, scores, figures, or quotes."
+    "No tools are attached on this turn. Keep internal reasoning brief, start directly with the "
+    "answer in crisp Markdown (never print visible planning notes like 'Okay, plan:' or 'Let's "
+    "write it.'), complete every section you begin, and never promise unexecutable tool calls or "
+    "fabricate unverified names, scores, figures, or quotes."
 )
 
 _INCOGNITO_PERSONA = (
@@ -36,8 +43,9 @@ _INCOGNITO_PERSONA = (
 )
 
 _LEAN_TOOL_RULES = (
-    "Keep reasoning brief. Only call tools when external, live, or unverified facts are needed; "
-    "otherwise answer directly.\n"
+    "Keep reasoning brief. Start visible replies directly with the answer (never print visible "
+    "planning notes like 'Okay, plan:') and complete every section you begin. Only call tools "
+    "when external, live, or unverified facts are needed; otherwise answer directly.\n"
     "1) Call tools directly without filler (`web_search(query=...)` with 3-8 word standalone "
     "keywords including current year for latest/comparison queries; `fetch_url(url=..., "
     "question=...)`; `deep_research(topic=...)`; `memory_search(query=...)`).\n"
@@ -92,10 +100,16 @@ def format_turn_memory_context(
     if history_summary and history_summary.strip():
         blocks.append(f"[Earlier Conversation Summary]\n{history_summary.strip()}")
     if memory_context and memory_context.strip():
-        blocks.append(
-            "[Relevant Memory & Offline Archive — cite archived pages as [1], [2]]\n"
-            f"{memory_context.strip()}"
+        mem_text = memory_context.strip()
+        has_sources = "(source:" in mem_text or "[1]" in mem_text
+        header = (
+            "[Background Context from Prior Sessions — use ONLY if directly relevant; "
+            "cite archived pages as [1], [2]]"
+            if has_sources
+            else "[Background Notes from Prior Sessions — use ONLY if directly relevant to the "
+            "user's request; otherwise ignore completely]"
         )
+        blocks.append(f"{header}\n{mem_text}")
     return "\n\n".join(blocks)
 
 
@@ -108,6 +122,8 @@ def build_system_prompt(
     history_summary: str | None = None,
     memory_context: str | None = None,
     incognito: bool = False,
+    supports_thinking: bool = True,
+    is_small_model: bool = False,
 ) -> str | None:
     """Assemble a compact, KV-cacheable system prompt with optional memory & rolling history."""
     custom = base_prompt.strip() if base_prompt else ""
@@ -117,10 +133,36 @@ def build_system_prompt(
         or bool(memory_context and memory_context.strip())
     )
     if not custom and not enabled_tools and not has_extra:
+        # Clean direct turn with no tools or custom persona: give small / non-thinking models
+        # a minimal, distraction-free prompt so they match raw Ollama clarity & quality!
+        if not supports_thinking or is_small_model:
+            parts = [_CLEAN_DIRECT_PERSONA]
+            if include_date_anchor:
+                parts.append(_cacheable_date_line(timezone_name))
+            return "\n\n".join(parts)
         return None
 
+    # Clean distraction-free direct prompt for non-thinking or <2.5B models when no tools run
+    if (
+        not custom
+        and not enabled_tools
+        and not incognito
+        and (not supports_thinking or is_small_model)
+    ):
+        sections = [_CLEAN_DIRECT_PERSONA]
+        if include_date_anchor:
+            sections.append(_cacheable_date_line(timezone_name))
+        if history_summary and history_summary.strip():
+            sections.append(f"Earlier Conversation Summary:\n{history_summary.strip()}")
+        if memory_context and memory_context.strip():
+            sections.append(
+                "Background notes (use ONLY if directly relevant to the user's request):\n"
+                f"{memory_context.strip()}"
+            )
+        return "\n\n".join(sections)
+
     persona = custom or (_INCOGNITO_PERSONA if incognito else _DEFAULT_PERSONA)
-    sections: list[str] = [persona]
+    sections = [persona]
     if include_date_anchor:
         sections.append(_cacheable_date_line(timezone_name))
     if enabled_tools:

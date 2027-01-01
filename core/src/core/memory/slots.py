@@ -324,16 +324,18 @@ def compute_slot_readout(
 
         scored_slot: list[tuple[float, float, dict[str, Any]]] = []
         for item in eligible:
-            # Topical relevance gate: prevent completely unrelated archived pages/episodes
-            # (zero query-term overlap & zero BM25) from polluting unrelated queries like GTA 6.
-            if (
-                terms
-                and item["kind"] != "fact"
-                and item["cov"] == 0.0
-                and item["bm25"] == 0.0
-                and item["sem"] < 0.42
-            ):
-                continue
+            # Topical relevance gate: prevent unrelated archived pages, episodes, or facts
+            # (e.g. `Earbud Translator` or `Flow Blockchain` at low similarity) from polluting
+            # unrelated creative, coding, or general queries.
+            if not document_id_filter and terms:
+                if item["kind"] == "fact":
+                    if item["cov"] == 0.0 and item["bm25"] == 0.0 and item["sem"] < 0.22:
+                        continue
+                else:
+                    if item["cov"] == 0.0 and item["bm25"] == 0.0 and item["sem"] < 0.42:
+                        continue
+                    if item["sem"] < 0.14 and item["cov"] < 0.35:
+                        continue
             sem = item["sem"]
             if sp.orthogonal_bridge and item["space"] in orth_q_by_space:
                 oq = orth_q_by_space[item["space"]]
@@ -407,11 +409,7 @@ def compute_slot_readout(
 
     # Strict fixed token budget packing: compress each activated slot cleanly so total <= max_tokens
     max_chars_total = max(240, max_tokens * 4)
-    header = (
-        f"Relevant Long-Term Memory [Memorilla Latent Memory · "
-        f"{len(activated_raw)}/{len(slot_params)} slots · "
-        f"scanned {total_docs} doc(s) ({total_chunks} chunks) · budget <={max_tokens} tok]:"
-    )
+    header = "Relevant Long-Term Memory (Memorilla Latent Memory):"
     remaining_chars = max(120, max_chars_total - len(header) - 2)
 
     score_sum = sum(max(0.05, s) for _, _, s, _, _, _ in activated_raw) or 1.0

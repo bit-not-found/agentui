@@ -196,8 +196,15 @@ def test_model_runtime_profile_scales_for_bigger_models_and_tight_ram() -> None:
     assert large_prof.first_token_timeout_seconds >= 360.0
     assert large_prof.chunk_timeout_seconds >= 120.0
     assert large_prof.recommended_num_ctx == 3072
-    assert large_prof.default_num_predict == 1280
+    assert large_prof.default_num_predict == 1792
     assert large_prof.should_shed_voice_ram is True
+
+    # Thinking models get extra token headroom so thinking + visible answer don't collide
+    think_caps = ModelCapabilities(
+        parameter_size_b=8.0, context_length=32768, supports_thinking=True
+    )
+    think_prof = build_model_runtime_profile("qwen3:8b", think_caps, cfg, available_ram_mb=4200)
+    assert think_prof.default_num_predict == 2560
 
     xl_prof = build_model_runtime_profile("qwen2.5:14b", unknown_caps, cfg, available_ram_mb=3800)
     assert xl_prof.tier == "xlarge"
@@ -351,6 +358,6 @@ async def test_kv_prefix_stays_static_and_model_switch_unloads_previous_model(
     # System prompt is 100% static across turns -> Ollama KV prefix cache hits!
     assert len(chat_payloads) == 2
     assert chat_payloads[0]["messages"][0]["content"] == chat_payloads[1]["messages"][0]["content"]
-    # Bounded default num_predict prevents 3,000-token runaway CPU loops
-    assert chat_payloads[1]["options"]["num_predict"] == 1280
+    # Bounded default num_predict prevents runaway CPU loops while keeping room for full answers
+    assert chat_payloads[1]["options"]["num_predict"] == 1792
     assert format_turn_memory_context(memory_context="Fact: X") != ""

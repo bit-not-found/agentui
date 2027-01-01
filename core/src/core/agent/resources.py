@@ -134,12 +134,15 @@ def build_model_runtime_profile(
     if caps.context_length is not None and caps.context_length > 0:
         rec_ctx = min(rec_ctx, caps.context_length)
 
-    # Bounded default completion tokens so thinking models never lock the CPU for 15+ minutes
+    # Bounded default completion tokens so thinking models never lock the CPU for 15+ minutes,
+    # while giving thinking models extra headroom because Ollama counts thinking+content together!
     cfg_predict = settings.default_num_predict
     if cfg_predict <= 0:
         eff_predict: int | None = None
+    elif caps.supports_thinking:
+        eff_predict = max(cfg_predict, 2560 if tier in ("large", "xlarge") else 3072)
     elif tier in ("large", "xlarge"):
-        eff_predict = min(cfg_predict, 1280)
+        eff_predict = min(cfg_predict, 1792)
     else:
         eff_predict = cfg_predict
 

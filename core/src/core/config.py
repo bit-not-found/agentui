@@ -27,12 +27,30 @@ class Settings(BaseSettings):
     default_model: str = Field(default="suns3t:latest")
     default_num_ctx: int = Field(default=4096, ge=256, le=262144)
     default_num_predict: int = Field(
-        default=1536,
+        default=2048,
         ge=0,
         le=32768,
         description=(
             "Default max completion tokens per generation step (0 = unlimited). "
-            "Prevents runaway 3,000+ token CPU thinking loops on 4B-14B models."
+            "Thinking models automatically receive extra headroom plus auto-continuation."
+        ),
+    )
+    max_auto_continuations: int = Field(
+        default=2,
+        ge=0,
+        le=5,
+        description=(
+            "Max seamless auto-continuation passes when a model stops mid-answer "
+            "(done_reason='length', unclosed Markdown/code fence, or unfinished plan)"
+        ),
+    )
+    max_thinking_chars: int = Field(
+        default=4200,
+        ge=0,
+        le=32000,
+        description=(
+            "Guardrail capping hidden thinking monologue before handing off to final answer "
+            "drafting (0 = unlimited; prevents thinking from starving visible answer tokens)"
         ),
     )
     default_num_thread: int | None = Field(
